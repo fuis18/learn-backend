@@ -30,8 +30,8 @@ interface SalesOptionsProps {
 const getCurrentWeekRange = (): DateRange => {
   const now = new Date();
   return {
-    from: startOfWeek(now, { weekStartsOn: 0 }), // 0 = domingo
-    to: endOfWeek(now, { weekStartsOn: 0 }), // termina en sábado
+    from: startOfWeek(now, { weekStartsOn: 0 }),
+    to: endOfWeek(now, { weekStartsOn: 0 }),
   };
 };
 

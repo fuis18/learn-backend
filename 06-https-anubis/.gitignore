@@ -4,3 +4,4 @@ dist/
 
 # go
 go.sum
+.agents/
