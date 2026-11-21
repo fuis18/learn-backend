@@ -113,3 +113,7 @@ Folder: `06-https-anubis/`
   - log/slog
 
 </details>
+
+![Stage 06](./assets/06-general.png)
+
+![Anubis](./assets/06-anubis.png)
