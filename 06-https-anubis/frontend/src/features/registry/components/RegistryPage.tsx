@@ -3,10 +3,13 @@ import type { Registry } from "../types/registry.types";
 import RegistryTable from "./RegistryTable";
 import RegistryOptions from "./RegistryOptions";
 import RegistryDialog from "./RegistryDialog.tsx";
+import { CURRENCY_FORMATTERS } from "@/config";
 import { useRegistryState } from "../hooks/useRegistryState";
 import { useRegistryActions } from "../hooks/useRegistryActions";
 import useRegistryFocus from "../hooks/useRegistryFocus";
 import { useSubmitRegistry } from "../hooks/useSubmitRegistry";
+
+const totalFormatter = CURRENCY_FORMATTERS.USD;
 
 const RegistryPage = () => {
   const { data, setData, total } = useRegistryState();
@@ -42,7 +45,9 @@ const RegistryPage = () => {
         </div>
 
         <div className="RegistryPage-totalBar flex justify-end items-center py-2">
-          <span className="mr-4 font-bold">Total: S/. {total.toFixed(2)}</span>
+          <span className="mr-4 font-bold">
+            Total: {totalFormatter.format(total)}
+          </span>
         </div>
       </div>
 

@@ -8,6 +8,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { CURRENCY_FORMATTERS } from "@/config";
+
+const totalFormatter = CURRENCY_FORMATTERS.USD;
 
 interface RegistryDialogProps {
   open: boolean;
@@ -39,7 +42,7 @@ const RegistryDialog = ({
             className="flex flex-col items-center gap-1 pt-2"
           >
             <span className="text-3xl font-bold text-foreground">
-              S/. {total.toFixed(2)}
+              {totalFormatter.format(total)}
             </span>
             {date && (
               <span className="text-sm text-muted-foreground">

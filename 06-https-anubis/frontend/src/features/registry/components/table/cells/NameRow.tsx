@@ -12,9 +12,12 @@ import {
 import type { Product } from "@/features/products/types/products.types";
 import type { Registry } from "@/features/registry/types/registry.types";
 import type { CellContext } from "@tanstack/react-table";
+import { CURRENCY_FORMATTERS } from "@/config";
 import { useEffect, useState } from "react";
 import useFocusableCell from "../hooks/useFocusableCell";
 import type { DataTableFeatures } from "../registry-features";
+
+const priceFormatter = CURRENCY_FORMATTERS.USD;
 
 export default function NameCell({
   row,
@@ -83,7 +86,7 @@ export default function NameCell({
               <div className="flex justify-between w-full">
                 <span>{item.name}</span>
                 <span className="text-muted-foreground">
-                  S/.{item.price.toFixed(2)}
+                  {priceFormatter.format(item.price)}
                 </span>
               </div>
             </ComboboxItem>
