@@ -66,7 +66,7 @@ El cliente da el salto a React y el stack gana un nuevo servicio: Nginx entra co
 
 Carpeta: `05-react-compose/`
 
-<details open>
+<details>
 <summary>Lo nuevo · React · Nginx</summary>
 
 - Podman Compose:
@@ -85,3 +85,31 @@ Carpeta: `05-react-compose/`
 </details>
 
 ![Stage 05](./assets/05-general.png)
+
+## Fase 6 - HTTPS local y Anubis
+
+El navegador confía en el certificado local y los bots se encuentran con un challenge de trabajo antes de tocar la app.
+
+Carpeta: `06-https-anubis/`
+
+<details open>
+<summary>Lo nuevo · HTTPS · Anubis</summary>
+
+- Podman Compose:
+  - PostgreSQL
+  - Server (Go)
+    - JSON (consumo de APIs)
+    - Middlewares (Logger, Recover)
+    - Migrations
+  - Nginx (dist/ + /api)
+  - **Anubis**
+  - **Networks**
+- **Client (feature-based)**
+  - React & Vite
+  - **2 apis (products, sales)**
+- **Security:**
+  - **mkcert**
+- Observability:
+  - log/slog
+
+</details>

@@ -1,10 +1,5 @@
 # 🗺️ Roadmap for Learning Backend Development with Go
 
-## 🛠️ Testing and Development Tools
-
-- **[Hurl](https://hurl.dev/):** For HTTP integration testing using plain-text files.
-- **[xh](https://github.com/ducaale/xh):** A fast, user-friendly alternative to `curl` for quick testing.
-
 ## Stage 1 - Routing and Handlers
 
 Building a simple server: a single binary that listens for requests and sends responses. The goal is to understand the process that occurs between the arrival of a request and the delivery of a response.
@@ -71,7 +66,7 @@ The client shifts to React, and the stack gains a new service: Nginx is introduc
 
 Folder: `05-react-compose/`
 
-<details open>
+<details>
 <summary>New · React · Nginx</summary>
 
 - Podman Compose:
@@ -84,7 +79,37 @@ Folder: `05-react-compose/`
     - **Client (layer-based)**
       - **React & Vite**
       - **1 api (products)**
+- **Observability:**
+  - **log/slog**
 
 </details>
 
 ![Stage 05](./assets/05-general.png)
+
+## Stage 6 - Local HTTPS and Anubis.
+
+The browser trusts the local certificate, and bots are presented with a proof-of-work challenge before they can access the application.
+
+Folder: `06-https-anubis/`
+
+<details open>
+<summary>New · HTTPS · Anubis</summary>
+
+- Podman Compose:
+  - PostgreSQL
+  - Server (Go)
+    - JSON (consumo de APIs)
+    - Middlewares (Logger, Recover)
+    - Migrations
+  - Nginx (dist/ + /api)
+  - **Anubis**
+  - **Networks**
+- **Client (feature-based)**
+  - React & Vite
+  - **2 apis (products, sales)**
+- **Security:**
+  - **mkcert**
+- Observability:
+  - log/slog
+
+</details>

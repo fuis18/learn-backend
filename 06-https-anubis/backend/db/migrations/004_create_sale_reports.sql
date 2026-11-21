@@ -1,0 +1,9 @@
+CREATE TABLE
+  IF NOT EXISTS sale_reports (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    sale_id BIGINT NOT NULL UNIQUE,
+    reason TEXT NOT NULL,
+    reported_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT sale_reports_sale_id_fkey FOREIGN KEY (sale_id)
+      REFERENCES sales (id) ON DELETE CASCADE
+  );

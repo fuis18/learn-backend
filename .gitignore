@@ -2,3 +2,4 @@ node_modules/
 certs/
 stats.html
 .agents/
+skills-lock.json

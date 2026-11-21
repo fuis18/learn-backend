@@ -1,0 +1,67 @@
+import { useState } from "react";
+import type { Registry } from "../types/registry.types";
+import RegistryTable from "./RegistryTable";
+import RegistryOptions from "./RegistryOptions";
+import RegistryDialog from "./RegistryDialog.tsx";
+import { useRegistryState } from "../hooks/useRegistryState";
+import { useRegistryActions } from "../hooks/useRegistryActions";
+import useRegistryFocus from "../hooks/useRegistryFocus";
+import { useSubmitRegistry } from "../hooks/useSubmitRegistry";
+
+const RegistryPage = () => {
+  const { data, setData, total } = useRegistryState();
+  const focus = useRegistryFocus();
+  const { addRow, deleteRows, updateCell, updateRow, upsertProduct } =
+    useRegistryActions(setData, focus);
+  const { submit, successOpen, lastTotal, lastDate, closeSuccess } =
+    useSubmitRegistry({
+      data,
+      total,
+      setData,
+      focus,
+    });
+
+  const [selectedRows, setSelectedRows] = useState<Registry[]>([]);
+
+  return (
+    <main className="container-options RegistryPage-container">
+      <div className="RegistryPage-left">
+        <div className="RegistryPage-tableScroll">
+          <RegistryTable
+            data={data}
+            meta={{
+              updateCell,
+              updateRow,
+              addRow,
+              focus,
+              upsertProduct,
+              submit,
+            }}
+            onSelectionChange={setSelectedRows}
+          />
+        </div>
+
+        <div className="RegistryPage-totalBar flex justify-end items-center py-2">
+          <span className="mr-4 font-bold">Total: S/. {total.toFixed(2)}</span>
+        </div>
+      </div>
+
+      <RegistryOptions
+        onSubmit={submit}
+        onDelete={() => deleteRows(selectedRows)}
+        disableDelete={selectedRows.length === 0}
+        preference={focus.preference}
+        onPreferenceChange={focus.setPreference}
+      />
+
+      <RegistryDialog
+        open={successOpen}
+        total={lastTotal}
+        date={lastDate}
+        onClose={closeSuccess}
+      />
+    </main>
+  );
+};
+
+export default RegistryPage;
