@@ -1,6 +1,5 @@
 import type { Registry } from "../types/registry.types";
-import type { CreateSale } from "@/features/sales/types/sales.types";
-import { createSale } from "@/features/sales/api/sales.api";
+import { createSale, type CreateSale } from "@/features/sales";
 
 export const buildSaleFromRegistry = (
   rows: Registry[],

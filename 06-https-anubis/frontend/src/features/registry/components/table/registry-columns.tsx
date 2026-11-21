@@ -9,7 +9,7 @@ import { CURRENCY_FORMATTERS } from "@/config";
 
 const columnHelper = createColumnHelper<DataTableFeatures, Registry>();
 
-const totalFormatter = CURRENCY_FORMATTERS.PEN;
+const totalFormatter = CURRENCY_FORMATTERS.USD;
 
 export const registryColumns = columnHelper.columns([
   columnHelper.accessor("id", {
@@ -35,7 +35,9 @@ export const registryColumns = columnHelper.columns([
   columnHelper.accessor("total", {
     header: "Total",
     cell: (info) => (
-      <span className="font-semibold">{totalFormatter.format(info.getValue())}</span>
+      <span className="font-semibold">
+        {totalFormatter.format(info.getValue())}
+      </span>
     ),
   }),
 ]);

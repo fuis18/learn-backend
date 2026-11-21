@@ -2,9 +2,10 @@ import { createColumnHelper } from "@tanstack/react-table";
 import type { Sale } from "@/features/sales/types/sales.types";
 import type { SalesFeatures } from "./sales-features";
 import { Button } from "@/components/ui/button";
-import { ArrowUpDown, Flag } from "lucide-react";
+import { ArrowUpDown } from "lucide-react";
 import { CURRENCY_FORMATTERS } from "@/config";
 import { toPeruDay, toPeruTime } from "@/lib/date";
+import { ReportAction } from "./ReportAction";
 
 const columnHelper = createColumnHelper<SalesFeatures, Sale>();
 
@@ -48,28 +49,13 @@ export function getSalesColumns({
     columnHelper.display({
       id: "reportAction",
       header: "Report",
-      cell: (info) => {
-        const isReported = reportedSaleIds?.has(info.row.original.id);
-        return (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-min"
-            disabled={isReported}
-            onClick={(e) => {
-              e.stopPropagation();
-              onReport(info.row.original.id);
-            }}
-            title="Report sale"
-          >
-            <Flag
-              className={
-                isReported ? "text-muted-foreground" : "text-destructive"
-              }
-            />
-          </Button>
-        );
-      },
+      cell: (info) => (
+        <ReportAction
+          saleId={info.row.original.id}
+          isReported={reportedSaleIds?.has(info.row.original.id) ?? false}
+          onReport={onReport}
+        />
+      ),
     }),
   ]);
 }

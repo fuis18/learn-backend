@@ -4,5 +4,5 @@
   "categories": {
     "correctness": "error"
   },
-  "ignorePatterns": ["node_modules", "dist", ".agents"]
+  "ignorePatterns": ["node_modules", "dist"]
 }
