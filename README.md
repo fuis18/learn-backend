@@ -92,7 +92,7 @@ The browser trusts the local certificate, and bots are presented with a proof-of
 
 Folder: `06-https-anubis/`
 
-<details open>
+<details>
 <summary>New · HTTPS · Anubis</summary>
 
 - Podman Compose:
@@ -117,3 +117,41 @@ Folder: `06-https-anubis/`
 ![Stage 06](./assets/06-general.png)
 
 ![Anubis](./assets/06-anubis.png)
+
+## Stage 7 — Auth: sessions and passwords
+
+A user logs into the app and remains authenticated: password hashing, server-side sessions, and signed cookies.
+
+Folder: `07-auth/`
+
+<details open>
+<summary>New · Auth · Testing</summary>
+
+- Podman Compose:
+  - PostgreSQL
+  - Server (Go)
+    - JSON (consumo de APIs)
+    - Middlewares (Logger, Recover, **Auth**)
+    - Migrations
+    - **hashing (argon2)**
+  - Nginx (dist/ + /api)
+  - Anubis
+  - Networks
+  - **Dev Container**
+- Client (feature-based)
+  - React & Vite
+  - 2 apis (products, sales)
+- Security:
+  - mkcert
+  - **testing code**
+  - **sesiones server-side**
+  - **cookies firmadas**
+- Observability:
+  - log/slog
+  - **Prometheus (/metrics)**
+
+</details>
+
+![Stage 7](./assets/07-general.png)
+
+![Prometheus](./assets/07-prometheus.png)

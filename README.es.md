@@ -92,7 +92,7 @@ El navegador confía en el certificado local y los bots se encuentran con un cha
 
 Carpeta: `06-https-anubis/`
 
-<details open>
+<details>
 <summary>Lo nuevo · HTTPS · Anubis</summary>
 
 - Podman Compose:
@@ -117,3 +117,41 @@ Carpeta: `06-https-anubis/`
 ![Stage 06](./assets/06-general.png)
 
 ![Anubis](./assets/06-anubis.png)
+
+## Fase 7 — Auth: sesiones y contraseñas
+
+Alguien entra a la app y se queda identificado: hashing de contraseñas, sesiones en el server y cookies firmadas.
+
+Carpeta: `07-auth/`
+
+<details open>
+<summary>Lo nuevo · Auth · Testing</summary>
+
+- Podman Compose:
+  - PostgreSQL
+  - Server (Go)
+    - JSON (consumo de APIs)
+    - Middlewares (Logger, Recover, **Auth**)
+    - Migrations
+    - **hashing (argon2)**
+  - Nginx (dist/ + /api)
+  - Anubis
+  - Networks
+  - **Dev Container**
+- Client (feature-based)
+  - React & Vite
+  - 2 apis (products, sales)
+- Security:
+  - mkcert
+  - **sesiones server-side**
+  - **cookies firmadas**
+- Observability:
+  - log/slog
+  - **testing code**
+  - **Prometheus (/metrics)**
+
+</details>
+
+![Fase 7](./assets/07-general.png)
+
+![Prometheus](./assets/07-prometheus.png)

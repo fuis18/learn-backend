@@ -1,0 +1,28 @@
+# Dev image for the backend: Go toolchain + Air live-reload.
+#
+# Used ONLY when the compose.dev.yaml overlay is active. The production
+# image (Containerfile) stays a from-scratch, binary-only image; this one
+# trades size for the fastest possible inner loop.
+FROM docker.io/library/golang:1.27-alpine
+
+# Air watches the sources and rebuilds + restarts on every save.
+# Pin it once your team agrees on a version (check with `air -v`) for
+# fully reproducible dev images, e.g.:
+#   RUN go install github.com/air-verse/air@v1.62.0
+RUN go install github.com/air-verse/air@latest
+
+WORKDIR /app
+
+# Pre-warm the module cache at image build time. At runtime the named
+# volume go_mod_cache overlays /go/pkg/mod: on its first mount it is
+# initialized from this warm layer, so even the very first `air` build
+# inside a fresh container does not have to download the world.
+COPY go.mod go.sum ./
+RUN go mod download
+
+EXPOSE 8080
+
+# -c .air.toml is the default; explicit here for discoverability.
+# The config lives in backend/.air.toml, bind-mounted at /app by the
+# dev overlay.
+CMD ["air", "-c", ".air.toml"]

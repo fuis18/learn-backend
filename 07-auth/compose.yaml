@@ -1,0 +1,119 @@
+# Two env files, never shared: `.env` holds the production secrets (ignored by
+# git, mode 600) and `.env.dev` holds the throwaway development ones.
+# podman-compose loads `.env` automatically, so the dev stack must ALWAYS pass
+# `--env-file .env.dev`; otherwise it would read the production secrets.
+x-db-user: &db_user "${DB_USER:?DB_USER is missing: use --env-file .env (prod) or .env.dev (dev)}"
+x-db-password: &db_password "${DB_PASSWORD:?DB_PASSWORD is missing: use --env-file .env (prod) or .env.dev (dev)}"
+x-db-name: &db_name "${DB_NAME:?DB_NAME is missing: use --env-file .env (prod) or .env.dev (dev)}"
+
+networks:
+  edge:
+  internal:
+
+services:
+  nginx:
+    image: learn-backend-07-nginx
+    container_name: learn-backend-07-nginx
+    build:
+      context: .
+      dockerfile: Containerfile
+    ports:
+      - "80:80"
+      - "443:443"
+    networks: [edge, internal]
+    volumes:
+      - ./certs:/etc/nginx/certs:ro
+    depends_on:
+      - anubis
+    restart: unless-stopped
+
+  anubis:
+    image: ghcr.io/techarohq/anubis:v1.28.2
+    container_name: learn-backend-07-anubis
+    networks: [edge, internal]
+    environment:
+      # Anubis routes clean traffic to nginx's internal listener,
+      # which serves the SPA and proxies /api/ to the Go backend
+      - TARGET=http://nginx:8080
+      - BIND=:8923
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  backend:
+    image: learn-backend-07-backend
+    container_name: learn-backend-07-backend
+    build:
+      context: ./backend
+      dockerfile: Containerfile
+    networks: [internal]
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_SSLMODE: disable
+      DB_USER: *db_user
+      DB_PASSWORD: *db_password
+      DB_NAME: *db_name
+      # Auth: signed session cookies are HTTPS-only in the production stack.
+      SESSION_SECRET: "${SESSION_SECRET:?SESSION_SECRET is missing: use --env-file .env (prod) or .env.dev (dev)}"
+      SESSION_TTL: ${SESSION_TTL:-168h}
+      SESSION_COOKIE_SECURE: "true"
+      # Logger
+      LOG_FORMAT: json
+      LOG_LEVEL: debug
+    # Safe to declare a healthcheck here: the dev overlay defines a separate
+    # `backend-dev` service with its own probe, so nothing is merged/overridden.
+    # (podman-compose concatenates lists instead of replacing them.)
+    healthcheck:
+      test: ["CMD", "/app/server", "-healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Prometheus scrapes the backend over the internal network (backend:8080).
+  # /metrics is never published through nginx/Anubis: the UI is bound to the
+  # host loopback only, so metrics and dashboards stay private.
+  prometheus:
+    image: docker.io/prom/prometheus:v3.16.0
+    container_name: learn-backend-07-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+    networks: [internal]
+    restart: unless-stopped
+
+  postgres:
+    image: docker.io/library/postgres:18-alpine
+    container_name: learn-backend-07-database
+    networks: [internal]
+    environment:
+      POSTGRES_USER: *db_user
+      POSTGRES_PASSWORD: *db_password
+      POSTGRES_DB: *db_name
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  # Explicit name so the dev and production stacks keep separate databases:
+  # each .env file provides its own PGDATA_VOLUME.
+  pgdata:
+    name: "${PGDATA_VOLUME:?PGDATA_VOLUME is missing: use --env-file .env (prod) or .env.dev (dev)}"
+  promdata:
