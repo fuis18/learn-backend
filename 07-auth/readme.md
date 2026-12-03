@@ -62,20 +62,27 @@ pnpm lint
 
 ## Environment
 
-Regenerate `.env` from the repository root only to rotate the secrets:
+The committed `.env` (production stack) and `.env.dev` (development overlay)
+are **local fixtures, not real credentials**. They are versioned so the stack
+works out of the box; both use throwaway values and the databases never leave
+this machine.
+
+If you ever need real secrets, keep them out of git:
 
 ```sh
-umask 077
-cat > .env <<EOF
-DB_USER=app
-DB_PASSWORD=$(openssl rand -hex 24)
-DB_NAME=app
-PGDATA_VOLUME=learn-backend-07-pgdata
-SESSION_SECRET=$(openssl rand -base64 48 | tr -d '\n')
-SESSION_TTL=168h
-EOF
-chmod 600 .env
+cp .env .env.local
+# edit .env.local
+podman-compose --env-file .env.local up
 ```
+
+`.env.local` is ignored by git. Never commit it.
+
+The production and development stacks are isolated by `PGDATA_VOLUME`
+(`learn-backend-07-pgdata` vs `learn-backend-07-pgdata-dev`), so they never
+share a database. PostgreSQL only applies `POSTGRES_PASSWORD` when it first
+initializes a volume: after changing the password, either recreate the stack
+with `podman-compose down -v` (this deletes the data) or run `ALTER USER`
+inside the running database.
 
 ## Develop
 

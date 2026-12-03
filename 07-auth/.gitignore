@@ -5,3 +5,7 @@ dist/
 # go
 go.sum
 .agents/
+
+# local overrides (may hold real secrets)
+.env.local
+.env.*.local
