@@ -4,7 +4,7 @@ FROM docker.io/library/node:24-alpine AS builder
 WORKDIR /app
 
 # Compile dependencies and source code
-COPY frontend/package.json frontend/pnpm-lock.yaml* frontend/package-lock.json* ./
+COPY frontend/package.json frontend/pnpm-lock.yaml frontend/package-lock.json frontend/pnpm-workspace.yaml ./
 RUN corepack enable && (pnpm install --frozen-lockfile || pnpm install)
 
 COPY frontend/ ./

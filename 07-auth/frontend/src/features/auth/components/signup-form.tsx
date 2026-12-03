@@ -72,7 +72,7 @@ export function SignupForm({ ...props }: ComponentProps<typeof Card>) {
         <form onSubmit={form.handleSubmit(onSubmit)} noValidate>
           <FieldGroup>
             <Field data-invalid={!!errors.username}>
-              <FieldLabel htmlFor="username">Full Name</FieldLabel>
+              <FieldLabel htmlFor="username">Username</FieldLabel>
               <Input
                 id="username"
                 type="text"
