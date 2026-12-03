@@ -1,0 +1,14 @@
+.env*
+
+test.hurl
+*.md
+
+Containerfile
+.containerignore
+compose.yaml
+
+.git
+.gitignore
+
+skills-lock.json
+.agents/

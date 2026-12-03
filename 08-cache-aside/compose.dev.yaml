@@ -1,0 +1,113 @@
+# Development overlay: hot reload for the frontend (vite) AND the backend (air).
+#
+# The dev backend is a SEPARATE service (`backend-dev`), not a redefinition of
+# `backend`: that keeps the two stacks from sharing name/restart/healthcheck
+# settings and avoids podman-compose's list-concatenation merge entirely.
+# Each service declares its own healthcheck, so no `test` list is ever merged.
+# (A HEALTHCHECK in the Containerfile is not an option: podman builds OCI
+# images by default and silently ignores HEALTHCHECK in that format.)
+#
+# Usage (only what you ask for starts, plus its dependencies):
+#
+#   podman-compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml up -d frontend backend-dev
+#     -> postgres -> backend-dev(air) -> vite        SPA on http://localhost:5173
+#   podman-compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml up -d backend-dev prometheus
+#     -> postgres -> backend-dev(air) -> prometheus  hack on Go with live metrics
+#
+# Ask for services by name: a bare `up -d` would also start the production
+# `backend`, `nginx` and `anubis` services declared in compose.yaml.
+#
+# NEVER omit `--env-file .env.dev`: podman-compose loads `.env` implicitly, and
+# that file holds the production secrets and PGDATA_VOLUME.
+#
+# The file is named compose.dev.yaml on purpose: if it were
+# compose.override.yaml, plain `podman-compose up` (production stack)
+# would silently pick it up too.
+services:
+  frontend:
+    image: docker.io/library/node:24-alpine
+    container_name: learn-backend-08-frontend-dev
+    working_dir: /app
+    init: true # reaps children of pnpm/vite and makes `down` stop cleanly
+    environment:
+      # vite.config.ts reads this to point the /api proxy straight at the
+      # dev Go container through the internal network: no TLS, no
+      # proof-of-work. `backend` would resolve to the PRODUCTION service.
+      API_PROXY_TARGET: http://backend-dev:8080
+    # corepack enables pnpm (version pinned by the packageManager field),
+    # install is a fast no-op once the node_modules volume is warm
+    command: sh -c "corepack enable && pnpm install && pnpm dev"
+    ports:
+      - "127.0.0.1:5173:5173"
+    volumes:
+      # 1. your sources, live: what you edit on the host is what vite serves
+      #    (on Fedora/SELinux add :Z to the options)
+      - ./frontend:/app
+      # 2. dependencies installed INSIDE the container (Linux binaries);
+      #    the named volume sits on top of the bind mount so the host never
+      #    overwrites it, and survives `down` (until `down -v`)
+      - frontend_node_modules:/app/node_modules
+    networks: [internal]
+    depends_on:
+      backend-dev:
+        condition: service_healthy
+
+  backend-dev:
+    # Dev variant of the backend: golang toolchain + air instead of the
+    # from-scratch production image. It is a service of its own rather than
+    # an override of `backend`, so it can run side by side with prod:
+    # separate container name, no inherited restart policy and its own
+    # healthcheck pointing at the air binary.
+    container_name: learn-backend-08-backend-dev
+    restart: "no" # quoted: unquoted `no` becomes the boolean false in YAML
+    image: learn-backend-08-backend-dev
+    build:
+      context: ./backend
+      dockerfile: Containerfile.dev
+    # YAML anchors do not cross files, so the x-db-* aliases from compose.yaml
+    # cannot be reused here. The values come from the explicit --env-file
+    # (.env.dev for development, .env for production).
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_SSLMODE: disable
+      DB_USER: "${DB_USER:?DB_USER is missing: use --env-file .env.dev}"
+      DB_PASSWORD: "${DB_PASSWORD:?DB_PASSWORD is missing: use --env-file .env.dev}"
+      DB_NAME: "${DB_NAME:?DB_NAME is missing: use --env-file .env.dev}"
+      # Vite proxies over http://localhost:5173, so the cookie must not be
+      # marked Secure in the dev stack.
+      SESSION_SECRET: "${SESSION_SECRET:?SESSION_SECRET is missing: use --env-file .env.dev}"
+      SESSION_TTL: ${SESSION_TTL:-168h}
+      LOG_FORMAT: json
+      LOG_LEVEL: debug
+    networks: [internal]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    init: true # PID 1 that also reaps zombies left by every air rebuild
+    healthcheck:
+      # /tmp/air/server is where .air.toml puts the binary. Nothing merges
+      # with this list: the prod `backend` is a different service. The
+      # generous start_period covers air's first compile (~27s cold).
+      test: ["CMD", "/tmp/air/server", "-healthcheck"]
+      start_period: 30s
+    volumes:
+      # 1. sources, live: air rebuilds and restarts on every save
+      #    (on Fedora/SELinux add :Z to the options)
+      - ./backend:/app
+      # 2. module cache: pre-warmed by Containerfile.dev, then kept in the
+      #    volume so later containers skip the download
+      - go_mod_cache:/go/pkg/mod
+      # 3. compiler cache: makes every air rebuild incremental
+      - go_build_cache:/root/.cache/go-build
+
+    # The API stays reachable for a vite server running on the host
+    # ("hybrid" mode: pnpm dev in frontend/ uses the default proxy
+    # target http://localhost:8080).
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  frontend_node_modules:
+  go_mod_cache:
+  go_build_cache:

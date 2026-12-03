@@ -1,0 +1,20 @@
+# Prometheus scrape configuration, mounted read-only into the container.
+#
+# The backend is scraped through the internal compose network
+# (http://backend:8080/metrics), so metrics never have to cross nginx or
+# solve the Anubis proof-of-work: observability traffic stays private.
+global:
+  scrape_interval: 15s # how often each target is scraped
+  evaluation_interval: 15s # how often recording/alerting rules are evaluated
+
+scrape_configs:
+  # The Go backend: /metrics plus the go_* and process_* collectors the
+  # client library registers by default.
+  - job_name: backend
+    static_configs:
+      - targets: ["backend:8080"]
+
+  # Prometheus itself (up, scrape_duration_seconds, memory of the server...).
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

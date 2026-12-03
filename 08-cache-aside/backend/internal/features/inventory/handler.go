@@ -1,0 +1,103 @@
+package inventory
+
+import (
+	"net/http"
+	"strconv"
+
+	"cache-aside/internal/platform/httpx"
+)
+
+// Handler exposes the inventory endpoints. It is the only file of the slice
+// that imports net/http: it reads the request (path parameter, JSON body),
+// delegates to the service with a context and writes the answer through
+// httpx. No SQL, no pgconn, no business rule lives here.
+type Handler struct {
+	svc *Service
+}
+
+// NewHandler wires the handler to its service.
+func NewHandler(svc *Service) *Handler {
+	return &Handler{svc: svc}
+}
+
+// List answers GET /api/inventory.
+func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
+	items, err := h.svc.List(r.Context())
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, items)
+}
+
+// Get answers GET /api/inventory/{id}.
+func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
+	id, err := httpx.PathID(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	item, err := h.svc.Get(r.Context(), id)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, item)
+}
+
+// Create answers POST /api/inventory → 201 with the persisted row and a
+// Location header.
+func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
+	var in InventoryInput
+	if err := httpx.ReadJSON(r, &in); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	created, err := h.svc.Create(r.Context(), in)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	w.Header().Set("Location", "/api/inventory/"+strconv.Itoa(created.ID))
+	httpx.WriteJSON(w, http.StatusCreated, created)
+}
+
+// Update answers PATCH /api/inventory/{id} with the row after the patch.
+func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
+	id, err := httpx.PathID(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	var patch InventoryPatch
+	if err := httpx.ReadJSON(r, &patch); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	item, err := h.svc.Update(r.Context(), id, patch)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, item)
+}
+
+// Delete answers DELETE /api/inventory/{id} → 204.
+func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
+	id, err := httpx.PathID(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	if err := h.svc.Delete(r.Context(), id); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
