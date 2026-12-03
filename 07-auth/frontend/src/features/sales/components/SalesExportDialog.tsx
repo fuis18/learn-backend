@@ -1,19 +1,30 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { DateRange } from "react-day-picker";
+import { format, parse } from "date-fns";
+import { CalendarIcon } from "lucide-react";
 import ExportDialog from "@/components/ExportDialog";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
+import { Calendar } from "@/components/ui/calendar";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { exportSalesExcel, exportSalesCsv } from "../utils/exportSales";
 
 type ExportMode = "range" | "all";
 
+interface DateFilter {
+  from?: string;
+  to?: string;
+  timeFrom?: string;
+  timeTo?: string;
+}
+
 interface SalesExportDialogProps {
   children?: React.ReactElement;
-  dateRange?: {
-    from?: string;
-    to?: string;
-    timeFrom?: string;
-    timeTo?: string;
-  };
+  dateRange?: DateFilter;
 }
 
 const FORMAT_OPTIONS = [
@@ -29,19 +40,40 @@ const FORMAT_OPTIONS = [
   },
 ];
 
+const toDateRange = (from?: string, to?: string): DateRange | undefined => {
+  if (!from || !to) return undefined;
+  return {
+    from: parse(from, "yyyy-MM-dd", new Date()),
+    to: parse(to, "yyyy-MM-dd", new Date()),
+  };
+};
+
 const SalesExportDialog = ({ children, dateRange }: SalesExportDialogProps) => {
-  const [mode, setMode] = useState<ExportMode>("range");
+  const [mode, setMode] = useState<ExportMode>("all");
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [date, setDate] = useState<DateRange | undefined>(() =>
+    toDateRange(dateRange?.from, dateRange?.to),
+  );
 
-  const rangeLabel =
-    dateRange?.from && dateRange?.to
-      ? `${dateRange.from} → ${dateRange.to}${dateRange.timeFrom && dateRange.timeTo ? ` (${dateRange.timeFrom} - ${dateRange.timeTo})` : ""}`
-      : null;
+  useEffect(() => {
+    setDate(toDateRange(dateRange?.from, dateRange?.to));
+  }, [dateRange]);
 
-  const handleExport = async (format: string) => {
-    const date = mode === "range" ? dateRange : undefined;
-    return format === "excel"
-      ? exportSalesExcel(date)
-      : exportSalesCsv(date);
+  const rangeFilter: DateFilter | undefined =
+    date?.from && date?.to
+      ? {
+          from: format(date.from, "yyyy-MM-dd"),
+          to: format(date.to, "yyyy-MM-dd"),
+          timeFrom: dateRange?.timeFrom,
+          timeTo: dateRange?.timeTo,
+        }
+      : undefined;
+
+  const handleExport = async (formatValue: string) => {
+    const filter = mode === "range" ? rangeFilter : undefined;
+    return formatValue === "excel"
+      ? exportSalesExcel(filter)
+      : exportSalesCsv(filter);
   };
 
   return (
@@ -63,18 +95,9 @@ const SalesExportDialog = ({ children, dateRange }: SalesExportDialogProps) => {
       errorMessage="No se pudo exportar las ventas. Intenta de nuevo."
       exportLabel="Exportar"
       loadingLabel="Exportando..."
-      disabled={mode === "range" && !rangeLabel}
+      disabled={mode === "range" && !rangeFilter}
     >
       <ButtonGroup className="w-full">
-        <Button
-          type="button"
-          variant={mode === "range" ? "default" : "outline"}
-          className="grow"
-          aria-pressed={mode === "range"}
-          onClick={() => setMode("range")}
-        >
-          Exportar por rango
-        </Button>
         <Button
           type="button"
           variant={mode === "all" ? "default" : "outline"}
@@ -84,18 +107,54 @@ const SalesExportDialog = ({ children, dateRange }: SalesExportDialogProps) => {
         >
           Exportar todos
         </Button>
+        <Button
+          type="button"
+          variant={mode === "range" ? "default" : "outline"}
+          className="grow"
+          aria-pressed={mode === "range"}
+          onClick={() => setMode("range")}
+        >
+          Exportar por rango
+        </Button>
       </ButtonGroup>
 
-      {mode === "range" && rangeLabel && (
-        <p className="text-xs text-muted-foreground text-center">
-          {rangeLabel}
-        </p>
-      )}
+      {mode === "range" && (
+        <div className="flex flex-col items-center gap-2">
+          <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
+            <PopoverTrigger
+              render={
+                <Button type="button" variant="outline" className="w-full" />
+              }
+            >
+              <CalendarIcon />
+              {date?.from && date?.to
+                ? `${format(date.from, "dd/MM/yyyy")} - ${format(date.to, "dd/MM/yyyy")}`
+                : "Seleccionar fecha"}
+            </PopoverTrigger>
+            <PopoverContent className="w-auto p-4 text-center" align="start">
+              <Calendar
+                mode="range"
+                defaultMonth={date?.from ?? new Date()}
+                selected={date}
+                onSelect={setDate}
+                numberOfMonths={1}
+              />
+              <Button
+                type="button"
+                className="mt-2"
+                onClick={() => setCalendarOpen(false)}
+              >
+                Filter
+              </Button>
+            </PopoverContent>
+          </Popover>
 
-      {mode === "range" && !rangeLabel && (
-        <p className="text-xs text-destructive text-center">
-          No hay rango de fechas seleccionado
-        </p>
+          {dateRange?.timeFrom && dateRange?.timeTo && (
+            <p className="text-xs text-muted-foreground text-center">
+              Horario: {dateRange.timeFrom} - {dateRange.timeTo}
+            </p>
+          )}
+        </div>
       )}
     </ExportDialog>
   );

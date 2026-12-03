@@ -16,11 +16,11 @@ const useFocusableCell = ({ rowIndex, column, focus }: Params) => {
   const shouldFocus = focus?.rowIndex === rowIndex && focus?.column === column;
 
   useLayoutEffect(() => {
-    if (shouldFocus) {
-      ref.current?.focus();
-      ref.current?.select();
-    }
-  }, [shouldFocus]);
+    if (!shouldFocus) return;
+
+    ref.current?.focus();
+    ref.current?.select();
+  }, [shouldFocus, focus?.requestId]);
 
   return ref;
 };

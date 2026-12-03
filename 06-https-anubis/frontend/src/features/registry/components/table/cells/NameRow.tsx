@@ -11,6 +11,7 @@ import {
 } from "@/features/products/api/products.api";
 import type { Product } from "@/features/products/types/products.types";
 import type { Registry } from "@/features/registry/types/registry.types";
+import { FOCUS_CONFIG } from "@/features/registry/config/focus.config";
 import type { CellContext } from "@tanstack/react-table";
 import { CURRENCY_FORMATTERS } from "@/config";
 import { useEffect, useState } from "react";
@@ -30,7 +31,7 @@ export default function NameCell({
 
   const ref = useFocusableCell({
     rowIndex: row.index,
-    column: "name",
+    column: FOCUS_CONFIG.columns.NAME,
     focus: meta?.focus?.focus ?? null,
   });
 

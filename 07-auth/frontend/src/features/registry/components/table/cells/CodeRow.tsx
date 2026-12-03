@@ -1,5 +1,6 @@
 import { Input } from "@/components/ui/input";
 import { getProductByCode } from "@/features/products/api/products.api";
+import { FOCUS_CONFIG } from "@/features/registry/config/focus.config";
 import type { Registry } from "@/features/registry/types/registry.types";
 import type { CellContext } from "@tanstack/react-table";
 import useFocusableCell from "../hooks/useFocusableCell";
@@ -15,7 +16,7 @@ export default function CodeCell({
 
   const ref = useFocusableCell({
     rowIndex: row.index,
-    column: "code",
+    column: FOCUS_CONFIG.columns.CODE,
     focus: meta?.focus?.focus ?? null,
   });
 

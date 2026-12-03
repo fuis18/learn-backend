@@ -1,4 +1,8 @@
-import type { FocusColumn } from "@/features/registry/types/focus.types";
+import {
+  FOCUS_CONFIG,
+  isFocusColumn,
+  type FocusColumn,
+} from "@/features/registry/config/focus.config";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
@@ -10,9 +14,23 @@ export interface FocusPreferenceStore {
 export const useFocusPreferenceStore = create<FocusPreferenceStore>()(
   persist(
     (set) => ({
-      preference: "name",
+      preference: FOCUS_CONFIG.defaultColumn,
       setPreference: (preference) => set({ preference }),
     }),
-    { name: "focus-preference" },
+    {
+      name: FOCUS_CONFIG.storageKey,
+      merge: (persisted, current) => {
+        const preference = (
+          persisted as Partial<FocusPreferenceStore> | undefined
+        )?.preference;
+
+        return {
+          ...current,
+          preference: isFocusColumn(preference)
+            ? preference
+            : current.preference,
+        };
+      },
+    },
   ),
 );

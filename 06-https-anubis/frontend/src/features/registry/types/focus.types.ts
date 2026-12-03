@@ -1,6 +1,1 @@
-export type FocusColumn = "code" | "name" | "quantity";
-
-export interface FocusTarget {
-  rowIndex: number;
-  column: FocusColumn;
-}
+export type { FocusColumn, FocusTarget } from "../config/focus.config";

@@ -1,5 +1,4 @@
 import { EMPTY_REGISTRY_ROW } from "../types/constants";
-import type { FocusColumn } from "../types/focus.types";
 import type { Registry } from "../types/registry.types";
 import type { RegistryFocus } from "./useRegistryFocus";
 
@@ -7,10 +6,10 @@ export const useRegistryActions = (
   setData: React.Dispatch<React.SetStateAction<Registry[]>>,
   focus: RegistryFocus,
 ) => {
-  const addRow = (focusColumn: FocusColumn = focus.preference) => {
+  const addRow = () => {
     setData((prev) => {
       const nextIndex = prev.length;
-      focus.focusCell(nextIndex, focusColumn);
+      focus.focusCell(nextIndex);
       return [...prev, { ...EMPTY_REGISTRY_ROW, id: nextIndex }];
     });
   };
@@ -115,7 +114,7 @@ export const useRegistryActions = (
       // ONLY HERE is a new row created
       if (createRow) {
         const nextIndex = updated.length;
-        focus.focusCell(nextIndex, focus.preference);
+        focus.focusCell(nextIndex);
 
         return [...updated, { ...EMPTY_REGISTRY_ROW, id: nextIndex }];
       }

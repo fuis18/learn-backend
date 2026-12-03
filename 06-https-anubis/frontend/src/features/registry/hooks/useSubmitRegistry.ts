@@ -29,7 +29,7 @@ export const useSubmitRegistry = ({ data, total, setData, focus }: Params) => {
 
   const closeSuccess = () => {
     setSuccessOpen(false);
-    focus.focusCell(0, focus.preference);
+    focus.focusFirstRow();
   };
 
   return {
