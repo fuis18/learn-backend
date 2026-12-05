@@ -1,0 +1,27 @@
+recipe,position,ingredient,quantity,unit,line_total,notes,optional
+White Rice,1,Rice,500,g,0.75,well rinsed,false
+White Rice,2,Salt,5,g,0.00,to taste,true
+Classic Ceviche,1,Fish fillet,600,g,5.34,"fresh, sushi-grade",false
+Classic Ceviche,2,Lime,10,u,1.40,juice only,false
+Classic Ceviche,3,Red onion,200,g,0.24,,false
+Classic Ceviche,4,Cilantro,30,g,0.18,stems and leaves,false
+Classic Ceviche,5,Salt,8,g,0.01,to taste,true
+French Fries,1,Yellow potato,1,kg,0.90,,false
+French Fries,2,Vegetable oil,500,ml,1.57,for deep frying,false
+French Fries,3,Salt,10,g,0.01,,true
+Mashed Potatoes,1,Yellow potato,1.2,kg,1.08,peeled,false
+Mashed Potatoes,2,Evaporated milk,200,ml,0.63,warm,false
+Mashed Potatoes,3,Butter,50,g,0.60,melted,false
+Mashed Potatoes,4,Salt,8,g,0.01,to taste,true
+Chicken Rice,1,Chicken breast,1.5,kg,6.68,cut in pieces,false
+Chicken Rice,2,Cilantro,80,g,0.48,for the green base,false
+Chicken Rice,3,Red onion,150,g,0.18,,false
+Chicken Rice,4,Garlic,20,g,0.13,crushed,false
+Chicken Rice,5,Vegetable oil,45,ml,0.14,,false
+Chicken Rice,6,Salt,10,g,0.01,to taste,true
+Lomo Saltado,1,Beef sirloin,700,g,6.86,sliced against the grain,false
+Lomo Saltado,2,Red onion,150,g,0.18,,false
+Lomo Saltado,3,Tomato,200,g,0.28,,false
+Lomo Saltado,4,Vegetable oil,3,tbsp,0.14,for the wok,false
+Lomo Saltado,5,Salt,6,g,0.01,to taste,true
+Lomo Saltado,6,Black pepper,3,g,0.11,to taste,true

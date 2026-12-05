@@ -1,0 +1,7 @@
+id,name,description,serving_size,level,tags,total_duration_min,total_price,price_per_serving
+1,White Rice,"Simple fluffy white rice, the base for many Peruvian dishes.",4,Easy,peruvian|side,25,0.75,0.19
+2,Classic Ceviche,"Fresh fish cured in lime juice with red onion, cilantro and a touch of ají amarillo.",2,Easy,peruvian|fish|classic,37,7.17,3.59
+3,French Fries,"Double-fried yellow potato sticks, crispy outside and soft inside.",2,Easy,peruvian|side|vegan,47,2.48,1.24
+4,Mashed Potatoes,Creamy mashed potatoes enriched with evaporated milk and butter.,4,Easy,side|comfort,32,2.31,0.58
+5,Chicken Rice,"Peruvian arroz con pollo: green rice with chicken, cilantro and vegetables.",4,Medium,peruvian|main,80,8.37,2.09
+6,Lomo Saltado,"Peruvian beef stir-fry with red onion, tomato and French fries.",2,Medium,peruvian|main|stir-fry,102,10.05,5.03
