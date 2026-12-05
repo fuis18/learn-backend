@@ -21,6 +21,8 @@ vi.mock("../api/recipes.api", () => ({
 vi.mock("@/features/ingredients/api/ingredients.api", () => ({
   listIngredients: vi.fn(),
   getIngredient: vi.fn(),
+  getIngredientByName: vi.fn(),
+  getIngredientByLike: vi.fn(),
   createIngredient: vi.fn(),
   updateIngredient: vi.fn(),
   deleteIngredient: vi.fn(),
@@ -294,6 +296,25 @@ beforeEach(() => {
   vi.mocked(ingredientsApi.listIngredients).mockResolvedValue(
     structuredClone(inventoryCatalog),
   );
+  // Mimic the backend: ?like= returns ingredients whose name contains the
+  // query (case-insensitive), capped by the server; ?name= returns the
+  // single exact (case-insensitive) match or undefined.
+  vi.mocked(ingredientsApi.getIngredientByLike).mockImplementation(
+    async (query: string) =>
+      structuredClone(
+        inventoryCatalog.filter((item) =>
+          item.name.toLowerCase().includes(query.toLowerCase()),
+        ),
+      ),
+  );
+  vi.mocked(ingredientsApi.getIngredientByName).mockImplementation(
+    async (name: string) =>
+      structuredClone(
+        inventoryCatalog.filter(
+          (item) => item.name.toLowerCase() === name.toLowerCase(),
+        ),
+      )[0],
+  );
   vi.mocked(unitsApi.listUnits).mockResolvedValue(structuredClone(units));
   vi.mocked(recipesApi.listRecipes).mockImplementation(async () =>
     structuredClone(recipes),
@@ -329,7 +350,10 @@ describe("RecipesPage", () => {
     await browser.click(
       screen.getByRole("button", { name: "Add ingredient" }),
     );
-    await browser.click(screen.getByLabelText("Ingredient 1 ingredient"));
+    await browser.type(
+      screen.getByLabelText("Ingredient 1 ingredient"),
+      "flour",
+    );
     await browser.click(
       await screen.findByRole("option", { name: /All-purpose flour/ }),
     );

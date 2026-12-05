@@ -6,6 +6,10 @@ const RESOURCE = "/recipes";
 // GET /api/recipes
 export const listRecipes = () => apiFetch<Recipe[]>(RESOURCE);
 
+// GET /api/recipes?like=pan → recipes whose name contains "pan" (server caps at 20)
+export const getRecipeByLike = (name: string) =>
+  apiFetch<Recipe[]>(`${RESOURCE}?like=${encodeURIComponent(name)}`);
+
 // GET /api/recipes/{id}
 export const getRecipe = (id: number) => apiFetch<Recipe>(`${RESOURCE}/${id}`);
 

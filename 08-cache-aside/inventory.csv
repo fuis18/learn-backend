@@ -1,0 +1,23 @@
+id,name,ingredient,unit_type,package_quantity,unit,price,stock,price_per_primary_unit
+1,Rice sack 5 kg,Rice,MASA,5,kg,7.50,10,0.0015
+2,Rice bag 1 lb,Rice,MASA,1,lb,0.85,25,0.0015
+3,Chicken breast 1 lb,Chicken breast,MASA,1,lb,2.20,20,0.00445
+4,Chicken breast 1 kg,Chicken breast,MASA,1,kg,4.90,12,0.00445
+5,Whole chicken 2 kg,Chicken breast,MASA,2,kg,8.90,6,0.00445
+6,Fish fillet 1 kg,Fish fillet,MASA,1,kg,8.90,8,0.0089
+7,Beef sirloin 1 kg,Beef sirloin,MASA,1,kg,9.80,5,0.0098
+8,Yellow potato 3 kg bag,Yellow potato,MASA,3,kg,2.70,15,0.0009
+9,Red onion 1 kg,Red onion,MASA,1,kg,1.20,15,0.0012
+10,Garlic pack 250 g,Garlic,MASA,250,g,1.60,12,0.0064
+11,Cilantro pack 100 g,Cilantro,MASA,100,g,0.60,20,0.006
+12,Salt shaker 1 kg,Salt,MASA,1,kg,0.95,30,0.00095
+13,Black pepper jar 100 g,Black pepper,MASA,100,g,3.50,9,0.035
+14,Butter bar 200 g,Butter,MASA,200,g,2.40,11,0.012
+15,Tomato 1 kg,Tomato,MASA,1,kg,1.40,18,0.0014
+16,Vegetable oil 1 L,Vegetable oil,VOLUMEN,1,l,3.20,14,0.00314365
+17,Vegetable oil 1 gal jug,Vegetable oil,VOLUMEN,1,gal,11.90,4,0.00314365
+18,Evaporated milk can 400 ml,Evaporated milk,VOLUMEN,400,ml,1.25,40,0.003125
+19,Lime dozen,Lime,UNIDADES,1,docena,1.68,22,0.14
+20,Lime single,Lime,UNIDADES,1,u,0.16,60,0.14
+21,Egg carton (dozen),Egg,UNIDADES,1,docena,2.85,16,0.2375
+22,Egg single,Egg,UNIDADES,1,u,0.28,48,0.2375

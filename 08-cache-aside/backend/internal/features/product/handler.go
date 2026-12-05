@@ -8,9 +8,9 @@ import (
 )
 
 // Handler exposes the products endpoints. It is the only file of the slice
-// that imports net/http: it reads the request (query string, path
-// parameter, JSON body), delegates to the service with a context and writes
-// the answer through httpx. No SQL, no pgconn, no business rule lives here.
+// that imports net/http: it reads the request (query string, path parameter,
+// JSON body), delegates to the service with a context and writes the answer
+// through httpx. No SQL, no pgconn, no business rule lives here.
 type Handler struct {
 	svc *Service
 }
@@ -21,7 +21,8 @@ func NewHandler(svc *Service) *Handler {
 }
 
 // List answers GET /api/products. It only forwards the raw lookups: the
-// service decides whether they are valid.
+// service validates them. The registry uses ?like= and ?name= to resolve a
+// product by what the cashier types.
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := ListFilter{
@@ -54,16 +55,16 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, p)
 }
 
-// Create answers POST /api/products → 201 with the persisted row and a
+// Create answers POST /api/products → 201 with the persisted bundle and a
 // Location header.
 func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
-	var p Product
-	if err := httpx.ReadJSON(r, &p); err != nil {
+	var in ProductInput
+	if err := httpx.ReadJSON(r, &in); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	created, err := h.svc.Create(r.Context(), p)
+	created, err := h.svc.Create(r.Context(), in)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -73,7 +74,8 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusCreated, created)
 }
 
-// Update answers PATCH /api/products/{id} with the row after the patch.
+// Update answers PATCH /api/products/{id} with the bundle after the replace.
+// Code is immutable; name and items are replaced wholesale.
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	id, err := httpx.PathID(r)
 	if err != nil {
@@ -81,13 +83,13 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var patch ProductPatch
-	if err := httpx.ReadJSON(r, &patch); err != nil {
+	var in ProductUpdate
+	if err := httpx.ReadJSON(r, &in); err != nil {
 		httpx.WriteError(w, r, err)
 		return
 	}
 
-	p, err := h.svc.Update(r.Context(), id, patch)
+	p, err := h.svc.Update(r.Context(), id, in)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return

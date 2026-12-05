@@ -15,7 +15,7 @@ import (
 // repository is the narrow surface the service needs. The concrete
 // *Repository implements it; tests can use an in-memory fake.
 type repository interface {
-	List(ctx context.Context) ([]Recipe, error)
+	List(ctx context.Context, f ListFilter) ([]Recipe, error)
 	Get(ctx context.Context, id int) (Recipe, error)
 	NameTaken(ctx context.Context, name string, excludeID *int) (bool, error)
 	SubRecipeEdges(ctx context.Context) (map[int][]int, error)
@@ -38,9 +38,9 @@ func NewService(repo repository) *Service {
 	return &Service{repo: repo}
 }
 
-// List returns every recipe with its derived prices.
-func (s *Service) List(ctx context.Context) ([]Recipe, error) {
-	recipes, err := s.repo.List(ctx)
+// List returns the recipes matching f with their derived prices.
+func (s *Service) List(ctx context.Context, f ListFilter) ([]Recipe, error) {
+	recipes, err := s.repo.List(ctx, f)
 	if err != nil {
 		return nil, err
 	}

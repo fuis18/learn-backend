@@ -96,3 +96,15 @@ type RecipeInput struct {
 	Ingredients []IngredientInput `json:"ingredients"`
 	Steps       []StepInput       `json:"steps"`
 }
+
+// ListFilter is the lookup input of GET /api/recipes. The handler fills it
+// straight from the query string, the service passes it through and the
+// repository turns it into SQL:
+//
+//      Like != ""  → name contains "like" (ILIKE, capped at searchLimit rows)
+//
+// With Like empty it returns the whole catalog: the recipes page lists all
+// recipes, while the product bundle combobox uses ?like= to pick a plate.
+type ListFilter struct {
+	Like string
+}

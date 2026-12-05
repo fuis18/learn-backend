@@ -6,6 +6,10 @@ const RESOURCE = "/inventory";
 // GET /api/inventory
 export const listInventory = () => apiFetch<Inventory[]>(RESOURCE);
 
+// GET /api/inventory?like=soda → inventory whose name contains "soda" (server caps at 20)
+export const getInventoryByLike = (name: string) =>
+  apiFetch<Inventory[]>(`${RESOURCE}?like=${encodeURIComponent(name)}`);
+
 // GET /api/inventory/{id}
 export const getInventory = (id: number) =>
   apiFetch<Inventory>(`${RESOURCE}/${id}`);

@@ -15,7 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useIngredients } from "@/features/ingredients";
+import { IngredientCombobox, useIngredients } from "@/features/ingredients";
 import { useUnits } from "@/features/units";
 import type {
   IngredientFormValue,
@@ -51,11 +51,6 @@ const IngredientsEditor = () => {
 
   const fieldPath = (index: number, field: keyof IngredientFormValue) =>
     `ingredients.${index}.${field}` as FieldPath<RecipeFormValues>;
-
-  const ingredientOptions = ingredients.map((ingredient) => ({
-    value: ingredient.id,
-    label: `${ingredient.name} (${ingredient.unit.abbreviation})`,
-  }));
 
   return (
     <section className="space-y-2 border-t pt-4">
@@ -115,54 +110,29 @@ const IngredientsEditor = () => {
                       control={control}
                       name={fieldPath(index, "ingredientId")}
                       render={({ field: ingredientField }) => (
-                        <Select<number>
-                          items={ingredientOptions}
+                        <IngredientCombobox
                           value={
                             typeof ingredientField.value === "number" &&
                             ingredientField.value > 0
                               ? ingredientField.value
-                              : null
+                              : 0
                           }
-                          onValueChange={(value) => {
-                            const nextId = value ?? 0;
-                            ingredientField.onChange(nextId);
-                            const next = ingredients.find(
-                              (item) => item.id === nextId,
-                            );
-                            if (next) {
-                              setValue(fieldPath(index, "unitId"), next.unitId, {
+                          selectedName={selected?.name}
+                          disabled={ingredientsLoading}
+                          ariaLabel={`Ingredient ${index + 1} ingredient`}
+                          ariaInvalid={!!ingredientError}
+                          onChange={(ingredient) => {
+                            ingredientField.onChange(ingredient.id);
+                            setValue(
+                              fieldPath(index, "unitId"),
+                              ingredient.unitId,
+                              {
                                 shouldDirty: true,
                                 shouldValidate: true,
-                              });
-                            }
+                              },
+                            );
                           }}
-                          disabled={ingredientsLoading}
-                        >
-                          <SelectTrigger
-                            type="button"
-                            className="w-full"
-                            aria-label={`Ingredient ${index + 1} ingredient`}
-                            aria-invalid={!!ingredientError}
-                          >
-                            <SelectValue placeholder="Select an ingredient" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {ingredientOptions.length === 0 ? (
-                              <SelectItem value={-1} disabled>
-                                No ingredients available
-                              </SelectItem>
-                            ) : (
-                              ingredientOptions.map((option) => (
-                                <SelectItem
-                                  key={option.value}
-                                  value={option.value}
-                                >
-                                  {option.label}
-                                </SelectItem>
-                              ))
-                            )}
-                          </SelectContent>
-                        </Select>
+                        />
                       )}
                     />
                     <p className="text-xs text-muted-foreground">

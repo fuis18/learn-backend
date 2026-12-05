@@ -60,3 +60,15 @@ type InventoryPatch struct {
 	PackageQuantity *float64 `json:"packageQuantity,omitempty"`
 	UnitID          *int     `json:"unitId,omitempty"`
 }
+
+// ListFilter is the lookup input of GET /api/inventory. The handler fills it
+// straight from the query string, the service passes it through and the
+// repository turns it into SQL:
+//
+//      Like != ""  → name contains "like" (ILIKE, capped at searchLimit rows)
+//
+// With Like empty it returns the whole catalog: the inventory page lists all
+// presentations, while the product bundle combobox uses ?like= to pick a pack.
+type ListFilter struct {
+	Like string
+}

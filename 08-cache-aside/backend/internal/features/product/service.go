@@ -15,8 +15,8 @@ import (
 var digitsOnly = regexp.MustCompile(`^[0-9]+$`)
 
 // Service holds the product business rules. It knows validation, the
-// request-scoped logger and the business metrics, but neither net/http
-// (it receives a context, not a request) nor pgx (it only talks to the
+// request-scoped logger and the business metrics, but neither net/http (it
+// receives a context, not a request) nor pgx (it only talks to the
 // repository). Every failure it reports is an *apperr.Error.
 type Service struct {
 	repo *Repository
@@ -27,7 +27,7 @@ func NewService(repo *Repository) *Service {
 	return &Service{repo: repo}
 }
 
-// List returns the products matching f. code is validated here (not in the
+// List returns the products matching f. Code is validated here (not in the
 // repository) because "barcodes are digits only" is a domain rule, not a SQL
 // concern.
 func (s *Service) List(ctx context.Context, f ListFilter) ([]Product, error) {
@@ -42,12 +42,15 @@ func (s *Service) Get(ctx context.Context, id int) (Product, error) {
 	return s.repo.Get(ctx, id)
 }
 
-// Create validates the payload, refuses a name another product already
-// uses and persists the row. The success side effects (audit line and
-// business metric) happen only after the row is really committed.
-func (s *Service) Create(ctx context.Context, in Product) (Product, error) {
-	if msg := validate(in); msg != "" {
+// Create validates the payload, refuses a name another product already uses,
+// checks that every item references an existing recipe or inventory row and
+// persists the bundle.
+func (s *Service) Create(ctx context.Context, in ProductInput) (Product, error) {
+	if msg := validateInput(in); msg != "" {
 		return Product{}, apperr.Invalid(msg)
+	}
+	if err := s.validateRefs(ctx, in.Items); err != nil {
+		return Product{}, err
 	}
 
 	taken, err := s.repo.NameTaken(ctx, in.Name, nil)
@@ -63,86 +66,159 @@ func (s *Service) Create(ctx context.Context, in Product) (Product, error) {
 		return Product{}, err
 	}
 
-	// Audit trail: the row as persisted (numeric rounding included).
 	logger.From(ctx).Info("product created",
 		slog.Int("id", p.ID),
 		slog.String("code", p.Code),
 		slog.String("name", p.Name),
+		slog.Int("items", len(p.Items)),
 		slog.Float64("price", p.Price),
 	)
-
-	// Business metric: products_created_total.
 	metrics.ProductsCreated.Inc()
-
 	return p, nil
 }
 
-// Update validates the patch (each field present is checked on its own,
-// and at least one field must be sent) and applies it.
-func (s *Service) Update(ctx context.Context, id int, patch ProductPatch) (Product, error) {
-	// The checks run in the order the API documents them: a missing name
-	// is reported before the uniqueness check, which is reported before
-	// price and code.
-	if v := patch.Name; v != nil {
-		if strings.TrimSpace(*v) == "" {
-			return Product{}, apperr.Invalid("name is required")
-		}
-		taken, err := s.repo.NameTaken(ctx, *v, &id)
-		if err != nil {
-			return Product{}, err
-		}
-		if taken {
-			return Product{}, apperr.Conflict("name already exists")
-		}
+// Update validates the patch (name + items, both required and replaced
+// wholesale) and applies it.
+func (s *Service) Update(ctx context.Context, id int, in ProductUpdate) (Product, error) {
+	if msg := validateUpdate(in); msg != "" {
+		return Product{}, apperr.Invalid(msg)
 	}
-	if v := patch.Price; v != nil && *v < 0 {
-		return Product{}, apperr.Invalid("price must be >= 0")
-	}
-	if v := patch.Code; v != nil && !digitsOnly.MatchString(*v) {
-		return Product{}, apperr.Invalid("code must contain only digits")
-	}
-	if patch.Name == nil && patch.Price == nil && patch.Code == nil {
-		return Product{}, apperr.Invalid("no fields to update (send code, name and/or price)")
+	if err := s.validateRefs(ctx, in.Items); err != nil {
+		return Product{}, err
 	}
 
-	p, err := s.repo.Update(ctx, id, patch)
+	taken, err := s.repo.NameTaken(ctx, in.Name, &id)
+	if err != nil {
+		return Product{}, err
+	}
+	if taken {
+		return Product{}, apperr.Conflict("name already exists")
+	}
+
+	p, err := s.repo.Update(ctx, id, in)
 	if err != nil {
 		return Product{}, err
 	}
 
-	// Audit trail: the final state of the row after the patch.
 	logger.From(ctx).Info("product updated",
 		slog.Int("id", p.ID),
 		slog.String("code", p.Code),
 		slog.String("name", p.Name),
+		slog.Int("items", len(p.Items)),
 		slog.Float64("price", p.Price),
 	)
-
 	return p, nil
 }
 
-// Delete removes a product, refusing the ones a sale still points at.
+// Delete removes a product. A product still referenced by a sale is a
+// KindConflict.
 func (s *Service) Delete(ctx context.Context, id int) error {
 	if err := s.repo.Delete(ctx, id); err != nil {
 		return err
 	}
-
-	// Audit trail: the row is gone, only the id is left to log.
 	logger.From(ctx).Info("product deleted", slog.Int("id", id))
 	return nil
 }
 
-// validate returns an error message when the payload is not valid.
-// code is optional: when empty the database generates it (sequence fallback).
-func validate(p Product) string {
-	if p.Code != "" && !digitsOnly.MatchString(p.Code) {
+// validateRefs checks that every recipe/inventory id referenced by the items
+// exists, turning a missing reference into a 400 instead of letting the
+// foreign key answer with an opaque internal error.
+func (s *Service) validateRefs(ctx context.Context, items []ProductItemInput) error {
+	recipeIDs := make([]int, 0, len(items))
+	inventoryIDs := make([]int, 0, len(items))
+	for _, item := range items {
+		if item.LineType == "recipe" && item.RecipeID > 0 {
+			recipeIDs = appendUnique(recipeIDs, item.RecipeID)
+		}
+		if item.LineType == "inventory" && item.InventoryID > 0 {
+			inventoryIDs = appendUnique(inventoryIDs, item.InventoryID)
+		}
+	}
+
+	if len(recipeIDs) > 0 {
+		existing, err := s.repo.ExistingRecipeIDs(ctx, recipeIDs)
+		if err != nil {
+			return err
+		}
+		for _, id := range recipeIDs {
+			if !existing[id] {
+				return apperr.Invalid("recipe not found")
+			}
+		}
+	}
+	if len(inventoryIDs) > 0 {
+		existing, err := s.repo.ExistingInventoryIDs(ctx, inventoryIDs)
+		if err != nil {
+			return err
+		}
+		for _, id := range inventoryIDs {
+			if !existing[id] {
+				return apperr.Invalid("inventory item not found")
+			}
+		}
+	}
+	return nil
+}
+
+// validateInput returns an error message when the create payload is not valid.
+// Code is optional: when empty the database generates it (sequence fallback).
+func validateInput(in ProductInput) string {
+	if in.Code != "" && !digitsOnly.MatchString(in.Code) {
 		return "code must contain only digits"
 	}
-	if strings.TrimSpace(p.Name) == "" {
+	if strings.TrimSpace(in.Name) == "" {
 		return "name is required"
 	}
-	if p.Price < 0 {
-		return "price must be >= 0"
+	return validateItems(in.Items)
+}
+
+// validateUpdate returns an error message when the update payload is not
+// valid. Code is immutable and therefore not part of the body.
+func validateUpdate(in ProductUpdate) string {
+	if strings.TrimSpace(in.Name) == "" {
+		return "name is required"
+	}
+	return validateItems(in.Items)
+}
+
+// validateItems enforces that each line is well-formed: a known line type,
+// the matching id set, a positive quantity and at least one line overall (an
+// empty bundle has no price and no meaning).
+func validateItems(items []ProductItemInput) string {
+	if len(items) == 0 {
+		return "a product must contain at least one item"
+	}
+	for _, item := range items {
+		switch item.LineType {
+		case "recipe":
+			if item.RecipeID <= 0 {
+				return "recipe item requires a recipeId"
+			}
+			if item.InventoryID != 0 {
+				return "recipe item must not set inventoryId"
+			}
+		case "inventory":
+			if item.InventoryID <= 0 {
+				return "inventory item requires an inventoryId"
+			}
+			if item.RecipeID != 0 {
+				return "inventory item must not set recipeId"
+			}
+		default:
+			return "item lineType must be recipe or inventory"
+		}
+		if item.Quantity <= 0 {
+			return "item quantity must be > 0"
+		}
 	}
 	return ""
+}
+
+func appendUnique(ids []int, id int) []int {
+	for _, existing := range ids {
+		if existing == id {
+			return ids
+		}
+	}
+	return append(ids, id)
 }

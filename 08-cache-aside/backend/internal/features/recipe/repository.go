@@ -3,6 +3,8 @@ package recipe
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -14,6 +16,12 @@ import (
 
 // recipeColumns is reused by every SELECT/RETURNING of the recipes table.
 const recipeColumns = `id, name, description, serving_size, level, tags, total_price`
+
+// searchLimit caps the rows a name search ("like") may return: a substring
+// match can hit many rows, so the result stays bounded. It is interpolated
+// into the SQL (never bound as a parameter), so it must stay an untyped
+// integer constant.
+const searchLimit = 20
 
 // rowScanner is the small part of pgx.Row/pgx.Rows the helpers need.
 type rowScanner interface {
@@ -32,9 +40,23 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 }
 
 // List returns every recipe with its ingredients and steps, ordered by id.
-func (r *Repository) List(ctx context.Context) ([]Recipe, error) {
-	rows, err := r.pool.Query(ctx,
-		`SELECT `+recipeColumns+` FROM recipes ORDER BY id`)
+// When f.Like is set it returns only the recipes whose name contains it
+// (case-insensitive), capped at searchLimit rows.
+func (r *Repository) List(ctx context.Context, f ListFilter) ([]Recipe, error) {
+	query := `SELECT ` + recipeColumns + ` FROM recipes`
+	args := make([]any, 0, 1)
+	limit := ""
+
+	if f.Like != "" {
+		// Escape LIKE wildcards so user input matches literally.
+		escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(f.Like)
+		args = append(args, "%"+escaped+"%")
+		query += fmt.Sprintf(" WHERE name ILIKE $%d", len(args))
+		limit = fmt.Sprintf(" LIMIT %d", searchLimit)
+	}
+	query += ` ORDER BY id` + limit
+
+	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, apperr.Internal("list recipes", err)
 	}
@@ -122,8 +144,8 @@ func (r *Repository) NameTaken(ctx context.Context, name string, excludeID *int)
 func (r *Repository) SubRecipeEdges(ctx context.Context) (map[int][]int, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT recipe_id, sub_recipe_id
-                 FROM recipe_steps
-                 WHERE type = 'subrecipe' AND sub_recipe_id IS NOT NULL`)
+		 FROM recipe_steps
+		 WHERE type = 'subrecipe' AND sub_recipe_id IS NOT NULL`)
 	if err != nil {
 		return nil, apperr.Internal("load subrecipe graph", err)
 	}
@@ -177,8 +199,8 @@ func (r *Repository) IngredientUnitTypes(ctx context.Context, ids []int) (map[in
 
 	rows, err := r.pool.Query(ctx,
 		`SELECT ing.id, u.unit_type
-                 FROM ingredients ing JOIN units u ON u.id = ing.unit_id
-                 WHERE ing.id = ANY($1::int[])`, ids)
+		 FROM ingredients ing JOIN units u ON u.id = ing.unit_id
+		 WHERE ing.id = ANY($1::int[])`, ids)
 	if err != nil {
 		return nil, apperr.Internal("check ingredient units", err)
 	}
@@ -261,10 +283,10 @@ func (r *Repository) Update(ctx context.Context, id int, in RecipeInput) (Recipe
 	var updatedID int
 	err = tx.QueryRow(ctx,
 		`UPDATE recipes SET
-                        name = $1, description = $2, serving_size = $3,
-                        level = $4, tags = $5
-                 WHERE id = $6
-                 RETURNING id`,
+			name = $1, description = $2, serving_size = $3,
+			level = $4, tags = $5
+		 WHERE id = $6
+		 RETURNING id`,
 		in.Name, in.Description, in.ServingSize, in.Level, in.Tags, id).
 		Scan(&updatedID)
 	if constraint, ok := db.IsUniqueViolation(err); ok {
@@ -334,8 +356,8 @@ func (r *Repository) Delete(ctx context.Context, id int) error {
 func subRecipeParentIDs(ctx context.Context, tx pgx.Tx, recipeID int) ([]int, error) {
 	rows, err := tx.Query(ctx,
 		`SELECT DISTINCT recipe_id
-                 FROM recipe_steps
-                 WHERE type = 'subrecipe' AND sub_recipe_id = $1`, recipeID)
+		 FROM recipe_steps
+		 WHERE type = 'subrecipe' AND sub_recipe_id = $1`, recipeID)
 	if err != nil {
 		return nil, apperr.Internal("find subrecipe parents", err)
 	}
@@ -359,9 +381,9 @@ func insertRecipe(ctx context.Context, tx pgx.Tx, in RecipeInput) (int, error) {
 	var id int
 	err := tx.QueryRow(ctx,
 		`INSERT INTO recipes
-                        (name, description, serving_size, level, tags)
-                 VALUES ($1, $2, $3, $4, $5)
-                 RETURNING id`,
+			(name, description, serving_size, level, tags)
+		 VALUES ($1, $2, $3, $4, $5)
+		 RETURNING id`,
 		in.Name, in.Description, in.ServingSize, in.Level, in.Tags).
 		Scan(&id)
 	if constraint, ok := db.IsUniqueViolation(err); ok {
@@ -377,8 +399,8 @@ func insertChildren(ctx context.Context, tx pgx.Tx, recipeID int, in RecipeInput
 	for position, ing := range in.Ingredients {
 		_, err := tx.Exec(ctx,
 			`INSERT INTO recipe_ingredients
-                                (recipe_id, ingredient_id, unit_id, quantity, notes, optional, position)
-                         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+				(recipe_id, ingredient_id, unit_id, quantity, notes, optional, position)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 			recipeID, ing.IngredientID, ing.UnitID, ing.Quantity,
 			nullString(ing.Notes), ing.Optional, position)
 		if db.IsForeignKeyViolation(err) {
@@ -392,8 +414,8 @@ func insertChildren(ctx context.Context, tx pgx.Tx, recipeID int, in RecipeInput
 	for index, step := range in.Steps {
 		_, err := tx.Exec(ctx,
 			`INSERT INTO recipe_steps
-                                (recipe_id, step_number, type, instruction, sub_recipe_id, duration_min, notes)
-                         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+				(recipe_id, step_number, type, instruction, sub_recipe_id, duration_min, notes)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 			recipeID, index+1, step.Type, nullString(step.Instruction),
 			nullInt(step.SubRecipeID), step.DurationMin, nullString(step.Notes))
 		if db.IsForeignKeyViolation(err) {
@@ -412,19 +434,19 @@ func insertChildren(ctx context.Context, tx pgx.Tx, recipeID int, in RecipeInput
 func (r *Repository) ingredientsByRecipe(ctx context.Context, recipeIDs []int) (map[int][]Ingredient, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT
-                        ri.recipe_id, ri.id, ing.name, ri.ingredient_id, ri.quantity,
-                        ri.unit_id, u.abbreviation, u.unit_type, u.base_multiplier,
-                        iu.unit_type, COALESCE(iup.price_per_base_unit, 0),
-                        COALESCE(ri.notes, ''), ri.optional
-                 FROM recipe_ingredients ri
-                 JOIN ingredients ing ON ing.id = ri.ingredient_id
-                 JOIN units u ON u.id = ri.unit_id
-                 JOIN units iu ON iu.id = ing.unit_id
-                 LEFT JOIN ingredient_unit_prices iup
-                   ON iup.ingredient_id = ri.ingredient_id
-                  AND iup.unit_type = u.unit_type
-                 WHERE ri.recipe_id = ANY($1::int[])
-                 ORDER BY ri.recipe_id, ri.position`, recipeIDs)
+			ri.recipe_id, ri.id, ing.name, ri.ingredient_id, ri.quantity,
+			ri.unit_id, u.abbreviation, u.unit_type, u.base_multiplier,
+			iu.unit_type, COALESCE(iup.price_per_base_unit, 0),
+			COALESCE(ri.notes, ''), ri.optional
+		 FROM recipe_ingredients ri
+		 JOIN ingredients ing ON ing.id = ri.ingredient_id
+		 JOIN units u ON u.id = ri.unit_id
+		 JOIN units iu ON iu.id = ing.unit_id
+		 LEFT JOIN ingredient_unit_prices iup
+		   ON iup.ingredient_id = ri.ingredient_id
+		  AND iup.unit_type = u.unit_type
+		 WHERE ri.recipe_id = ANY($1::int[])
+		 ORDER BY ri.recipe_id, ri.position`, recipeIDs)
 	if err != nil {
 		return nil, apperr.Internal("list recipe ingredients", err)
 	}
@@ -455,16 +477,16 @@ func (r *Repository) ingredientsByRecipe(ctx context.Context, recipeIDs []int) (
 func (r *Repository) stepsByRecipe(ctx context.Context, recipeIDs []int) (map[int][]Step, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT
-                        s.recipe_id, s.id, s.step_number, s.type,
-                        COALESCE(s.instruction, ''),
-                        COALESCE(s.sub_recipe_id, 0),
-                        COALESCE(sr.name, ''),
-                        COALESCE(s.duration_min, 0),
-                        COALESCE(s.notes, '')
-                 FROM recipe_steps s
-                 LEFT JOIN recipes sr ON sr.id = s.sub_recipe_id
-                 WHERE s.recipe_id = ANY($1::int[])
-                 ORDER BY s.recipe_id, s.step_number`, recipeIDs)
+			s.recipe_id, s.id, s.step_number, s.type,
+			COALESCE(s.instruction, ''),
+			COALESCE(s.sub_recipe_id, 0),
+			COALESCE(sr.name, ''),
+			COALESCE(s.duration_min, 0),
+			COALESCE(s.notes, '')
+		 FROM recipe_steps s
+		 LEFT JOIN recipes sr ON sr.id = s.sub_recipe_id
+		 WHERE s.recipe_id = ANY($1::int[])
+		 ORDER BY s.recipe_id, s.step_number`, recipeIDs)
 	if err != nil {
 		return nil, apperr.Internal("list recipe steps", err)
 	}

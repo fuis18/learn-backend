@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/select";
 import { useFormDialog } from "@/components/FormDialog";
 import { getErrorMessage } from "@/lib/errors";
-import { useIngredients } from "@/features/ingredients";
+import { IngredientCombobox, useIngredients } from "@/features/ingredients";
 import { useUnits } from "@/features/units";
 
 import {
@@ -61,11 +61,6 @@ const InventoryForm = ({ inventory }: InventoryFormProps) => {
   const selectedIngredient = ingredients.find(
     (ingredient) => ingredient.id === Number(ingredientId),
   );
-
-  const ingredientOptions = ingredients.map((ingredient) => ({
-    value: ingredient.id,
-    label: `${ingredient.name} (${ingredient.unit.abbreviation})`,
-  }));
 
   const unitOptions = units
     .filter(
@@ -159,46 +154,33 @@ const InventoryForm = ({ inventory }: InventoryFormProps) => {
           control={form.control}
           name="ingredientId"
           render={({ field }) => (
-            <Select<number>
-              items={ingredientOptions}
+            <IngredientCombobox
               value={
                 typeof field.value === "number" && field.value > 0
                   ? field.value
-                  : null
+                  : 0
               }
-              onValueChange={(value) => {
-                field.onChange(value ?? 0);
-                const next = ingredients.find((item) => item.id === value);
-                if (next) {
-                  form.setValue("unitId", next.unitId, {
-                    shouldDirty: true,
-                    shouldValidate: true,
-                  });
-                }
+              selectedName={selectedIngredient?.name}
+              ariaLabel="Inventory ingredient"
+              ariaInvalid={!!form.formState.errors.ingredientId}
+              onChange={(ingredient) => {
+                field.onChange(ingredient.id);
+                form.setValue("unitId", ingredient.unitId, {
+                  shouldDirty: true,
+                  shouldValidate: true,
+                });
               }}
-            >
-              <SelectTrigger
-                id="inventory-ingredient"
-                type="button"
-                className="w-full"
-                aria-invalid={!!form.formState.errors.ingredientId}
-              >
-                <SelectValue placeholder="Select an ingredient" />
-              </SelectTrigger>
-              <SelectContent>
-                {ingredientOptions.length === 0 ? (
-                  <SelectItem value={-1} disabled>
-                    No ingredients available
-                  </SelectItem>
-                ) : (
-                  ingredientOptions.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))
-                )}
-              </SelectContent>
-            </Select>
+              onError={(err) =>
+                show({
+                  variant: "error",
+                  title: "Search failed",
+                  description: getErrorMessage(
+                    err,
+                    "The ingredient search could not be performed",
+                  ),
+                })
+              }
+            />
           )}
         />
         {form.formState.errors.ingredientId && (

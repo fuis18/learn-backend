@@ -3,8 +3,7 @@ import ProductsOptions from "./ProductsOptions";
 import useProducts from "../hooks/useProducts";
 
 const ProductsPage = () => {
-  const { products, isLoading, isFetching, error, reloadAll, refetch } =
-    useProducts();
+  const { products, isLoading, isFetching, error, refetch } = useProducts();
 
   return (
     <main className="container-options">
@@ -17,7 +16,7 @@ const ProductsPage = () => {
           onRetry={() => void refetch()}
         />
       </div>
-      <ProductsOptions loadProducts={reloadAll} />
+      <ProductsOptions />
     </main>
   );
 };

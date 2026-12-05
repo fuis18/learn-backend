@@ -25,6 +25,12 @@ const itemFrom = ` FROM inventory i
 	JOIN ingredients ing ON ing.id = i.ingredient_id
 	JOIN units u ON u.id = i.unit_id`
 
+// searchLimit caps the rows a name search ("like") may return: a substring
+// match can hit many rows, so the result stays bounded. It is interpolated
+// into the SQL (never bound as a parameter), so it must stay an untyped
+// integer constant.
+const searchLimit = 20
+
 // rowScanner is the small part of pgx.Row/pgx.Rows the helpers need.
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -43,10 +49,24 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 	return &Repository{pool: pool}
 }
 
-// List returns every inventory presentation, ordered by id.
-func (r *Repository) List(ctx context.Context) ([]Inventory, error) {
-	rows, err := r.pool.Query(ctx,
-		`SELECT `+itemColumns+itemFrom+` ORDER BY i.id`)
+// List returns the inventory presentations matching f, ordered by id. When
+// f.Like is set it returns only the presentations whose name contains it
+// (case-insensitive), capped at searchLimit rows.
+func (r *Repository) List(ctx context.Context, f ListFilter) ([]Inventory, error) {
+	query := `SELECT ` + itemColumns + itemFrom
+	args := make([]any, 0, 1)
+	limit := ""
+
+	if f.Like != "" {
+		// Escape LIKE wildcards so user input matches literally.
+		escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(f.Like)
+		args = append(args, "%"+escaped+"%")
+		query += fmt.Sprintf(" WHERE i.name ILIKE $%d", len(args))
+		limit = fmt.Sprintf(" LIMIT %d", searchLimit)
+	}
+	query += ` ORDER BY i.id` + limit
+
+	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, apperr.Internal("list inventory", err)
 	}

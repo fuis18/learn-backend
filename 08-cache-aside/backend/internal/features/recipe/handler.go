@@ -18,9 +18,14 @@ func NewHandler(svc *Service) *Handler {
 	return &Handler{svc: svc}
 }
 
-// List answers GET /api/recipes.
+// List answers GET /api/recipes. With no query it returns the whole catalog;
+// with ?like= it returns the recipes whose name contains it (capped at 20).
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
-	recipes, err := h.svc.List(r.Context())
+	f := ListFilter{
+		Like: r.URL.Query().Get("like"),
+	}
+
+	recipes, err := h.svc.List(r.Context(), f)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return

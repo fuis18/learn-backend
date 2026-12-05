@@ -16,6 +16,20 @@ export const productsColumns = columnHelper.columns([
   columnHelper.accessor("name", {
     header: "Name",
   }),
+  columnHelper.accessor("items", {
+    header: "Items",
+    cell: (info) => {
+      const items = info.getValue() ?? [];
+      if (items.length === 0) return "—";
+      return items
+        .map((item) =>
+          item.lineType === "recipe"
+            ? (item.recipeName ?? "Recipe")
+            : (item.inventoryName ?? "Pack"),
+        )
+        .join(", ");
+    },
+  }),
   columnHelper.accessor("price", {
     header: "Price",
     cell: (info) => priceFormatter.format(info.getValue()),

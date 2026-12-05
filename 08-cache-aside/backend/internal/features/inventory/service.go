@@ -22,9 +22,9 @@ func NewService(repo *Repository) *Service {
 	return &Service{repo: repo}
 }
 
-// List returns every inventory presentation.
-func (s *Service) List(ctx context.Context) ([]Inventory, error) {
-	return s.repo.List(ctx)
+// List returns the inventory presentations matching f.
+func (s *Service) List(ctx context.Context, f ListFilter) ([]Inventory, error) {
+	return s.repo.List(ctx, f)
 }
 
 // Get returns one inventory presentation by id.

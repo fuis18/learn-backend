@@ -1,5 +1,9 @@
 import { apiFetch } from "@/lib/api";
-import type { CreateProduct, Product } from "../types/products.types";
+import type {
+  CreateProduct,
+  Product,
+  UpdateProduct,
+} from "../types/products.types";
 
 const RESOURCE = "/products";
 
@@ -14,8 +18,8 @@ export const getProduct = (id: number) =>
 export const createProduct = (data: CreateProduct) =>
   apiFetch<Product>(RESOURCE, { method: "POST", body: JSON.stringify(data) });
 
-// PATCH /api/products/{id} → updates only the fields sent
-export const updateProduct = (id: number, data: Partial<CreateProduct>) =>
+// PATCH /api/products/{id} → replaces name and items (code is immutable)
+export const updateProduct = (id: number, data: UpdateProduct) =>
   apiFetch<Product>(`${RESOURCE}/${id}`, {
     method: "PATCH",
     body: JSON.stringify(data),

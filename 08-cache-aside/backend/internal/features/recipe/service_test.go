@@ -31,7 +31,7 @@ func newFakeRepo() *fakeRepo {
 	}
 }
 
-func (f *fakeRepo) List(context.Context) ([]Recipe, error) { return nil, nil }
+func (f *fakeRepo) List(context.Context, ListFilter) ([]Recipe, error) { return nil, nil }
 
 func (f *fakeRepo) Get(_ context.Context, id int) (Recipe, error) {
 	r, ok := f.recipes[id]
