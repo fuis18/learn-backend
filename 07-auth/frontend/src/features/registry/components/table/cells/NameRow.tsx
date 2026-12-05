@@ -40,22 +40,32 @@ export default function NameCell({
     focus: meta?.focus?.focus ?? null,
   });
 
-  useEffect(() => {
-    if (!value || value === "") return;
+  const seqRef = useRef(0);
+  const lastAppliedRef = useRef(0);
 
-    let cancelled = false;
-    getProductByLike(value)
-      .then((next) => {
-        if (!cancelled) setItems(next);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setItems([]);
-        reportErrorRef.current?.(err);
-      });
+  useEffect(() => {
+    if (value === "") {
+      setItems([]);
+      lastAppliedRef.current = 0;
+      return;
+    }
+
+    const seq = ++seqRef.current;
+    const timer = setTimeout(() => {
+      getProductByLike(value)
+        .then((next) => {
+          if (seq >= lastAppliedRef.current) {
+            lastAppliedRef.current = seq;
+            setItems(next);
+          }
+        })
+        .catch((err) => {
+          if (seq >= lastAppliedRef.current) reportErrorRef.current?.(err);
+        });
+    }, 250);
 
     return () => {
-      cancelled = true;
+      clearTimeout(timer);
     };
   }, [value]);
 
@@ -64,7 +74,7 @@ export default function NameCell({
   };
 
   return (
-    <Combobox items={items}>
+    <Combobox items={items} filter={null}>
       <ComboboxInput
         ref={ref}
         value={value}

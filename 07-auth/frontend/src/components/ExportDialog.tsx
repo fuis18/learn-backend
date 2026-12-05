@@ -49,7 +49,7 @@ const ExportDialog = ({
   children,
   onExport,
   successMessage,
-  errorMessage = "No se pudo exportar. Intenta de nuevo.",
+  errorMessage = "Could not export. Please try again.",
   successTitle = "Export completed",
   errorTitle = "Export failed",
   exportLabel = "Export",
@@ -101,7 +101,11 @@ const ExportDialog = ({
 
           {children}
 
-          <div className="flex flex-col gap-2" role="radiogroup" aria-label={title}>
+          <div
+            className="flex flex-col gap-2"
+            role="radiogroup"
+            aria-label={title}
+          >
             {options.map((option) => {
               const selected = option.value === format;
               return (
@@ -109,9 +113,7 @@ const ExportDialog = ({
                   key={option.value}
                   className={cn(
                     "flex items-center gap-3 rounded-md border p-3 cursor-pointer transition-colors",
-                    selected
-                      ? "border-primary bg-primary/5"
-                      : "border-border",
+                    selected ? "border-primary bg-primary/5" : "border-border",
                   )}
                 >
                   <input

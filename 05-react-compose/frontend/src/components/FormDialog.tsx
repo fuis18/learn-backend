@@ -37,7 +37,7 @@ const FormDialog = ({
   trigger,
   title,
   children,
-  className = "max-w-md",
+  className = "max-w-md sm:max-w-md",
   alertActionLabel = "Close",
 }: FormDialogProps) => {
   const [open, setOpen] = useState(false);

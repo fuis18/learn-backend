@@ -44,7 +44,7 @@ const DetailsDialog = ({
   title,
   children,
   trigger,
-  className = "max-w-md",
+  className = "max-w-md sm:max-w-md",
   alertActionLabel = "Close",
 }: DetailsDialogProps) => {
   const { alert, show, hide } = useAlert();
