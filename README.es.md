@@ -125,7 +125,7 @@ El server no recuerda a nadie: cada request llega como un desconocido. Con el lo
 
 Carpeta: `07-auth/`
 
-<details open>
+<details>
 <summary>Lo nuevo · Auth · Sessions · Testing</summary>
 
 - Podman Compose:
@@ -164,7 +164,7 @@ Lo que se lee muchas veces se guarda en la memoria del proceso y se invalida jus
 
 Carpeta: `08-cache-aside/`
 
-<details>
+<details open>
 <summary>Lo nuevo · Cache-aside · Signed cookie</summary>
 
 - Podman Compose:

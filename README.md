@@ -111,6 +111,7 @@ Folder: `06-https-anubis/`
   - **mkcert**
 - Observability:
   - log/slog
+  - **testing code**
 
 </details>
 
@@ -124,7 +125,7 @@ A user logs into the app and remains authenticated: password hashing, server-sid
 
 Folder: `07-auth/`
 
-<details open>
+<details>
 <summary>New · Auth · Testing</summary>
 
 - Podman Compose:
@@ -133,7 +134,7 @@ Folder: `07-auth/`
     - JSON (consumo de APIs)
     - Middlewares (Logger, Recover, **Auth**)
     - Migrations
-    - **hashing (argon2)**
+    - **password hashing (argon2)**
   - Nginx (dist/ + /api)
   - Anubis
   - Networks
@@ -143,11 +144,12 @@ Folder: `07-auth/`
   - 2 apis (products, sales)
 - Security:
   - mkcert
-  - **testing code**
-  - **sesiones server-side**
-  - **cookies firmadas**
+  - **server-side sessions**
+    - **opaque token**
+    - **session cookie (httpOnly, Secure, absolute expiry)**
 - Observability:
   - log/slog
+  - testing code
   - **Prometheus (/metrics)**
 
 </details>
@@ -155,3 +157,47 @@ Folder: `07-auth/`
 ![Stage 7](./assets/07-general.png)
 
 ![Prometheus](./assets/07-prometheus.png)
+
+## Fase 8 - Cache-Aside en memoria
+
+Data that is read is often stored in the process's memory and invalidated precisely when it is updated—allowing for quick lookups without placing a burden on the database.
+
+Folder: `08-cache-aside/`
+
+<details open>
+<summary>New · Cache-aside · Signed cookie</summary>
+
+- Podman Compose:
+  - PostgreSQL
+  - Server (Go)
+    - JSON (consumo de APIs)
+    - Middlewares (Logger, Recover, Auth)
+    - Migrations
+    - password hashing (argon2)
+    - **cache-aside**
+      - **manual TTL (map + lazy expiration)**
+  - Nginx (dist/ + /api)
+  - Anubis
+  - Networks isolation
+  - Dev Container
+- Client (feature-based)
+  - **Responsive,** React & Vite
+  - 5 apis (products, sales, **ingredients**, **inventory, recipes**)
+- Security:
+  - mkcert
+  - server-side sessions
+    - opaque token
+    - session cookie (httpOnly, Secure, absolute expiry)
+      - **signed cookie (HMAC)**
+- Observability:
+  - log/slog
+  - testing code
+  - Prometheus (/metrics)
+  - **Grafana**
+    - **datasource**
+
+</details>
+
+![Stage 8](./assets/08-general.png)
+
+![Grafana](./assets/08-grafana.png)
