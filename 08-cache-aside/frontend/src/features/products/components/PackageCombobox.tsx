@@ -45,49 +45,74 @@ const PackageCombobox = ({
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
 
+  // Server-side search. Three deliberate rules, learned the hard way:
+  //
+  // 1. The lookups are debounced: a burst of keystrokes becomes one round of
+  //    requests (recipes + inventory).
+  // 2. Only the timer is cancelled on the next keystroke, never the response:
+  //    discarding an in-flight answer is what made the dropdown go blank on
+  //    the second letter (the fetch had not landed yet). A result for the
+  //    previous query that arrives late is still better than an empty list:
+  //    it is replaced the moment the newer answer lands.
+  // 3. A response is skipped only when a NEWER response already landed
+  //    (out-of-order network), so a slow answer cannot overwrite a fresh one.
+  //
+  // The combobox itself does not re-filter client-side (filter={null}): the
+  // server already filtered by name, and Base UI's default filter matches
+  // against the whole JSON of the object, which both hides real matches and
+  // keeps non-matches (key names like "pricePerUnit" contain "rice").
+  const seqRef = useRef(0);
+  const lastAppliedRef = useRef(0);
+
   useEffect(() => {
     if (query.trim() === "") {
       setItems([]);
+      lastAppliedRef.current = 0;
       return;
     }
 
-    let cancelled = false;
+    const seq = ++seqRef.current;
     const term = query.trim();
 
-    Promise.all([
-      getRecipeByLike(term)
-        .then((recipes) =>
-          recipes.map<PackageOption>((r) => ({
-            type: "recipe",
-            id: r.id,
-            name: r.name,
-            price: r.totalPrice,
-          })),
-        )
-        .catch((err) => {
-          onErrorRef.current?.(err);
-          return [] as PackageOption[];
-        }),
-      getInventoryByLike(term)
-        .then((rows) =>
-          rows.map<PackageOption>((i) => ({
-            type: "inventory",
-            id: i.id,
-            name: i.name,
-            price: i.price,
-          })),
-        )
-        .catch((err) => {
-          onErrorRef.current?.(err);
-          return [] as PackageOption[];
-        }),
-    ]).then(([recipes, inventory]) => {
-      if (cancelled) return;
-      setItems([...recipes, ...inventory]);
-    });
+    const timer = setTimeout(() => {
+      Promise.all([
+        getRecipeByLike(term)
+          .then((recipes) =>
+            recipes.map<PackageOption>((r) => ({
+              type: "recipe",
+              id: r.id,
+              name: r.name,
+              price: r.totalPrice,
+            })),
+          )
+          .catch((err) => {
+            onErrorRef.current?.(err);
+            return null;
+          }),
+        getInventoryByLike(term)
+          .then((rows) =>
+            rows.map<PackageOption>((i) => ({
+              type: "inventory",
+              id: i.id,
+              name: i.name,
+              price: i.price,
+            })),
+          )
+          .catch((err) => {
+            onErrorRef.current?.(err);
+            return null;
+          }),
+      ]).then(([recipes, inventory]) => {
+        if (seq < lastAppliedRef.current) return; // a newer answer already landed
+        lastAppliedRef.current = seq;
+        // A failed side reported its error above; the other side's results
+        // still show so a transient failure cannot blank the dropdown.
+        setItems([...(recipes ?? []), ...(inventory ?? [])]);
+      });
+    }, 250);
 
     return () => {
-      cancelled = true;
+      clearTimeout(timer);
     };
   }, [query]);
 
@@ -98,7 +123,7 @@ const PackageCombobox = ({
   };
 
   return (
-    <Combobox items={items}>
+    <Combobox items={items} filter={null}>
       <ComboboxInput
         value={query}
         disabled={disabled}

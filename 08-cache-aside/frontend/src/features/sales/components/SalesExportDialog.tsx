@@ -31,12 +31,12 @@ const FORMAT_OPTIONS = [
   {
     value: "excel",
     label: "Excel",
-    description: "Libro de Excel (.xlsx) — 2 hojas: Sales y SaleItems",
+    description: "Excel workbook (.xlsx) — 2 sheets: Sales and SaleItems",
   },
   {
     value: "csv",
     label: "CSV",
-    description: "2 archivos separados: ventas.csv + ventas_detalle.csv",
+    description: "2 separate files: sales.csv + sales_details.csv",
   },
 ];
 
@@ -81,20 +81,20 @@ const SalesExportDialog = ({ children, dateRange }: SalesExportDialogProps) => {
       trigger={
         children ?? (
           <Button type="button" variant="outline">
-            Exportar
+            Export
           </Button>
         )
       }
-      title="Exportar ventas"
+      title="Export sales"
       options={FORMAT_OPTIONS}
       defaultValue="excel"
       onExport={handleExport}
       successMessage={(fileName) =>
-        `Archivo Creado Correctamente: ${fileName}`
+        `File created successfully: ${fileName}`
       }
-      errorMessage="No se pudo exportar las ventas. Intenta de nuevo."
-      exportLabel="Exportar"
-      loadingLabel="Exportando..."
+      errorMessage="Could not export sales. Please try again."
+      exportLabel="Export"
+      loadingLabel="Exporting..."
       disabled={mode === "range" && !rangeFilter}
     >
       <ButtonGroup className="w-full">
@@ -105,7 +105,7 @@ const SalesExportDialog = ({ children, dateRange }: SalesExportDialogProps) => {
           aria-pressed={mode === "all"}
           onClick={() => setMode("all")}
         >
-          Exportar todos
+          Export all
         </Button>
         <Button
           type="button"
@@ -114,7 +114,7 @@ const SalesExportDialog = ({ children, dateRange }: SalesExportDialogProps) => {
           aria-pressed={mode === "range"}
           onClick={() => setMode("range")}
         >
-          Exportar por rango
+          Export by range
         </Button>
       </ButtonGroup>
 
@@ -129,7 +129,7 @@ const SalesExportDialog = ({ children, dateRange }: SalesExportDialogProps) => {
               <CalendarIcon />
               {date?.from && date?.to
                 ? `${format(date.from, "dd/MM/yyyy")} - ${format(date.to, "dd/MM/yyyy")}`
-                : "Seleccionar fecha"}
+                : "Select date"}
             </PopoverTrigger>
             <PopoverContent className="w-auto p-4 text-center" align="start">
               <Calendar
@@ -151,7 +151,7 @@ const SalesExportDialog = ({ children, dateRange }: SalesExportDialogProps) => {
 
           {dateRange?.timeFrom && dateRange?.timeTo && (
             <p className="text-xs text-muted-foreground text-center">
-              Horario: {dateRange.timeFrom} - {dateRange.timeTo}
+              Hours: {dateRange.timeFrom} - {dateRange.timeTo}
             </p>
           )}
         </div>

@@ -12,28 +12,28 @@ import {
 
 const gram: Unit = {
   id: 2,
-  name: "Gramo",
+  name: "Gram",
   abbreviation: "g",
   baseMultiplier: 1,
-  unitType: "MASA",
+  unitType: "MASS",
   isPrimary: true,
 };
 
 const kilogram: Unit = {
   id: 3,
-  name: "Kilogramo",
+  name: "Kilogram",
   abbreviation: "kg",
   baseMultiplier: 1000,
-  unitType: "MASA",
+  unitType: "MASS",
   isPrimary: false,
 };
 
 const unit: Unit = {
   id: 19,
-  name: "Unidad",
-  abbreviation: "u",
+  name: "Unit",
+  abbreviation: "unit",
   baseMultiplier: 1,
-  unitType: "UNIDADES",
+  unitType: "UNITS",
   isPrimary: true,
 };
 

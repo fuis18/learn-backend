@@ -24,37 +24,37 @@ vi.mock("@/features/units/api/units.api", () => ({
 
 const gram: Unit = {
   id: 2,
-  name: "Gramo",
+  name: "Gram",
   abbreviation: "g",
   baseMultiplier: 1,
-  unitType: "MASA",
+  unitType: "MASS",
   isPrimary: true,
 };
 
 const kilogram: Unit = {
   id: 3,
-  name: "Kilogramo",
+  name: "Kilogram",
   abbreviation: "kg",
   baseMultiplier: 1000,
-  unitType: "MASA",
+  unitType: "MASS",
   isPrimary: false,
 };
 
 const milliliter: Unit = {
   id: 6,
-  name: "Mililitro",
+  name: "Milliliter",
   abbreviation: "ml",
   baseMultiplier: 1,
-  unitType: "VOLUMEN",
+  unitType: "VOLUME",
   isPrimary: true,
 };
 
 const unit: Unit = {
   id: 19,
-  name: "Unidad",
-  abbreviation: "u",
+  name: "Unit",
+  abbreviation: "unit",
   baseMultiplier: 1,
-  unitType: "UNIDADES",
+  unitType: "UNITS",
   isPrimary: true,
 };
 
@@ -114,10 +114,10 @@ describe("IngredientImportDialog", () => {
       csvFile(
         [
           "id,name,unit_type,primary_unit",
-          "1,Rice,MASA,g",
-          "2,Milk,VOLUMEN,ml",
-          "3,Egg,UNIDADES,u",
-          "4,Rice,MASA,g",
+          "1,Rice,MASS,g",
+          "2,Milk,VOLUME,ml",
+          "3,Egg,UNITS,unit",
+          "4,Rice,MASS,g",
         ].join("\n"),
       ),
     );
@@ -162,7 +162,7 @@ describe("IngredientImportDialog", () => {
 
     selectFile(
       csvFile(
-        ["name,unit_type", "Quinoa,MASA", "Soy sauce,VOLUMEN"].join("\n"),
+        ["name,unit_type", "Quinoa,MASS", "Soy sauce,VOLUME"].join("\n"),
       ),
     );
 

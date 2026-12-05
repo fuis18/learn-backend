@@ -16,11 +16,11 @@ const seedFile = (name: string) =>
   });
 
 const UNITS: Unit[] = [
-  { id: 1, name: "Gramo", abbreviation: "g", baseMultiplier: 1, unitType: "MASA", isPrimary: true },
-  { id: 2, name: "Kilogramo", abbreviation: "kg", baseMultiplier: 1000, unitType: "MASA", isPrimary: false },
-  { id: 3, name: "Mililitro", abbreviation: "ml", baseMultiplier: 1, unitType: "VOLUMEN", isPrimary: true },
-  { id: 4, name: "Cucharada", abbreviation: "tbsp", baseMultiplier: 14.786765, unitType: "VOLUMEN", isPrimary: false },
-  { id: 5, name: "Unidad", abbreviation: "u", baseMultiplier: 1, unitType: "UNIDADES", isPrimary: true },
+  { id: 1, name: "Gram", abbreviation: "g", baseMultiplier: 1, unitType: "MASS", isPrimary: true },
+  { id: 2, name: "Kilogram", abbreviation: "kg", baseMultiplier: 1000, unitType: "MASS", isPrimary: false },
+  { id: 3, name: "Milliliter", abbreviation: "ml", baseMultiplier: 1, unitType: "VOLUME", isPrimary: true },
+  { id: 4, name: "Tablespoon", abbreviation: "tbsp", baseMultiplier: 14.786765, unitType: "VOLUME", isPrimary: false },
+  { id: 5, name: "Unit", abbreviation: "unit", baseMultiplier: 1, unitType: "UNITS", isPrimary: true },
 ];
 
 const PRIMARY_BY_TYPE = new Map<string, Unit>(

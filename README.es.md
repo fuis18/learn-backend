@@ -37,7 +37,7 @@ Carpeta: `03-api-json/`
 
 </details>
 
-![Stage 03](./assets/03-general.png)
+![Fase 03](./assets/03-general.png)
 
 ## Fase 4 - PostgreSQL, redes en Podman y migraciones
 
@@ -58,7 +58,7 @@ Carpeta: `04-podman-postgres/`
 
 </details>
 
-![Stage 04](./assets/04-general.png)
+![Fase 04](./assets/04-general.png)
 
 ## Fase 5 - React y Nginx
 
@@ -81,10 +81,11 @@ Carpeta: `05-react-compose/`
       - **1 api (products)**
 - **Observability:**
   - **log/slog**
+  - **testing code**
 
 </details>
 
-![Stage 05](./assets/05-general.png)
+![Fase 05](./assets/05-general.png)
 
 ## Fase 6 - HTTPS local y Anubis
 
@@ -103,7 +104,7 @@ Carpeta: `06-https-anubis/`
     - Migrations
   - Nginx (dist/ + /api)
   - **Anubis**
-  - **Networks**
+  - **Networks isolation**
 - **Client (feature-based)**
   - React & Vite
   - **2 apis (products, sales)**
@@ -114,18 +115,18 @@ Carpeta: `06-https-anubis/`
 
 </details>
 
-![Stage 06](./assets/06-general.png)
+![Fase 06](./assets/06-general.png)
 
 ![Anubis](./assets/06-anubis.png)
 
 ## Fase 7 — Auth: sesiones y contraseñas
 
-Alguien entra a la app y se queda identificado: hashing de contraseñas, sesiones en el server y cookies firmadas.
+El server no recuerda a nadie: cada request llega como un desconocido. Con el login, alguien entra a la app y se queda identificado en todas las visitas siguientes.
 
 Carpeta: `07-auth/`
 
 <details open>
-<summary>Lo nuevo · Auth · Testing</summary>
+<summary>Lo nuevo · Auth · Sessions · Testing</summary>
 
 - Podman Compose:
   - PostgreSQL
@@ -133,21 +134,22 @@ Carpeta: `07-auth/`
     - JSON (consumo de APIs)
     - Middlewares (Logger, Recover, **Auth**)
     - Migrations
-    - **hashing (argon2)**
+    - **password hashing (argon2)**
   - Nginx (dist/ + /api)
   - Anubis
-  - Networks
+  - Networks isolation
   - **Dev Container**
 - Client (feature-based)
   - React & Vite
   - 2 apis (products, sales)
 - Security:
   - mkcert
-  - **sesiones server-side**
-  - **cookies firmadas**
+  - **server-side sessions**
+    - **opaque token**
+    - **session cookie (httpOnly, Secure, absolute expiry)**
 - Observability:
   - log/slog
-  - **testing code**
+  - testing code
   - **Prometheus (/metrics)**
 
 </details>
@@ -155,3 +157,47 @@ Carpeta: `07-auth/`
 ![Fase 7](./assets/07-general.png)
 
 ![Prometheus](./assets/07-prometheus.png)
+
+## Fase 8 - Cache-Aside en memoria
+
+Lo que se lee muchas veces se guarda en la memoria del proceso y se invalida justo donde se escribe: consultar rápido sin castigar a la base de datos.
+
+Carpeta: `08-cache-aside/`
+
+<details>
+<summary>Lo nuevo · Cache-aside · Signed cookie</summary>
+
+- Podman Compose:
+  - PostgreSQL
+  - Server (Go)
+    - JSON (consumo de APIs)
+    - Middlewares (Logger, Recover, Auth)
+    - Migrations
+    - password hashing (argon2)
+    - **cache-aside**
+      - **manual TTL (map + lazy expiration)**
+  - Nginx (dist/ + /api)
+  - Anubis
+  - Networks isolation
+  - Dev Container
+- Client (feature-based)
+  - **Responsive,** React & Vite
+  - 5 apis (products, sales, **ingredients**, **inventory, recipes**)
+- Security:
+  - mkcert
+  - server-side sessions
+    - opaque token
+    - session cookie (httpOnly, Secure, absolute expiry)
+      - **signed cookie (HMAC)**
+- Observability:
+  - log/slog
+  - testing code
+  - Prometheus (/metrics)
+  - **Grafana**
+    - **datasource**
+
+</details>
+
+![Fase 8](./assets/08-general.png)
+
+![Grafana](./assets/08-grafana.png)

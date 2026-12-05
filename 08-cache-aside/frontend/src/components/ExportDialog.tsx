@@ -49,7 +49,7 @@ const ExportDialog = ({
   children,
   onExport,
   successMessage,
-  errorMessage = "No se pudo exportar. Intenta de nuevo.",
+  errorMessage = "Could not export. Please try again.",
   successTitle = "Export completed",
   errorTitle = "Export failed",
   exportLabel = "Export",

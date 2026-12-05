@@ -58,25 +58,47 @@ const IngredientCombobox = ({
   const displayName = value > 0 ? (selectedName ?? "") : "";
   const displayValue = query !== "" ? query : displayName;
 
+  // Server-side search. Three deliberate rules, learned the hard way:
+  //
+  // 1. The lookup is debounced: a burst of keystrokes becomes one request.
+  // 2. Only the timer is cancelled on the next keystroke, never the response:
+  //    discarding an in-flight answer is what made the dropdown go blank on
+  //    the second letter (the fetch had not landed yet). A result for the
+  //    previous query that arrives late is still better than an empty list:
+  //    it is replaced the moment the newer answer lands.
+  // 3. A response is skipped only when a NEWER response already landed
+  //    (out-of-order network), so a slow answer cannot overwrite a fresh one.
+  //
+  // The combobox itself does not re-filter client-side (filter={null}): the
+  // server already filtered by name, and Base UI's default filter matches
+  // against the whole JSON of the object, which both hides real matches and
+  // keeps non-matches (key names like "pricePerUnit" contain "rice").
+  const seqRef = useRef(0);
+  const lastAppliedRef = useRef(0);
+
   useEffect(() => {
     if (query === "") {
       setItems([]);
+      lastAppliedRef.current = 0;
       return;
     }
 
-    let cancelled = false;
-    getIngredientByLike(query)
-      .then((next) => {
-        if (!cancelled) setItems(next);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setItems([]);
-        onErrorRef.current?.(err);
-      });
+    const seq = ++seqRef.current;
+    const timer = setTimeout(() => {
+      getIngredientByLike(query)
+        .then((next) => {
+          if (seq >= lastAppliedRef.current) {
+            lastAppliedRef.current = seq;
+            setItems(next);
+          }
+        })
+        .catch((err) => {
+          if (seq >= lastAppliedRef.current) onErrorRef.current?.(err);
+        });
+    }, 250);
 
     return () => {
-      cancelled = true;
+      clearTimeout(timer);
     };
   }, [query]);
 
@@ -87,7 +109,7 @@ const IngredientCombobox = ({
   };
 
   return (
-    <Combobox items={items}>
+    <Combobox items={items} filter={null}>
       <ComboboxInput
         value={displayValue}
         disabled={disabled}

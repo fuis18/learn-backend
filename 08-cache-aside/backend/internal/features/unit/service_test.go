@@ -52,10 +52,10 @@ func TestUnitCreateValidates(t *testing.T) {
 		name string
 		in   Unit
 	}{
-		{"empty name", Unit{Name: "", Abbreviation: "g", BaseMultiplier: 1, UnitType: "MASA"}},
-		{"empty abbreviation", Unit{Name: "Gramo", Abbreviation: "", BaseMultiplier: 1, UnitType: "MASA"}},
-		{"zero multiplier", Unit{Name: "Gramo", Abbreviation: "g", BaseMultiplier: 0, UnitType: "MASA"}},
-		{"bad type", Unit{Name: "Gramo", Abbreviation: "g", BaseMultiplier: 1, UnitType: "PESO"}},
+		{"empty name", Unit{Name: "", Abbreviation: "g", BaseMultiplier: 1, UnitType: "MASS"}},
+		{"empty abbreviation", Unit{Name: "Gram", Abbreviation: "", BaseMultiplier: 1, UnitType: "MASS"}},
+		{"zero multiplier", Unit{Name: "Gram", Abbreviation: "g", BaseMultiplier: 0, UnitType: "MASS"}},
+		{"bad type", Unit{Name: "Gram", Abbreviation: "g", BaseMultiplier: 1, UnitType: "WEIGHT"}},
 	}
 
 	for _, tc := range cases {
@@ -77,26 +77,26 @@ func TestUnitCreateNormalizesFields(t *testing.T) {
 	svc := NewService(repo)
 
 	created, err := svc.Create(context.Background(), Unit{
-		Name:           "  Gramo  ",
+		Name:           "  Gram  ",
 		Abbreviation:   "  g  ",
 		BaseMultiplier: 1,
-		UnitType:       " masa ",
+		UnitType:       " mass ",
 	})
 	if err != nil {
 		t.Fatalf("Create returned error: %v", err)
 	}
-	if created.Name != "Gramo" || created.Abbreviation != "g" || created.UnitType != "MASA" {
+	if created.Name != "Gram" || created.Abbreviation != "g" || created.UnitType != "MASS" {
 		t.Fatalf("created = %#v", created)
 	}
 }
 
 func TestUnitUpdateTypeChangeBlockedWhenInUse(t *testing.T) {
 	repo := newFakeUnitRepo()
-	repo.units[1] = Unit{ID: 1, Name: "Gramo", Abbreviation: "g", BaseMultiplier: 1, UnitType: "MASA"}
+	repo.units[1] = Unit{ID: 1, Name: "Gram", Abbreviation: "g", BaseMultiplier: 1, UnitType: "MASS"}
 	repo.inUse = true
 	svc := NewService(repo)
 
-	newType := "VOLUMEN"
+	newType := "VOLUME"
 	_, err := svc.Update(context.Background(), 1, UnitPatch{UnitType: &newType})
 	if apperr.KindOf(err) != apperr.KindConflict {
 		t.Fatalf("err = %v, want KindConflict", err)
@@ -108,11 +108,11 @@ func TestUnitUpdateTypeChangeBlockedWhenInUse(t *testing.T) {
 
 func TestUnitUpdateTypeUnchangedWhenInUse(t *testing.T) {
 	repo := newFakeUnitRepo()
-	repo.units[1] = Unit{ID: 1, Name: "Gramo", Abbreviation: "g", BaseMultiplier: 1, UnitType: "MASA"}
+	repo.units[1] = Unit{ID: 1, Name: "Gram", Abbreviation: "g", BaseMultiplier: 1, UnitType: "MASS"}
 	repo.inUse = true
 	svc := NewService(repo)
 
-	sameType := "MASA"
+	sameType := "MASS"
 	if _, err := svc.Update(context.Background(), 1, UnitPatch{UnitType: &sameType}); err != nil {
 		t.Fatalf("Update returned error: %v", err)
 	}
@@ -123,7 +123,7 @@ func TestUnitUpdateTypeUnchangedWhenInUse(t *testing.T) {
 
 func TestUnitUpdateMultiplierAllowedWhenInUse(t *testing.T) {
 	repo := newFakeUnitRepo()
-	repo.units[1] = Unit{ID: 1, Name: "Gramo", Abbreviation: "g", BaseMultiplier: 1, UnitType: "MASA"}
+	repo.units[1] = Unit{ID: 1, Name: "Gram", Abbreviation: "g", BaseMultiplier: 1, UnitType: "MASS"}
 	repo.inUse = true
 	svc := NewService(repo)
 

@@ -47,7 +47,7 @@ const SaleDialog = ({
     ) ?? 0;
 
   const handleOpenChange = (next: boolean) => {
-    // Cerrar el detalle también cierra el reporte que esté encima.
+    // Closing the detail also closes the report stacked on top of it.
     if (!next) setReportOpen(false);
     onOpenChange(next);
   };

@@ -121,9 +121,9 @@ func validInput() RecipeInput {
 
 func TestCreateNormalizesInput(t *testing.T) {
 	repo := newFakeRepo()
-	repo.ingredientTypes[1] = "MASA"
-	repo.unitTypes[2] = "MASA"
-	repo.recipes[5] = Recipe{ID: 5, Name: "Paste"}
+	repo.ingredientTypes[1] = "MASS"
+	repo.unitTypes[2] = "MASS"
+	repo.recipes[5] = Recipe{ID: 5, Name: "Dough"}
 
 	in := validInput()
 	in.Name = "  Test Recipe  "
@@ -171,8 +171,8 @@ func TestCreateNormalizesInput(t *testing.T) {
 
 func TestCreateRejectsIncompatibleIngredientUnit(t *testing.T) {
 	repo := newFakeRepo()
-	repo.ingredientTypes[1] = "MASA"
-	repo.unitTypes[2] = "VOLUMEN"
+	repo.ingredientTypes[1] = "MASS"
+	repo.unitTypes[2] = "VOLUME"
 
 	in := validInput()
 	in.Ingredients = []IngredientInput{{IngredientID: 1, UnitID: 2, Quantity: 1}}
@@ -303,9 +303,9 @@ func TestIngredientLineTotal(t *testing.T) {
 			name: "kg line converted to base unit",
 			ing: Ingredient{
 				Quantity:           1.5,
-				UnitType:           "MASA",
+				UnitType:           "MASS",
 				unitMultiplier:     1000, // kg
-				ingredientUnitType: "MASA",
+				ingredientUnitType: "MASS",
 				pricePerBaseUnit:   0.002, // per g
 			},
 			want: 3,
@@ -314,9 +314,9 @@ func TestIngredientLineTotal(t *testing.T) {
 			name: "incompatible types",
 			ing: Ingredient{
 				Quantity:           2,
-				UnitType:           "MASA",
+				UnitType:           "MASS",
 				unitMultiplier:     1,
-				ingredientUnitType: "VOLUMEN",
+				ingredientUnitType: "VOLUME",
 				pricePerBaseUnit:   10,
 			},
 			want: 0,
@@ -339,16 +339,16 @@ func TestDecorateComputesLineTotalsAndPricePerServing(t *testing.T) {
 		Ingredients: []Ingredient{
 			{
 				Quantity:           1.5,
-				UnitType:           "MASA",
+				UnitType:           "MASS",
 				unitMultiplier:     1000, // kg
-				ingredientUnitType: "MASA",
+				ingredientUnitType: "MASS",
 				pricePerBaseUnit:   0.002, // per g
 			},
 			{
 				Quantity:           2,
-				UnitType:           "MASA",
+				UnitType:           "MASS",
 				unitMultiplier:     1,
-				ingredientUnitType: "VOLUMEN", // incompatible
+				ingredientUnitType: "VOLUME", // incompatible
 				pricePerBaseUnit:   10,
 			},
 		},

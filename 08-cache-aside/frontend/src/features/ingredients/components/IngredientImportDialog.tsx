@@ -107,7 +107,7 @@ const IngredientImportDialog = ({
         const name = pick(row, "name");
 
         // The unit can arrive as an id (unitId), as an abbreviation or name
-        // (g, ml, Gramo...), or as a unit type (MASA, VOLUMEN, UNIDADES), in
+        // (g, ml, Gram...), or as a unit type (MASS, VOLUME, UNITS), in
         // which case the primary unit of that type is used.
         const unitValue = pick(
           row,
@@ -140,12 +140,12 @@ const IngredientImportDialog = ({
         }
 
         // Ingredients are always defined in the primary unit of their type:
-        // every other unit of the type (kg, lb, taza...) is for inventory
+        // every other unit of the type (kg, lb, cup...) is for inventory
         // presentations and recipe lines.
         if (!unit.isPrimary) {
           throw rowError(
             label,
-            `"${unit.abbreviation}" is not a primary unit. Ingredients are created in the base unit of their type (g, ml, u).`,
+            `"${unit.abbreviation}" is not a primary unit. Ingredients are created in the base unit of their type (g, ml, unit).`,
           );
         }
 

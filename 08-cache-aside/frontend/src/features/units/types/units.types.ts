@@ -1,4 +1,4 @@
-export type UnitType = "MASA" | "VOLUMEN" | "UNIDADES" | "OTRO";
+export type UnitType = "MASS" | "VOLUME" | "UNITS" | "OTHER";
 
 export interface Unit {
   id: number;

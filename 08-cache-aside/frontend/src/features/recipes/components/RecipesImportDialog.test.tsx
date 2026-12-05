@@ -35,28 +35,28 @@ vi.mock("@/features/units/api/units.api", () => ({
 
 const gram: Unit = {
   id: 2,
-  name: "Gramo",
+  name: "Gram",
   abbreviation: "g",
   baseMultiplier: 1,
-  unitType: "MASA",
+  unitType: "MASS",
   isPrimary: true,
 };
 
 const kilogram: Unit = {
   id: 3,
-  name: "Kilogramo",
+  name: "Kilogram",
   abbreviation: "kg",
   baseMultiplier: 1000,
-  unitType: "MASA",
+  unitType: "MASS",
   isPrimary: false,
 };
 
-const unidad: Unit = {
+const unit: Unit = {
   id: 19,
-  name: "Unidad",
-  abbreviation: "u",
+  name: "Unit",
+  abbreviation: "unit",
   baseMultiplier: 1,
-  unitType: "UNIDADES",
+  unitType: "UNITS",
   isPrimary: true,
 };
 
@@ -119,7 +119,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(recipesApi.listRecipes).mockResolvedValue([baseRecipe]);
   vi.mocked(ingredientsApi.listIngredients).mockResolvedValue([rice]);
-  vi.mocked(unitsApi.listUnits).mockResolvedValue([gram, kilogram, unidad]);
+  vi.mocked(unitsApi.listUnits).mockResolvedValue([gram, kilogram, unit]);
   vi.mocked(recipesApi.createRecipe).mockResolvedValue(tartRecipe);
   vi.mocked(recipesApi.updateRecipe).mockResolvedValue(tartRecipe);
 });
@@ -247,7 +247,7 @@ describe("RecipesImportDialog", () => {
     selectCsv(
       "Ingredients file",
       csvFile(
-        ["recipe,ingredient,quantity,unit", "Tart,Rice,500,u"].join("\n"),
+        ["recipe,ingredient,quantity,unit", "Tart,Rice,500,unit"].join("\n"),
         "recipe_ingredients.csv",
       ),
     );

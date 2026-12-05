@@ -1,5 +1,5 @@
 # ==============================================================================
-# https-anubis - Phase 7 (fase 7) API test suite
+# 08-cache-aside - API test suite
 # ==============================================================================
 # Run all tests (backend must be reachable at https://localhost):
 #
@@ -11,11 +11,19 @@
 #     hurl --test --insecure test.hurl
 #
 # - The suite is sequential: it registers a throwaway account with a random
-#   email, seeds its own data (products named "HURL Test ...") and deletes the
-#   products/sales it created at the end, so it can be run again. A fresh
-#   database is recommended (test accounts accumulate otherwise).
-# - If a run is interrupted halfway, delete the leftover "HURL Test ..."
-#   products before running again (seeding would get a 409).
+#   email, seeds its own data (one ingredient, three inventory presentations,
+#   products named "HURL Test ..." that bundle them, and one sale) and deletes
+#   everything it created at the end, so it can be run again. A fresh database
+#   is recommended (test accounts accumulate otherwise).
+# - Products are bundles in this stage: they have no price of their own. The
+#   price is derived server-side from the items (recipes or inventory
+#   presentations), so the suite builds the ingredient -> inventory -> product
+#   chain first. The units it needs are the ones migration 003 seeds (Gram,
+#   Kilogram, Milliliter): it captures them by position from GET /api/units
+#   (the list is ordered by id) and asserts what it captured, so a drifted
+#   seed fails loudly instead of producing confusing downstream errors.
+# - If a run is interrupted halfway, delete the leftover "HURL Test ..." rows
+#   before running again (seeding would get a 409).
 # - The X-Request-ID assertions expect the RequestID middleware (logger
 #   integration) to be active on the backend.
 # ==============================================================================
@@ -161,14 +169,393 @@ HTTP 200
 jsonpath "$.id" == {{auth_user_id}}
 
 # ------------------------------------------------------------------------------
-# 3. Products - create (seed data)
+# 3. Units - the catalog seeded by the migrations
 # ------------------------------------------------------------------------------
 
-# POST without code: the backend generates it from its own sequence.
+# The catalog is ordered by id; the seed of migration 003 puts Milligram at 1,
+# Gram at 2 (the primary MASS unit), Kilogram at 3 and Milliliter at 6. The
+# suite needs Gram (the flour's unit), Kilogram (a non-primary MASS unit) and
+# Milliliter (a VOLUME primary, for the incompatibility check).
+GET https://localhost/api/units
+HTTP 200
+[Captures]
+gram_id: jsonpath "$[1].id"
+kilogram_id: jsonpath "$[2].id"
+milliliter_id: jsonpath "$[5].id"
+[Asserts]
+jsonpath "$" isCollection
+jsonpath "$[1].name" == "Gram"
+jsonpath "$[1].abbreviation" == "g"
+jsonpath "$[1].baseMultiplier" == 1
+jsonpath "$[1].unitType" == "MASS"
+jsonpath "$[1].isPrimary" == true
+jsonpath "$[2].name" == "Kilogram"
+jsonpath "$[2].abbreviation" == "kg"
+jsonpath "$[2].isPrimary" == false
+jsonpath "$[5].name" == "Milliliter"
+jsonpath "$[5].abbreviation" == "ml"
+jsonpath "$[5].unitType" == "VOLUME"
+jsonpath "$[5].isPrimary" == true
+
+# POST creates a unit; the response echoes the stored row.
+POST https://localhost/api/units
+{
+  "name": "HURL Test Barrel",
+  "abbreviation": "hurl-bbl",
+  "baseMultiplier": 119.24,
+  "unitType": "VOLUME",
+  "isPrimary": false
+}
+HTTP 201
+[Captures]
+unit_barrel_id: jsonpath "$.id"
+[Asserts]
+jsonpath "$.name" == "HURL Test Barrel"
+jsonpath "$.abbreviation" == "hurl-bbl"
+jsonpath "$.baseMultiplier" == 119.24
+jsonpath "$.unitType" == "VOLUME"
+jsonpath "$.isPrimary" == false
+header "Location" matches "^/api/units/[0-9]+$"
+
+# The abbreviation is the key of the catalog: a duplicate is a 409.
+POST https://localhost/api/units
+{
+  "name": "HURL Test Barrel 2",
+  "abbreviation": "kg",
+  "baseMultiplier": 1,
+  "unitType": "MASS",
+  "isPrimary": false
+}
+HTTP 409
+[Asserts]
+jsonpath "$.error" == "abbreviation already exists"
+
+# Each type already has a primary unit (Gram for MASS); another primary of
+# the same type would break conversions.
+POST https://localhost/api/units
+{
+  "name": "HURL Test Gram Clone",
+  "abbreviation": "hurl-g",
+  "baseMultiplier": 1,
+  "unitType": "MASS",
+  "isPrimary": true
+}
+HTTP 409
+[Asserts]
+jsonpath "$.error" == "a primary unit already exists for this type"
+
+# Validation, in this order: name, abbreviation, baseMultiplier, unitType.
+POST https://localhost/api/units
+{"abbreviation": "hurl-x", "baseMultiplier": 1, "unitType": "OTHER"}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "name is required"
+
+POST https://localhost/api/units
+{"name": "HURL Test No Abbr", "baseMultiplier": 1, "unitType": "OTHER"}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "abbreviation is required"
+
+POST https://localhost/api/units
+{"name": "HURL Test Bad Mult", "abbreviation": "hurl-bm", "baseMultiplier": 0, "unitType": "OTHER"}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "baseMultiplier must be > 0"
+
+POST https://localhost/api/units
+{"name": "HURL Test Bad Type", "abbreviation": "hurl-bt", "baseMultiplier": 1, "unitType": "WEIGHT"}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "unitType must be MASS, VOLUME, UNITS or OTHER"
+
+# unitType is normalized (trimmed + uppercased) before it is validated, so
+# " mass " is accepted as MASS.
+POST https://localhost/api/units
+{"name": "HURL Test Lowercase", "abbreviation": "hurl-lc", "baseMultiplier": 1, "unitType": " mass "}
+HTTP 201
+[Captures]
+unit_lowercase_id: jsonpath "$.id"
+[Asserts]
+jsonpath "$.unitType" == "MASS"
+
+# GET returns one unit by id.
+GET https://localhost/api/units/{{unit_barrel_id}}
+HTTP 200
+[Asserts]
+jsonpath "$.id" == {{unit_barrel_id}}
+jsonpath "$.name" == "HURL Test Barrel"
+jsonpath "$.baseMultiplier" == 119.24
+
+# id that does not exist.
+GET https://localhost/api/units/999999999
+HTTP 404
+[Asserts]
+jsonpath "$.error" == "unit not found"
+
+# id that is not a positive integer.
+GET https://localhost/api/units/abc
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "id must be a positive integer"
+
+GET https://localhost/api/units/0
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "id must be a positive integer"
+
+# PATCH updates only the fields that are sent.
+PATCH https://localhost/api/units/{{unit_barrel_id}}
+{
+  "name": "HURL Test Drum",
+  "baseMultiplier": 158.98
+}
+HTTP 200
+[Asserts]
+jsonpath "$.id" == {{unit_barrel_id}}
+jsonpath "$.name" == "HURL Test Drum"
+jsonpath "$.abbreviation" == "hurl-bbl"
+jsonpath "$.baseMultiplier" == 158.98
+jsonpath "$.unitType" == "VOLUME"
+
+# Empty patch.
+PATCH https://localhost/api/units/{{unit_barrel_id}}
+{}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "no fields to update"
+
+# Whitespace-only name.
+PATCH https://localhost/api/units/{{unit_barrel_id}}
+{"name": "   "}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "name is required"
+
+# Whitespace-only abbreviation.
+PATCH https://localhost/api/units/{{unit_barrel_id}}
+{"abbreviation": "   "}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "abbreviation is required"
+
+# Bad multiplier.
+PATCH https://localhost/api/units/{{unit_barrel_id}}
+{"baseMultiplier": -1}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "baseMultiplier must be > 0"
+
+# Bad type.
+PATCH https://localhost/api/units/{{unit_barrel_id}}
+{"unitType": "WEIGHT"}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "unitType must be MASS, VOLUME, UNITS or OTHER"
+
+# An abbreviation another unit already uses.
+PATCH https://localhost/api/units/{{unit_barrel_id}}
+{"abbreviation": "kg"}
+HTTP 409
+[Asserts]
+jsonpath "$.error" == "abbreviation already exists"
+
+# Patching a unit that does not exist.
+PATCH https://localhost/api/units/999999999
+{"name": "HURL Test Ghost"}
+HTTP 404
+[Asserts]
+jsonpath "$.error" == "unit not found"
+
+# Nothing references the lowercase clone, so it can be deleted.
+DELETE https://localhost/api/units/{{unit_lowercase_id}}
+HTTP 204
+
+# Deleting it twice: the second time there is nothing left.
+DELETE https://localhost/api/units/{{unit_lowercase_id}}
+HTTP 404
+[Asserts]
+jsonpath "$.error" == "unit not found"
+
+# ------------------------------------------------------------------------------
+# 4. Ingredients and inventory - seed data for the product bundles
+# ------------------------------------------------------------------------------
+
+# An ingredient is the canonical item; it lives in the primary unit of its
+# type (Gram for MASS).
+POST https://localhost/api/ingredients
+{
+  "name": "HURL Test Flour",
+  "unitId": {{gram_id}}
+}
+HTTP 201
+[Captures]
+ingredient_id: jsonpath "$.id"
+[Asserts]
+jsonpath "$.name" == "HURL Test Flour"
+jsonpath "$.unitId" == {{gram_id}}
+jsonpath "$.unit.name" == "Gram"
+jsonpath "$.unit.isPrimary" == true
+jsonpath "$.presentationCount" == 0
+header "Location" matches "^/api/ingredients/[0-9]+$"
+
+# Ingredients must use a primary unit: presentations and recipe lines convert
+# through the base unit, and Kilogram is not the base of MASS.
+POST https://localhost/api/ingredients
+{"name": "HURL Test Sugar", "unitId": {{kilogram_id}}}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "unitId must be a primary unit (the base unit of its type)"
+
+# A unit that does not exist.
+POST https://localhost/api/ingredients
+{"name": "HURL Test Salt", "unitId": 999999}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "unit not found"
+
+# Blank name (the name is trimmed first).
+POST https://localhost/api/ingredients
+{"name": "   ", "unitId": {{gram_id}}}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "name must be between 1 and 80 characters"
+
+# Ingredient names are unique, case-insensitively.
+POST https://localhost/api/ingredients
+{"name": "hurl test flour", "unitId": {{gram_id}}}
+HTTP 409
+[Asserts]
+jsonpath "$.error" == "name already exists"
+
+# The first presentation: unitId omitted, so the presentation falls back to
+# the ingredient's own unit (Gram). 2.50 buys 1000 g of flour.
+POST https://localhost/api/inventory
+{
+  "name": "HURL Test Flour Sack",
+  "price": 2.5,
+  "stock": 10,
+  "ingredientId": {{ingredient_id}},
+  "packageQuantity": 1000
+}
+HTTP 201
+[Captures]
+inventory_a_id: jsonpath "$.id"
+[Asserts]
+jsonpath "$.name" == "HURL Test Flour Sack"
+jsonpath "$.price" == 2.5
+jsonpath "$.stock" == 10
+jsonpath "$.packageQuantity" == 1000
+jsonpath "$.unitId" == {{gram_id}}
+jsonpath "$.unit.name" == "Gram"
+jsonpath "$.ingredient.id" == {{ingredient_id}}
+jsonpath "$.ingredient.name" == "HURL Test Flour"
+header "Location" matches "^/api/inventory/[0-9]+$"
+
+# A second presentation: an explicit compatible unit (Kilogram is MASS like
+# Gram) and a higher price per base unit (2.00 for 500 g).
+POST https://localhost/api/inventory
+{
+  "name": "HURL Test Flour Box",
+  "price": 2.0,
+  "stock": 5,
+  "ingredientId": {{ingredient_id}},
+  "packageQuantity": 500,
+  "unitId": {{kilogram_id}}
+}
+HTTP 201
+[Captures]
+inventory_b_id: jsonpath "$.id"
+[Asserts]
+jsonpath "$.unitId" == {{kilogram_id}}
+jsonpath "$.unit.name" == "Kilogram"
+
+# A third presentation with price 0 (the rule is price >= 0): a bundle that
+# points at it has a derived price of 0.
+POST https://localhost/api/inventory
+{
+  "name": "HURL Test Crumbs",
+  "price": 0,
+  "stock": 1,
+  "ingredientId": {{ingredient_id}},
+  "packageQuantity": 100
+}
+HTTP 201
+[Captures]
+inventory_zero_id: jsonpath "$.id"
+[Asserts]
+jsonpath "$.price" == 0
+
+# The package unit must be compatible with the ingredient's unit (Milliliter
+# is VOLUME, the flour is MASS).
+POST https://localhost/api/inventory
+{
+  "name": "HURL Test Flour Bottle",
+  "price": 1,
+  "stock": 1,
+  "ingredientId": {{ingredient_id}},
+  "packageQuantity": 500,
+  "unitId": {{milliliter_id}}
+}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "unit type is not compatible with the ingredient unit"
+
+# An ingredient that does not exist.
+POST https://localhost/api/inventory
+{"name": "HURL Test Ghost Pack", "price": 1, "stock": 1, "ingredientId": 999999, "packageQuantity": 100}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "ingredient not found"
+
+# Validation: name, price, stock, ingredientId, packageQuantity.
+POST https://localhost/api/inventory
+{"price": 1, "stock": 1, "ingredientId": {{ingredient_id}}, "packageQuantity": 100}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "name is required"
+
+POST https://localhost/api/inventory
+{"name": "HURL Test Bad Price", "price": -0.01, "stock": 1, "ingredientId": {{ingredient_id}}, "packageQuantity": 100}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "price must be >= 0"
+
+# Inventory names are unique too (case-insensitively).
+POST https://localhost/api/inventory
+{
+  "name": "HURL TEST FLOUR SACK",
+  "price": 1,
+  "stock": 1,
+  "ingredientId": {{ingredient_id}},
+  "packageQuantity": 100
+}
+HTTP 409
+[Asserts]
+jsonpath "$.error" == "name already exists"
+
+# ?like= looks up presentations by name (the combobox of the product form
+# uses it).
+GET https://localhost/api/inventory?like=hurl
+HTTP 200
+[Asserts]
+jsonpath "$" isCollection
+jsonpath "$[*].name" contains "HURL Test Flour Sack"
+
+# ------------------------------------------------------------------------------
+# 5. Products - create bundles (seed data)
+# ------------------------------------------------------------------------------
+
+# POST without code: the backend generates it from its own sequence. The price
+# is derived from the items, 2 x 2.5 (sack) + 3 x 2.0 (box) = 11, and every
+# line carries its own unit price and line total.
 POST https://localhost/api/products
 {
   "name": "HURL Test Cola",
-  "price": 3.5
+  "items": [
+    {"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "quantity": 2},
+    {"lineType": "inventory", "inventoryId": {{inventory_b_id}}, "quantity": 3}
+  ]
 }
 HTTP 201
 [Captures]
@@ -176,8 +563,19 @@ product_a_id: jsonpath "$.id"
 product_a_code: jsonpath "$.code"
 [Asserts]
 jsonpath "$.name" == "HURL Test Cola"
-jsonpath "$.price" == 3.5
 jsonpath "$.code" matches "^[0-9]+$"
+jsonpath "$.price" == 11.0
+jsonpath "$.items[0].lineType" == "inventory"
+jsonpath "$.items[0].inventoryId" == {{inventory_a_id}}
+jsonpath "$.items[0].inventoryName" == "HURL Test Flour Sack"
+jsonpath "$.items[0].quantity" == 2
+jsonpath "$.items[0].unitPrice" == 2.5
+jsonpath "$.items[0].lineTotal" == 5.0
+jsonpath "$.items[1].inventoryId" == {{inventory_b_id}}
+jsonpath "$.items[1].inventoryName" == "HURL Test Flour Box"
+jsonpath "$.items[1].quantity" == 3
+jsonpath "$.items[1].unitPrice" == 2.0
+jsonpath "$.items[1].lineTotal" == 6.0
 header "Location" matches "^/api/products/[0-9]+$"
 
 # POST with an explicit code: kept as sent (the sequence moves past it).
@@ -185,7 +583,9 @@ POST https://localhost/api/products
 {
   "code": "7777",
   "name": "HURL Test Inca",
-  "price": 4.0
+  "items": [
+    {"lineType": "inventory", "inventoryId": {{inventory_b_id}}, "quantity": 3}
+  ]
 }
 HTTP 201
 [Captures]
@@ -194,14 +594,17 @@ product_b_code: jsonpath "$.code"
 [Asserts]
 jsonpath "$.code" == "7777"
 jsonpath "$.name" == "HURL Test Inca"
-jsonpath "$.price" == 4.0
+jsonpath "$.price" == 6.0
 header "Location" matches "^/api/products/[0-9]+$"
 
-# price 0 is a valid boundary (the rule is price >= 0).
+# A bundle of a free presentation: the derived price is 0 (price >= 0 is the
+# rule on the inventory side).
 POST https://localhost/api/products
 {
   "name": "HURL Test Zero",
-  "price": 0
+  "items": [
+    {"lineType": "inventory", "inventoryId": {{inventory_zero_id}}, "quantity": 1}
+  ]
 }
 HTTP 201
 [Captures]
@@ -210,47 +613,103 @@ product_zero_id: jsonpath "$.id"
 jsonpath "$.price" == 0
 
 # ------------------------------------------------------------------------------
-# 4. Products - create validation errors
+# 6. Products - create validation errors
 # ------------------------------------------------------------------------------
 
 # code with non-digits.
 POST https://localhost/api/products
-{"code": "12a", "name": "HURL Test Bad Code", "price": 1}
+{"code": "12a", "name": "HURL Test Bad Code", "items": [{"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "quantity": 1}]}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "code must contain only digits"
 
 # missing name.
 POST https://localhost/api/products
-{"code": "123", "price": 1}
+{"code": "123", "items": [{"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "quantity": 1}]}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "name is required"
 
 # whitespace-only name.
 POST https://localhost/api/products
-{"name": "   ", "price": 1}
+{"name": "   ", "items": [{"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "quantity": 1}]}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "name is required"
 
-# negative price.
+# An empty bundle has no price and no meaning: at least one line is required.
 POST https://localhost/api/products
-{"name": "HURL Test Bad Price", "price": -0.01}
+{"name": "HURL Test No Items"}
 HTTP 400
 [Asserts]
-jsonpath "$.error" == "price must be >= 0"
+jsonpath "$.error" == "a product must contain at least one item"
+
+# Unknown line type.
+POST https://localhost/api/products
+{"name": "HURL Test Bad Type", "items": [{"lineType": "bundle", "inventoryId": {{inventory_a_id}}, "quantity": 1}]}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "item lineType must be recipe or inventory"
+
+# Recipe line without its id.
+POST https://localhost/api/products
+{"name": "HURL Test No Recipe", "items": [{"lineType": "recipe", "quantity": 1}]}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "recipe item requires a recipeId"
+
+# Recipe line that also sets an inventory id.
+POST https://localhost/api/products
+{"name": "HURL Test Mixed Refs", "items": [{"lineType": "recipe", "recipeId": 1, "inventoryId": {{inventory_a_id}}, "quantity": 1}]}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "recipe item must not set inventoryId"
+
+# Inventory line without its id.
+POST https://localhost/api/products
+{"name": "HURL Test No Inventory", "items": [{"lineType": "inventory", "quantity": 1}]}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "inventory item requires an inventoryId"
+
+# Inventory line that also sets a recipe id.
+POST https://localhost/api/products
+{"name": "HURL Test Mixed Refs 2", "items": [{"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "recipeId": 1, "quantity": 1}]}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "inventory item must not set recipeId"
+
+# Quantity must be positive.
+POST https://localhost/api/products
+{"name": "HURL Test Bad Quantity", "items": [{"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "quantity": 0}]}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "item quantity must be > 0"
+
+# A recipe that does not exist.
+POST https://localhost/api/products
+{"name": "HURL Test Missing Recipe", "items": [{"lineType": "recipe", "recipeId": 999999, "quantity": 1}]}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "recipe not found"
+
+# An inventory row that does not exist.
+POST https://localhost/api/products
+{"name": "HURL Test Missing Inventory", "items": [{"lineType": "inventory", "inventoryId": 999999, "quantity": 1}]}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "inventory item not found"
 
 # duplicate name (the check is case-insensitive).
 POST https://localhost/api/products
-{"name": "hurl test cola", "price": 1}
+{"name": "hurl test cola", "items": [{"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "quantity": 1}]}
 HTTP 409
 [Asserts]
 jsonpath "$.error" == "name already exists"
 
 # duplicate code.
 POST https://localhost/api/products
-{"code": "7777", "name": "HURL Test Dup Code", "price": 1}
+{"code": "7777", "name": "HURL Test Dup Code", "items": [{"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "quantity": 1}]}
 HTTP 409
 [Asserts]
 jsonpath "$.error" == "code already exists"
@@ -264,21 +723,20 @@ HTTP 400
 [Asserts]
 jsonpath "$.error" startsWith "invalid JSON body"
 
-# unknown field (the decoder rejects fields that are not in the model).
+# The price is derived now: it is not part of the model anymore, and the
+# decoder rejects fields that are not in it.
 POST https://localhost/api/products
-{
-  "name": "HURL Test Unknown",
-  "prize": 1
-}
+{"name": "HURL Test With Price", "price": 3.5, "items": [{"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "quantity": 1}]}
 HTTP 400
 [Asserts]
 jsonpath "$.error" startsWith "invalid JSON body"
 
 # ------------------------------------------------------------------------------
-# 5. Products - list and filters
+# 7. Products - list and filters
 # ------------------------------------------------------------------------------
 
-# Plain list: every product, ordered by id.
+# Plain list: every product, ordered by id, each with its items and its
+# derived price.
 GET https://localhost/api/products
 HTTP 200
 [Asserts]
@@ -286,12 +744,15 @@ jsonpath "$" isCollection
 jsonpath "$[*].id" contains {{product_a_id}}
 jsonpath "$[*].name" contains "HURL Test Inca"
 
-# ?code=: exact match on a numeric code.
+# ?code=: exact match on a numeric code, bundle included.
 GET https://localhost/api/products?code={{product_b_code}}
 HTTP 200
 [Asserts]
 jsonpath "$[0].name" == "HURL Test Inca"
 jsonpath "$[0].code" == "{{product_b_code}}"
+jsonpath "$[0].price" == 6.0
+jsonpath "$[0].items[0].inventoryId" == {{inventory_b_id}}
+jsonpath "$[0].items[0].lineTotal" == 6.0
 
 # ?code= rejects non-digits.
 GET https://localhost/api/products?code=12a
@@ -315,7 +776,7 @@ jsonpath "$[*].name" contains "HURL Test Cola"
 jsonpath "$[*].name" contains "HURL Test Zero"
 
 # ------------------------------------------------------------------------------
-# 6. Products - get by id
+# 8. Products - get by id
 # ------------------------------------------------------------------------------
 
 GET https://localhost/api/products/{{product_a_id}}
@@ -324,7 +785,15 @@ HTTP 200
 jsonpath "$.id" == {{product_a_id}}
 jsonpath "$.code" == "{{product_a_code}}"
 jsonpath "$.name" == "HURL Test Cola"
-jsonpath "$.price" == 3.5
+jsonpath "$.price" == 11.0
+jsonpath "$.items[0].inventoryId" == {{inventory_a_id}}
+jsonpath "$.items[0].quantity" == 2
+jsonpath "$.items[0].unitPrice" == 2.5
+jsonpath "$.items[1].inventoryId" == {{inventory_b_id}}
+jsonpath "$.items[1].quantity" == 3
+# A line only serializes the name of the side it points to.
+jsonpath "$.items[0].recipeName" not exists
+jsonpath "$.items[0].recipeId" == 0
 
 # id that does not exist.
 GET https://localhost/api/products/999999999
@@ -344,74 +813,109 @@ HTTP 400
 jsonpath "$.error" == "id must be a positive integer"
 
 # ------------------------------------------------------------------------------
-# 7. Products - partial update (PATCH)
+# 9. Products - whole-replace update (PATCH)
 # ------------------------------------------------------------------------------
 
-# Update only the price: code and name come back unchanged.
+# PATCH replaces the name AND the items wholesale: the code stays as it was
+# generated. Swapping the box lines for sack lines reprices the bundle to
+# 4 x 2.5 = 10.
 PATCH https://localhost/api/products/{{product_b_id}}
-{"price": 4.25}
+{
+  "name": "HURL Test Inca",
+  "items": [
+    {"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "quantity": 4}
+  ]
+}
 HTTP 200
 [Asserts]
-jsonpath "$.price" == 4.25
 jsonpath "$.code" == "7777"
 jsonpath "$.name" == "HURL Test Inca"
+jsonpath "$.price" == 10.0
+jsonpath "$.items[0].inventoryId" == {{inventory_a_id}}
+jsonpath "$.items[0].quantity" == 4
+jsonpath "$.items[0].unitPrice" == 2.5
+jsonpath "$.items[0].lineTotal" == 10.0
 
-# Keeping its own name is allowed (the product excludes itself from the
-# duplicate-name check).
+# "price" was a field of the model in the previous stage: now that the price
+# is derived, the decoder rejects the field outright.
+PATCH https://localhost/api/products/{{product_b_id}}
+{"price": 4.25}
+HTTP 400
+[Asserts]
+jsonpath "$.error" startsWith "invalid JSON body"
+
+# A body with only a name has no lines to price: both name and items are
+# required.
 PATCH https://localhost/api/products/{{product_b_id}}
 {"name": "HURL Test Inca"}
-HTTP 200
+HTTP 400
 [Asserts]
-jsonpath "$.name" == "HURL Test Inca"
+jsonpath "$.error" == "a product must contain at least one item"
 
 # Empty patch: nothing to update.
 PATCH https://localhost/api/products/{{product_b_id}}
 {}
 HTTP 400
 [Asserts]
-jsonpath "$.error" == "no fields to update (send code, name and/or price)"
+jsonpath "$.error" == "name is required"
 
 # Another product already uses that name.
 PATCH https://localhost/api/products/{{product_b_id}}
-{"name": "HURL Test Cola"}
+{
+  "name": "HURL Test Cola",
+  "items": [{"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "quantity": 1}]
+}
 HTTP 409
 [Asserts]
 jsonpath "$.error" == "name already exists"
 
 # Whitespace-only name.
 PATCH https://localhost/api/products/{{product_b_id}}
-{"name": "   "}
+{
+  "name": "   ",
+  "items": [{"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "quantity": 1}]
+}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "name is required"
 
-# Negative price.
+# A bad line inside the replacement.
 PATCH https://localhost/api/products/{{product_b_id}}
-{"price": -1}
+{
+  "name": "HURL Test Inca",
+  "items": [{"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "quantity": -1}]
+}
 HTTP 400
 [Asserts]
-jsonpath "$.error" == "price must be >= 0"
+jsonpath "$.error" == "item quantity must be > 0"
 
-# Code with non-digits.
+# An inventory row that does not exist, inside the replacement.
 PATCH https://localhost/api/products/{{product_b_id}}
-{"code": "12a"}
+{
+  "name": "HURL Test Inca",
+  "items": [{"lineType": "inventory", "inventoryId": 999999, "quantity": 1}]
+}
 HTTP 400
 [Asserts]
-jsonpath "$.error" == "code must contain only digits"
+jsonpath "$.error" == "inventory item not found"
 
 # Patching a product that does not exist.
 PATCH https://localhost/api/products/999999999
-{"price": 1}
+{
+  "name": "HURL Test Ghost",
+  "items": [{"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "quantity": 1}]
+}
 HTTP 404
 [Asserts]
 jsonpath "$.error" == "product not found"
 
 # ------------------------------------------------------------------------------
-# 8. Sales - create
+# 10. Sales - create
 # ------------------------------------------------------------------------------
 
 # The body total (999) is advisory only: the server recomputes it from the
-# items, 2 x 1.5 + 3 x 0.1 = 3.3, rounded to two decimals.
+# items, 2 x 1.5 + 3 x 0.1 = 3.3, rounded to two decimals. The price at
+# sale is what the cashier charges, independent of the derived product price.
 POST https://localhost/api/sales
 {
   "total": 999,
@@ -429,7 +933,7 @@ jsonpath "$.date" matches "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2
 header "Location" matches "^/api/sales/[0-9]+$"
 
 # ------------------------------------------------------------------------------
-# 9. Sales - create validation errors
+# 11. Sales - create validation errors
 # ------------------------------------------------------------------------------
 
 # No items at all.
@@ -496,7 +1000,7 @@ HTTP 400
 jsonpath "$.error" startsWith "invalid JSON body"
 
 # ------------------------------------------------------------------------------
-# 10. Sales - list, pagination and date/time filters
+# 12. Sales - list, pagination and date/time filters
 # ------------------------------------------------------------------------------
 
 # The response carries the page plus the aggregates of the whole filtered set:
@@ -601,7 +1105,7 @@ HTTP 200
 jsonpath "$.items" isCollection
 
 # ------------------------------------------------------------------------------
-# 11. Sale items
+# 13. Sale items
 # ------------------------------------------------------------------------------
 
 # Items joined with products: name and code come from the JOIN.
@@ -628,7 +1132,7 @@ HTTP 400
 jsonpath "$.error" == "id must be a positive integer"
 
 # ------------------------------------------------------------------------------
-# 12. Sales export
+# 14. Sales export
 # ------------------------------------------------------------------------------
 
 # One request with every sale and every item matching the filter.
@@ -654,7 +1158,7 @@ HTTP 400
 jsonpath "$.error" == "from must not be after to"
 
 # ------------------------------------------------------------------------------
-# 13. Sale reports
+# 15. Sale reports
 # ------------------------------------------------------------------------------
 
 # The sale has no report yet.
@@ -732,8 +1236,22 @@ HTTP 404
 jsonpath "$.error" == "report not found"
 
 # ------------------------------------------------------------------------------
-# 14. Products - delete blocked while referenced by sales
+# 16. Units in use, and products - delete blocked while referenced
 # ------------------------------------------------------------------------------
+
+# Gram is in use now (the flour is measured in it): its type cannot change
+# because existing conversions would silently become invalid.
+PATCH https://localhost/api/units/{{gram_id}}
+{"unitType": "VOLUME"}
+HTTP 409
+[Asserts]
+jsonpath "$.error" == "cannot change the type of a unit that is in use"
+
+# ...and it cannot be deleted either.
+DELETE https://localhost/api/units/{{gram_id}}
+HTTP 409
+[Asserts]
+jsonpath "$.error" == "unit is in use"
 
 # The product still has sale items.
 DELETE https://localhost/api/products/{{product_a_id}}
@@ -758,7 +1276,7 @@ PUT https://localhost/api/products
 HTTP 405
 
 # ------------------------------------------------------------------------------
-# 15. Sales - delete and cleanup
+# 17. Cleanup - delete the seed data
 # ------------------------------------------------------------------------------
 
 # Deleting the sale removes its items and report too (cascades).
@@ -775,7 +1293,14 @@ HTTP 404
 [Asserts]
 jsonpath "$.error" == "sale not found"
 
-# With the sale gone, the products can be deleted.
+# The ingredient cannot go yet: the presentations still use it.
+DELETE https://localhost/api/ingredients/{{ingredient_id}}
+HTTP 409
+[Asserts]
+jsonpath "$.error" == "ingredient is used by inventory or a recipe"
+
+# With the sale gone, the products can be deleted (their bundle lines go with
+# them, cascading).
 DELETE https://localhost/api/products/{{product_a_id}}
 HTTP 204
 
@@ -789,3 +1314,26 @@ HTTP 204
 
 DELETE https://localhost/api/products/{{product_zero_id}}
 HTTP 204
+
+# The presentations go next (nothing bundles them anymore).
+DELETE https://localhost/api/inventory/{{inventory_a_id}}
+HTTP 204
+
+DELETE https://localhost/api/inventory/{{inventory_b_id}}
+HTTP 204
+
+DELETE https://localhost/api/inventory/{{inventory_zero_id}}
+HTTP 204
+
+# The barrel unit is gone with the rest of the throwaway data.
+DELETE https://localhost/api/units/{{unit_barrel_id}}
+HTTP 204
+
+# And finally the ingredient itself: the seed data of the suite is gone.
+DELETE https://localhost/api/ingredients/{{ingredient_id}}
+HTTP 204
+
+GET https://localhost/api/ingredients/{{ingredient_id}}
+HTTP 404
+[Asserts]
+jsonpath "$.error" == "ingredient not found"

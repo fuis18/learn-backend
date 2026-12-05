@@ -94,7 +94,7 @@ func (s *Service) Update(ctx context.Context, id int, patch UnitPatch) (Unit, er
 	if patch.UnitType != nil {
 		normalized := normalizeType(*patch.UnitType)
 		if !validUnitType(normalized) {
-			return Unit{}, apperr.Invalid("unitType must be MASA, VOLUMEN, UNIDADES or OTRO")
+			return Unit{}, apperr.Invalid("unitType must be MASS, VOLUME, UNITS or OTHER")
 		}
 		patch.UnitType = &normalized
 	}
@@ -157,7 +157,7 @@ func normalizeType(t string) string {
 
 func validUnitType(t string) bool {
 	switch t {
-	case "MASA", "VOLUMEN", "UNIDADES", "OTRO":
+	case "MASS", "VOLUME", "UNITS", "OTHER":
 		return true
 	default:
 		return false
@@ -175,7 +175,7 @@ func validate(in Unit) string {
 		return "baseMultiplier must be > 0"
 	}
 	if !validUnitType(in.UnitType) {
-		return "unitType must be MASA, VOLUMEN, UNIDADES or OTRO"
+		return "unitType must be MASS, VOLUME, UNITS or OTHER"
 	}
 	return ""
 }

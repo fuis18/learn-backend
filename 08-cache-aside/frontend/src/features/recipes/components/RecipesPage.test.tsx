@@ -34,28 +34,28 @@ vi.mock("@/features/units/api/units.api", () => ({
 
 const gram: Unit = {
   id: 2,
-  name: "Gramo",
+  name: "Gram",
   abbreviation: "g",
   baseMultiplier: 1,
-  unitType: "MASA",
+  unitType: "MASS",
   isPrimary: true,
 };
 
 const kilogram: Unit = {
   id: 3,
-  name: "Kilogramo",
+  name: "Kilogram",
   abbreviation: "kg",
   baseMultiplier: 1000,
-  unitType: "MASA",
+  unitType: "MASS",
   isPrimary: false,
 };
 
 const milliliter: Unit = {
   id: 6,
-  name: "Mililitro",
+  name: "Milliliter",
   abbreviation: "ml",
   baseMultiplier: 1,
-  unitType: "VOLUMEN",
+  unitType: "VOLUME",
   isPrimary: true,
 };
 
@@ -64,16 +64,16 @@ const tablespoon: Unit = {
   name: "Tablespoon",
   abbreviation: "tbsp",
   baseMultiplier: 14.786765,
-  unitType: "VOLUMEN",
+  unitType: "VOLUME",
   isPrimary: false,
 };
 
 const unit: Unit = {
   id: 19,
-  name: "Unidad",
-  abbreviation: "u",
+  name: "Unit",
+  abbreviation: "unit",
   baseMultiplier: 1,
-  unitType: "UNIDADES",
+  unitType: "UNITS",
   isPrimary: true,
 };
 
@@ -127,7 +127,7 @@ const baseRecipes: Recipe[] = [
         quantity: 200,
         unitId: 2,
         unit: "g",
-        unitType: "MASA",
+        unitType: "MASS",
         optional: false,
         lineTotal: 0.4,
       },
@@ -138,7 +138,7 @@ const baseRecipes: Recipe[] = [
         quantity: 250,
         unitId: 6,
         unit: "ml",
-        unitType: "VOLUMEN",
+        unitType: "VOLUME",
         optional: false,
         lineTotal: 0.5,
       },
@@ -172,7 +172,7 @@ const baseRecipes: Recipe[] = [
         quantity: 600,
         unitId: 2,
         unit: "g",
-        unitType: "MASA",
+        unitType: "MASS",
         optional: false,
         lineTotal: 1.2,
       },
@@ -260,7 +260,7 @@ const toRecipe = (id: number, input: RecipeInput): Recipe => ({
       quantity: line.quantity,
       unitId: line.unitId,
       unit: definition?.unit.abbreviation ?? "",
-      unitType: definition?.unit.unitType ?? "OTRO",
+      unitType: definition?.unit.unitType ?? "OTHER",
       notes: line.notes,
       optional: line.optional,
       lineTotal: 0,

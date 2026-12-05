@@ -95,7 +95,7 @@ const SalesOptions = ({
             <CalendarIcon />
             {date?.from && date?.to
               ? `${format(date.from, "dd/MM/yyyy")} - ${format(date.to, "dd/MM/yyyy")}`
-              : "Seleccionar fecha"}
+              : "Select date"}
           </PopoverTrigger>
           <PopoverContent className="w-auto p-4 text-center" align="start">
             <Calendar

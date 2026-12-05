@@ -44,11 +44,11 @@ const RecipesExportDialog = ({ trigger }: RecipesExportDialogProps) => {
       defaultValue="excel"
       onExport={handleExport}
       successMessage={(fileName) =>
-        `Archivo Creado Correctamente: ${fileName}`
+        `File created successfully: ${fileName}`
       }
-      errorMessage="No se pudo exportar las recetas. Intenta de nuevo."
-      exportLabel="Exportar"
-      loadingLabel="Exportando..."
+      errorMessage="Could not export recipes. Please try again."
+      exportLabel="Export"
+      loadingLabel="Exporting..."
     />
   );
 };

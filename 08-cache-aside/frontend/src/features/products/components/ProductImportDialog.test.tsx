@@ -41,10 +41,10 @@ vi.mock("@/features/inventory/api/inventory.api", () => ({
 
 const gram: Unit = {
   id: 2,
-  name: "Gramo",
+  name: "Gram",
   abbreviation: "g",
   baseMultiplier: 1,
-  unitType: "MASA",
+  unitType: "MASS",
   isPrimary: true,
 };
 

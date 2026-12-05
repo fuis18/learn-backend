@@ -43,7 +43,7 @@ const IngredientForm = ({ ingredient }: IngredientFormProps) => {
   });
 
   // Ingredients are the canonical items: they are always measured in the
-  // primary unit of their type (g, ml, u...). Presentations and recipe lines
+  // primary unit of their type (g, ml, unit...). Presentations and recipe lines
   // can use any other unit of the same type.
   const unitOptions = units
     .filter((unit) => unit.isPrimary)

@@ -62,7 +62,7 @@ func (f *fakeRepo) Delete(_ context.Context, id int) error {
 
 func TestCreateRejectsNonPrimaryUnit(t *testing.T) {
 	repo := newFakeRepo()
-	repo.units[2] = UnitRef{ID: 2, Name: "Kilogramo", UnitType: "MASA", IsPrimary: false}
+	repo.units[2] = UnitRef{ID: 2, Name: "Kilogram", UnitType: "MASS", IsPrimary: false}
 
 	svc := NewService(repo)
 	if _, err := svc.Create(context.Background(), IngredientInput{Name: "Flour", UnitID: 2}); apperr.KindOf(err) != apperr.KindInvalid {
@@ -83,7 +83,7 @@ func TestCreateRejectsMissingUnit(t *testing.T) {
 
 func TestCreateAcceptsPrimaryUnit(t *testing.T) {
 	repo := newFakeRepo()
-	repo.units[3] = UnitRef{ID: 3, Name: "Gramo", UnitType: "MASA", IsPrimary: true}
+	repo.units[3] = UnitRef{ID: 3, Name: "Gram", UnitType: "MASS", IsPrimary: true}
 
 	svc := NewService(repo)
 	if _, err := svc.Create(context.Background(), IngredientInput{Name: "Flour", UnitID: 3}); err != nil {
@@ -96,7 +96,7 @@ func TestCreateAcceptsPrimaryUnit(t *testing.T) {
 
 func TestUpdateRejectsNonPrimaryUnit(t *testing.T) {
 	repo := newFakeRepo()
-	repo.units[2] = UnitRef{ID: 2, Name: "Kilogramo", UnitType: "MASA", IsPrimary: false}
+	repo.units[2] = UnitRef{ID: 2, Name: "Kilogram", UnitType: "MASS", IsPrimary: false}
 
 	svc := NewService(repo)
 	unitID := 2
@@ -110,7 +110,7 @@ func TestUpdateRejectsNonPrimaryUnit(t *testing.T) {
 
 func TestUpdateAcceptsPrimaryUnit(t *testing.T) {
 	repo := newFakeRepo()
-	repo.units[3] = UnitRef{ID: 3, Name: "Gramo", UnitType: "MASA", IsPrimary: true}
+	repo.units[3] = UnitRef{ID: 3, Name: "Gram", UnitType: "MASS", IsPrimary: true}
 
 	svc := NewService(repo)
 	unitID := 3
