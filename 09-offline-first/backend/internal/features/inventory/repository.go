@@ -16,14 +16,17 @@ import (
 
 // itemColumns and itemFrom are reused by every SELECT/RETURNING to keep
 // scans in sync. Reads always join ingredients and units so the response
-// carries the labels the frontend needs.
+// carries the labels the frontend needs; the supplier is LEFT JOINed
+// because it is optional (NULL until linked).
 const itemColumns = `i.id, i.name, i.price, i.stock,
 	i.ingredient_id, ing.id, ing.name, i.package_quantity,
-	i.unit_id, u.id, u.name, u.abbreviation, u.unit_type, u.base_multiplier`
+	i.unit_id, u.id, u.name, u.abbreviation, u.unit_type, u.base_multiplier,
+	i.supplier_id, s.id, s.name`
 
 const itemFrom = ` FROM inventory i
 	JOIN ingredients ing ON ing.id = i.ingredient_id
-	JOIN units u ON u.id = i.unit_id`
+	JOIN units u ON u.id = i.unit_id
+	LEFT JOIN suppliers s ON s.id = i.supplier_id`
 
 // searchLimit caps the rows a name search ("like") may return: a substring
 // match can hit many rows, so the result stays bounded. It is interpolated
@@ -131,16 +134,17 @@ func (r *Repository) Create(ctx context.Context, in InventoryInput) (Inventory, 
 	var id int
 	err = tx.QueryRow(ctx,
 		`INSERT INTO inventory
-			(name, price, stock, ingredient_id, package_quantity, unit_id)
-		 VALUES ($1, $2, $3, $4, $5, $6)
+			(name, price, stock, ingredient_id, package_quantity, unit_id, supplier_id)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7)
 		 RETURNING id`,
-		in.Name, in.Price, in.Stock, in.IngredientID, in.PackageQuantity, in.UnitID).
+		in.Name, in.Price, in.Stock, in.IngredientID, in.PackageQuantity, in.UnitID,
+		nullableSupplierID(in.SupplierID)).
 		Scan(&id)
 	if constraint, ok := db.IsUniqueViolation(err); ok {
 		return Inventory{}, apperr.Conflict(conflictMessage(constraint))
 	}
 	if db.IsForeignKeyViolation(err) {
-		return Inventory{}, apperr.Invalid("ingredient or unit not found")
+		return Inventory{}, apperr.Invalid("ingredient, unit or supplier not found")
 	}
 	if err != nil {
 		return Inventory{}, apperr.Internal("create inventory item", err)
@@ -169,8 +173,8 @@ func (r *Repository) Create(ctx context.Context, in InventoryInput) (Inventory, 
 // ingredient price and therefore every recipe that uses it: the cached recipe
 // totals are recalculated before the commit.
 func (r *Repository) Update(ctx context.Context, id int, patch InventoryPatch) (Inventory, error) {
-	set := make([]string, 0, 6)
-	args := make([]any, 0, 7)
+	set := make([]string, 0, 7)
+	args := make([]any, 0, 8)
 
 	if v := patch.Name; v != nil {
 		args = append(args, *v)
@@ -195,6 +199,15 @@ func (r *Repository) Update(ctx context.Context, id int, patch InventoryPatch) (
 	if v := patch.UnitID; v != nil {
 		args = append(args, *v)
 		set = append(set, fmt.Sprintf("unit_id = $%d", len(args)))
+	}
+	if v := patch.SupplierID; v != nil {
+		// 0 clears the link; >0 sets it (validated to exist by the service).
+		if *v == 0 {
+			args = append(args, nil)
+		} else {
+			args = append(args, *v)
+		}
+		set = append(set, fmt.Sprintf("supplier_id = $%d", len(args)))
 	}
 
 	if len(set) == 0 {
@@ -229,7 +242,7 @@ func (r *Repository) Update(ctx context.Context, id int, patch InventoryPatch) (
 		return Inventory{}, apperr.Conflict(conflictMessage(constraint))
 	}
 	if db.IsForeignKeyViolation(err) {
-		return Inventory{}, apperr.Invalid("ingredient or unit not found")
+		return Inventory{}, apperr.Invalid("ingredient, unit or supplier not found")
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Inventory{}, apperr.NotFound("inventory item not found")
@@ -310,6 +323,17 @@ func (r *Repository) UnitType(ctx context.Context, id int) (string, error) {
 	return unitType, nil
 }
 
+// SupplierExists reports whether a supplier with that id is stored, so the
+// service can answer 400 instead of letting the foreign key fail.
+func (r *Repository) SupplierExists(ctx context.Context, id int64) (bool, error) {
+	var exists bool
+	if err := r.pool.QueryRow(ctx,
+		`SELECT EXISTS(SELECT 1 FROM suppliers WHERE id = $1)`, id).Scan(&exists); err != nil {
+		return false, apperr.Internal("check supplier", err)
+	}
+	return exists, nil
+}
+
 // IngredientUnit returns the default unit and unit_type of an ingredient.
 func (r *Repository) IngredientUnit(ctx context.Context, id int) (int, string, error) {
 	var unitID int
@@ -367,16 +391,35 @@ func recipeSeedsByIngredients(ctx context.Context, tx pgx.Tx, ingredientIDs []in
 	return ids, nil
 }
 
+// nullableSupplierID turns a missing/zero supplier reference into SQL NULL
+// (no link) so the INSERT binds a typed parameter.
+func nullableSupplierID(id *int64) any {
+	if id == nil || *id == 0 {
+		return nil
+	}
+	return *id
+}
+
 func scanItem(row rowScanner) (Inventory, error) {
 	var item Inventory
+	var supplierID, joinedID *int64
+	var joinedName *string
 	err := row.Scan(
 		&item.ID, &item.Name, &item.Price, &item.Stock,
 		&item.IngredientID, &item.Ingredient.ID, &item.Ingredient.Name,
 		&item.PackageQuantity,
 		&item.UnitID, &item.Unit.ID, &item.Unit.Name, &item.Unit.Abbreviation,
 		&item.Unit.UnitType, &item.Unit.BaseMultiplier,
+		&supplierID, &joinedID, &joinedName,
 	)
-	return item, err
+	if err != nil {
+		return item, err
+	}
+	item.SupplierID = supplierID
+	if supplierID != nil && joinedID != nil && joinedName != nil {
+		item.Supplier = &SupplierRef{ID: *joinedID, Name: *joinedName}
+	}
+	return item, nil
 }
 
 // conflictMessage translates a violated unique constraint into the message

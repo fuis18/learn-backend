@@ -30,12 +30,11 @@ export const SalesPage = () => {
     openReportDialog,
     closeReportDialog,
     submitReport,
-    refreshSales,
     refetch,
   } = useSales();
 
   return (
-    <main className="px-1 gap-1 flex flex-col">
+    <main className="gap-1 flex flex-col">
       <SalesOptions
         setPage={setPage}
         selectedDate={selectedDate}
@@ -63,7 +62,6 @@ export const SalesPage = () => {
         open={dialogOpen}
         onOpenChange={closeDialog}
         saleItems={selectedSaleItems}
-        saleId={selectedSaleId}
         isLoading={detailLoading}
         error={detailError}
         onRetry={() => {
@@ -71,10 +69,6 @@ export const SalesPage = () => {
             void openSaleDetail(selectedSaleId);
           }
         }}
-        isReported={
-          selectedSaleId !== null && reportedSaleIds.has(selectedSaleId)
-        }
-        onSalesUpdated={refreshSales}
       />
 
       <ReportSaleDialog

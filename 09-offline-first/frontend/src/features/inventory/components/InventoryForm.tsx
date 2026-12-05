@@ -16,6 +16,7 @@ import { useFormDialog } from "@/components/FormDialog";
 import { getErrorMessage } from "@/lib/errors";
 import { IngredientCombobox, useIngredients } from "@/features/ingredients";
 import { useUnits } from "@/features/units";
+import { useSuppliers } from "@/features/suppliers";
 
 import {
   inventorySchema,
@@ -39,6 +40,7 @@ const InventoryForm = ({ inventory }: InventoryFormProps) => {
   const queryClient = useQueryClient();
   const { ingredients } = useIngredients();
   const { units } = useUnits();
+  const { data: suppliers } = useSuppliers();
   const isEdit = !!inventory;
 
   const form = useForm<InventoryFormInput, unknown, InventoryFormValues>({
@@ -50,6 +52,7 @@ const InventoryForm = ({ inventory }: InventoryFormProps) => {
       ingredientId: inventory?.ingredientId ?? 0,
       packageQuantity: inventory?.packageQuantity ?? 1,
       unitId: inventory?.unitId ?? 0,
+      supplierId: inventory?.supplierId ?? 0,
     },
   });
 
@@ -72,6 +75,16 @@ const InventoryForm = ({ inventory }: InventoryFormProps) => {
       value: unit.id,
       label: `${unit.name} (${unit.abbreviation})`,
     }));
+
+  // 0 = "no supplier": the select always sends a number, and the backend
+  // treats 0/absent as "clear the link".
+  const supplierOptions = [
+    { value: 0, label: "No supplier" },
+    ...(suppliers ?? []).map((supplier) => ({
+      value: supplier.id,
+      label: supplier.name,
+    })),
+  ];
 
   const invalidateRelated = () => {
     void queryClient.invalidateQueries({ queryKey: ["inventory"] });
@@ -98,6 +111,7 @@ const InventoryForm = ({ inventory }: InventoryFormProps) => {
         if (dirtyFields.packageQuantity)
           changes.packageQuantity = parsed.packageQuantity;
         if (dirtyFields.unitId) changes.unitId = parsed.unitId;
+        if (dirtyFields.supplierId) changes.supplierId = parsed.supplierId;
 
         if (Object.keys(changes).length === 0) {
           close();
@@ -250,6 +264,42 @@ const InventoryForm = ({ inventory }: InventoryFormProps) => {
             </p>
           )}
         </div>
+      </div>
+
+      <div className="flex gap-1 flex-col">
+        <Label htmlFor="inventory-supplier">Supplier</Label>
+        <Controller
+          control={form.control}
+          name="supplierId"
+          render={({ field }) => (
+            <Select<number>
+              items={supplierOptions}
+              value={typeof field.value === "number" ? field.value : 0}
+              onValueChange={(value) => field.onChange(value ?? 0)}
+            >
+              <SelectTrigger
+                id="inventory-supplier"
+                type="button"
+                className="w-full"
+                aria-invalid={!!form.formState.errors.supplierId}
+              >
+                <SelectValue placeholder="No supplier" />
+              </SelectTrigger>
+              <SelectContent>
+                {supplierOptions.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        />
+        {form.formState.errors.supplierId && (
+          <p className="text-destructive text-sm">
+            {form.formState.errors.supplierId.message}
+          </p>
+        )}
       </div>
 
       <div className="flex gap-1 flex-col">

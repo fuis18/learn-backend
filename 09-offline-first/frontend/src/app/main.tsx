@@ -4,8 +4,19 @@ import "./index.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import ConnectionBanner from "@/components/ConnectionBanner";
 import ErrorBoundary from "@/components/ErrorBoundary";
-import { ApiError } from "@/lib/api";
+import { ApiError, configureAuth } from "@/lib/api";
+import { useTokenStore, getAccessToken } from "@/features/auth";
 import Router from "./Router";
+
+// Wire the api layer to the in-memory access token store. The api module
+// reads/writes the token via these callbacks instead of importing the
+// store directly, so api.ts stays unit-testable in isolation.
+configureAuth({
+  getAccessToken,
+  setAccessToken: (token, expiresInSec) =>
+    useTokenStore.getState().setToken(token, expiresInSec),
+  clearAccessToken: () => useTokenStore.getState().clear(),
+});
 
 const queryClient = new QueryClient({
   defaultOptions: {

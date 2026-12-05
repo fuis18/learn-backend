@@ -76,12 +76,23 @@ services:
       DB_USER: "${DB_USER:?DB_USER is missing: use --env-file .env.dev}"
       DB_PASSWORD: "${DB_PASSWORD:?DB_PASSWORD is missing: use --env-file .env.dev}"
       DB_NAME: "${DB_NAME:?DB_NAME is missing: use --env-file .env.dev}"
+      # Auth mirrors compose.yaml's `backend`: HS256 access JWT + rotating
+      # refresh token in an HttpOnly cookie signed with HMAC. The secrets
+      # come from --env-file (.env.dev for development).
+      JWT_ACCESS_SECRET: "${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET is missing: use --env-file .env.dev}"
+      JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-15m}
+      REFRESH_SECRET: "${REFRESH_SECRET:?REFRESH_SECRET is missing: use --env-file .env.dev}"
+      REFRESH_TTL: ${REFRESH_TTL:-168h}
+      REFRESH_COOKIE_NAME: ${REFRESH_COOKIE_NAME:-refresh_token}
       # Vite proxies over http://localhost:5173, so the cookie must not be
-      # marked Secure in the dev stack.
-      SESSION_SECRET: "${SESSION_SECRET:?SESSION_SECRET is missing: use --env-file .env.dev}"
-      SESSION_TTL: ${SESSION_TTL:-168h}
+      # marked Secure in the dev stack (compose.yaml sets "true" for prod).
+      # Domain empty on purpose: host-only cookie (see .env.dev).
+      REFRESH_COOKIE_DOMAIN: ${REFRESH_COOKIE_DOMAIN:-}
+      REFRESH_COOKIE_SECURE: "false"
       LOG_FORMAT: json
       LOG_LEVEL: debug
+      # Cache-aside (phase 8): manual TTL for the in-memory catalogs.
+      CACHE_TTL: ${CACHE_TTL:-30s}
     networks: [internal]
     depends_on:
       postgres:

@@ -1,9 +1,19 @@
-// Package auth implements registration, login and server-side sessions.
+// Package auth implements registration, login and JWT-based authentication
+// with rotating refresh tokens.
 //
 // The slice follows the same three layers as the rest of the project:
 // handler → service → repository. Passwords are hashed with argon2id and
-// never leave the service; the browser only receives an opaque, HMAC-signed
-// session token whose SHA-256 is stored in the sessions table.
+// never leave the service. The browser receives two credentials:
+//
+//   - A short-lived HS256 JWT access token returned in the JSON body. It
+//     is stateless: RequireAuth verifies only its signature and expiry,
+//     never the database.
+//   - A long-lived rotating refresh token stored in an HttpOnly, Secure,
+//     SameSite=Lax cookie signed with HMAC-SHA256. Its SHA-256 is stored
+//     in the refresh_tokens table; rotating it on every /api/auth/refresh
+//     and detecting reuse (the same token presented twice) revokes the
+//     entire family, so a stolen refresh cookie cannot be shared with the
+//     legitimate user for long.
 package auth
 
 import "time"
@@ -30,19 +40,32 @@ type LoginInput struct {
 	Password string `json:"password"`
 }
 
-// Session is what the service returns after a successful register or login:
-// the signed value that goes into the cookie and its absolute expiry.
-type Session struct {
-	Token     string
-	ExpiresAt time.Time
+// AuthResponse is the body returned by register, login and refresh. The
+// access token is the credential the SPA sends as Authorization: Bearer;
+// the refresh token travels only in the HttpOnly cookie and never here.
+type AuthResponse struct {
+	User        User   `json:"user"`
+	AccessToken string `json:"access_token"`
+	ExpiresIn   int64  `json:"expires_in"` // seconds until the access token expires
 }
 
-// Config carries the session settings shared by the service and the handler.
-// Secret signs the cookie, TTL is the absolute session lifetime, CookieName
-// is the cookie used on the wire and Secure marks it HTTPS-only.
+// Config carries the auth settings shared by the service and the handler.
+//
+//   - AccessSecret signs the JWT (HS256). AccessTTL is its lifetime.
+//   - RefreshSecret signs the cookie (HMAC-SHA256). RefreshTTL is the
+//     refresh token lifetime (the cookie's Max-Age matches it).
+//   - RefreshCookieName is the cookie used on the wire; RefreshCookieDomain
+//     is the optional Domain attribute. It is empty by default, which makes
+//     the cookie host-only: "localhost" is a public suffix, so a domain
+//     cookie is rejected on subdomains and would leave admin.localhost with
+//     no session cookie at all (see handler.setRefreshCookie).
+//   - Secure marks the cookie HTTPS-only (true in production).
 type Config struct {
-	Secret     []byte
-	TTL        time.Duration
-	CookieName string
-	Secure     bool
+	AccessSecret        []byte
+	AccessTTL           time.Duration
+	RefreshSecret       []byte
+	RefreshTTL          time.Duration
+	RefreshCookieName   string
+	RefreshCookieDomain string
+	Secure              bool
 }

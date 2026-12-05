@@ -1,0 +1,21 @@
+# Dashboards provisionados desde git (Fase 9: "dashboards JSON").
+#
+# Grafana lee este archivo al arrancar y carga cada *.json de este
+# directorio como dashboard, así que los paneles sobreviven a
+# `podman-compose down -v` y los cambios se revisan en el repositorio.
+# La datasource es la que provisiona ../datasources/prometheus.yml (uid
+# "prometheus"), referenciada desde cada JSON.
+apiVersion: 1
+
+providers:
+  - name: backend
+    orgId: 1
+    folder: Backend
+    type: file
+    disableDeletion: false
+    # true permite editar en la UI; esos cambios viven en el volumen hasta
+    # el siguiente arranque, donde el JSON de git vuelve a aplicarse.
+    allowUiUpdates: true
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/provisioning/dashboards

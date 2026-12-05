@@ -39,6 +39,8 @@ const riceSack: Inventory = {
   packageQuantity: 5,
   unitId: gram.id,
   unit: gram,
+  supplierId: null,
+  supplier: null,
 };
 
 const rows = (overrides: Partial<ProductImportRows> = {}): ProductImportRows => ({

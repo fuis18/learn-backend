@@ -22,10 +22,22 @@ func IsUniqueViolation(err error) (constraint string, ok bool) {
 	return "", false
 }
 
-// IsForeignKeyViolation reports whether err is a PostgreSQL
-// foreign_key_violation (23503), used to answer 409 when a product still has
-// sale items referencing it.
+// IsForeignKeyViolation reports whether err is a PostgreSQL foreign-key
+// constraint failure, used to answer 409 when a row is still referenced.
+// Two SQLSTATEs mean "the foreign key fired":
+//
+//   - 23503 foreign_key_violation: the default (NO ACTION) behaviour, and
+//     also an INSERT/UPDATE pointing at a parent row that does not exist
+//     (repositories turn that into 400 "not found").
+//   - 23001 restrict_violation: raised by an ON DELETE RESTRICT clause,
+//     which is what inventory.ingredients_id, recipes.ingredients_id and
+//     recipes/ingredients units_id declare. Without this code a DELETE on
+//     a still-referenced row fell through to apperr.Internal (500) instead
+//     of the Conflict the callers already return.
 func IsForeignKeyViolation(err error) bool {
 	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23503"
+	if !errors.As(err, &pgErr) {
+		return false
+	}
+	return pgErr.Code == "23503" || pgErr.Code == "23001"
 }

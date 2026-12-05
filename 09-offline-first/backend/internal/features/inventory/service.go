@@ -2,10 +2,12 @@ package inventory
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 
 	"offline-first/internal/platform/apperr"
+	"offline-first/internal/platform/cache"
 	"offline-first/internal/platform/logger"
 	"offline-first/internal/platform/metrics"
 )
@@ -13,24 +15,59 @@ import (
 // Service holds the inventory business rules. It knows validation and the
 // request-scoped logger, but neither net/http (it receives a context, not a
 // request) nor pgx (it only talks to the repository). Every failure it
-// reports is an *apperr.Error.
+// reports is an *apperr.Error. Reads go through a cache-aside store
+// (phase 8).
 type Service struct {
 	repo *Repository
+	// Two stores: whole lists and single rows, both registered under the
+	// catalog name so Invalidate("inventory") drops both.
+	lists *cache.Cache[[]Inventory]
+	items *cache.Cache[Inventory]
 }
 
-// NewService wires the service to its repository.
+// NewService wires the service to its repository and creates the catalog
+// caches.
 func NewService(repo *Repository) *Service {
-	return &Service{repo: repo}
+	return &Service{
+		repo:  repo,
+		lists: cache.New[[]Inventory]("inventory", cache.DefaultTTL()),
+		items: cache.New[Inventory]("inventory", cache.DefaultTTL()),
+	}
 }
 
-// List returns the inventory presentations matching f.
+// clear drops both stores of the inventory catalog.
+func (s *Service) clear() {
+	s.lists.Clear()
+	s.items.Clear()
+}
+
+// List returns the inventory presentations matching f, through the cache.
+// The filter is part of the cache key, so each combination has its entry.
 func (s *Service) List(ctx context.Context, f ListFilter) ([]Inventory, error) {
-	return s.repo.List(ctx, f)
+	key := fmt.Sprintf("list:%q", f.Like)
+	if items, ok := s.lists.Get(key); ok {
+		return items, nil
+	}
+	items, err := s.repo.List(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	s.lists.Set(key, items)
+	return items, nil
 }
 
-// Get returns one inventory presentation by id.
+// Get returns one inventory presentation by id, through the cache.
 func (s *Service) Get(ctx context.Context, id int) (Inventory, error) {
-	return s.repo.Get(ctx, id)
+	key := fmt.Sprintf("id:%d", id)
+	if item, ok := s.items.Get(key); ok {
+		return item, nil
+	}
+	item, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return Inventory{}, err
+	}
+	s.items.Set(key, item)
+	return item, nil
 }
 
 // Create validates the payload, resolves the default unit when none was sent
@@ -59,6 +96,10 @@ func (s *Service) Create(ctx context.Context, in InventoryInput) (Inventory, err
 		return Inventory{}, apperr.Conflict("name already exists")
 	}
 
+	if err := s.ensureSupplier(ctx, in.SupplierID); err != nil {
+		return Inventory{}, err
+	}
+
 	item, err := s.repo.Create(ctx, in)
 	if err != nil {
 		return Inventory{}, err
@@ -74,6 +115,7 @@ func (s *Service) Create(ctx context.Context, in InventoryInput) (Inventory, err
 		slog.Int("unit_id", item.UnitID),
 	)
 	metrics.InventoryCreated.Inc()
+	s.invalidate()
 	return item, nil
 }
 
@@ -109,9 +151,13 @@ func (s *Service) Update(ctx context.Context, id int, patch InventoryPatch) (Inv
 	if v := patch.UnitID; v != nil && *v <= 0 {
 		return Inventory{}, apperr.Invalid("unitId must be a positive integer")
 	}
+	if v := patch.SupplierID; v != nil && *v < 0 {
+		return Inventory{}, apperr.Invalid("supplierId must be a non-negative integer (0 clears the link)")
+	}
 	if patch.Name == nil && patch.Price == nil && patch.Stock == nil &&
-		patch.IngredientID == nil && patch.PackageQuantity == nil && patch.UnitID == nil {
-		return Inventory{}, apperr.Invalid("no fields to update (send name, price, stock, ingredientId, packageQuantity and/or unitId)")
+		patch.IngredientID == nil && patch.PackageQuantity == nil && patch.UnitID == nil &&
+		patch.SupplierID == nil {
+		return Inventory{}, apperr.Invalid("no fields to update (send name, price, stock, ingredientId, packageQuantity, unitId and/or supplierId)")
 	}
 
 	current, err := s.repo.Get(ctx, id)
@@ -136,6 +182,10 @@ func (s *Service) Update(ctx context.Context, id int, patch InventoryPatch) (Inv
 		return Inventory{}, err
 	}
 
+	if err := s.ensureSupplier(ctx, patch.SupplierID); err != nil {
+		return Inventory{}, err
+	}
+
 	item, err := s.repo.Update(ctx, id, patch)
 	if err != nil {
 		return Inventory{}, err
@@ -150,6 +200,7 @@ func (s *Service) Update(ctx context.Context, id int, patch InventoryPatch) (Inv
 		slog.Float64("package_quantity", item.PackageQuantity),
 		slog.Int("unit_id", item.UnitID),
 	)
+	s.invalidate()
 	return item, nil
 }
 
@@ -158,8 +209,19 @@ func (s *Service) Delete(ctx context.Context, id int) error {
 	if err := s.repo.Delete(ctx, id); err != nil {
 		return err
 	}
+	s.invalidate()
 	logger.From(ctx).Info("inventory item deleted", slog.Int("id", id))
 	return nil
+}
+
+// invalidate drops the catalogs an inventory write makes stale: the
+// inventory itself; ingredients, whose price view is built from inventory
+// prices; recipes, recalculated by the repository in the same transaction
+// and read through that same view; and products, whose price reads
+// inventory prices and the recalculated recipes.total_price.
+func (s *Service) invalidate() {
+	s.clear()
+	cache.Invalidate("ingredient", "recipe", "product")
 }
 
 // ingredientUnit turns a missing ingredient reference into a 400 instead of
@@ -188,6 +250,22 @@ func (s *Service) ensureUnitCompatible(ctx context.Context, unitID int, ingredie
 	}
 	if unitType != ingredientType {
 		return apperr.Invalid("unit type is not compatible with the ingredient unit")
+	}
+	return nil
+}
+
+// ensureSupplier checks the linked supplier exists (nil/0 = no link, always
+// valid), turning an unknown id into a 400 instead of an opaque FK error.
+func (s *Service) ensureSupplier(ctx context.Context, id *int64) error {
+	if id == nil || *id == 0 {
+		return nil
+	}
+	exists, err := s.repo.SupplierExists(ctx, *id)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return apperr.Invalid("supplier not found")
 	}
 	return nil
 }

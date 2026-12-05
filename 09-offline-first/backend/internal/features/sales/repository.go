@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"offline-first/internal/platform/apperr"
@@ -263,16 +262,17 @@ func (r *Repository) Create(ctx context.Context, total float64, items []CreateSa
 	return sale, nil
 }
 
-// CreateReport flags a sale as reported. A sale can only be reported once:
-// the UNIQUE index on sale_id comes back as a KindConflict.
+// CreateReport flags a sale as reported (status starts as 'pending'). A
+// sale can only be reported once: the UNIQUE index on sale_id comes back
+// as a KindConflict.
 func (r *Repository) CreateReport(ctx context.Context, saleID int, reason string) (SaleReport, error) {
 	var report SaleReport
 	err := r.pool.QueryRow(ctx,
 		`INSERT INTO sale_reports (sale_id, reason) VALUES ($1, $2)
-		 RETURNING id, sale_id, reason,
+		 RETURNING id, sale_id, reason, status,
 			to_char(reported_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')`,
 		saleID, reason).
-		Scan(&report.ID, &report.SaleID, &report.Reason, &report.ReportedAt)
+		Scan(&report.ID, &report.SaleID, &report.Reason, &report.Status, &report.ReportedAt)
 	if constraint, ok := db.IsUniqueViolation(err); ok && constraint == "sale_reports_sale_id_key" {
 		return SaleReport{}, apperr.Conflict("sale already reported")
 	}
@@ -280,37 +280,6 @@ func (r *Repository) CreateReport(ctx context.Context, saleID int, reason string
 		return SaleReport{}, apperr.Internal("create sale report", err)
 	}
 	return report, nil
-}
-
-// GetReport returns the report of a sale, or a KindNotFound when it has
-// none (the frontend maps that to null).
-func (r *Repository) GetReport(ctx context.Context, saleID int) (SaleReport, error) {
-	var report SaleReport
-	err := r.pool.QueryRow(ctx,
-		`SELECT id, sale_id, reason,
-			to_char(reported_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')
-		 FROM sale_reports WHERE sale_id = $1`, saleID).
-		Scan(&report.ID, &report.SaleID, &report.Reason, &report.ReportedAt)
-	if err == pgx.ErrNoRows {
-		return SaleReport{}, apperr.NotFound("report not found")
-	}
-	if err != nil {
-		return SaleReport{}, apperr.Internal("get sale report", err)
-	}
-	return report, nil
-}
-
-// CancelReport removes the report of a sale; nobody reported is a
-// KindNotFound.
-func (r *Repository) CancelReport(ctx context.Context, saleID int) error {
-	tag, err := r.pool.Exec(ctx, `DELETE FROM sale_reports WHERE sale_id = $1`, saleID)
-	if err != nil {
-		return apperr.Internal("delete sale report", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return apperr.NotFound("report not found")
-	}
-	return nil
 }
 
 // Delete removes a sale. Its items and report go away with it (both foreign

@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"offline-first/internal/platform/apperr"
+	"offline-first/internal/platform/cache"
 	"offline-first/internal/platform/logger"
 	"offline-first/internal/platform/metrics"
 )
@@ -29,18 +30,40 @@ type repository interface {
 }
 
 // Service owns the recipe rules: normalization, reference validation,
-// subrecipe cycle detection and the derived prices.
+// subrecipe cycle detection and the derived prices. Reads go through a
+// cache-aside store (phase 8).
 type Service struct {
 	repo repository
+	// Two stores: whole lists and single rows, both registered under the
+	// catalog name so Invalidate("recipe") drops both.
+	lists *cache.Cache[[]Recipe]
+	items *cache.Cache[Recipe]
 }
 
-// NewService wires the service to its repository.
+// NewService wires the service to its repository and creates the catalog
+// caches.
 func NewService(repo repository) *Service {
-	return &Service{repo: repo}
+	return &Service{
+		repo:  repo,
+		lists: cache.New[[]Recipe]("recipe", cache.DefaultTTL()),
+		items: cache.New[Recipe]("recipe", cache.DefaultTTL()),
+	}
 }
 
-// List returns the recipes matching f with their derived prices.
+// clear drops both stores of the recipe catalog.
+func (s *Service) clear() {
+	s.lists.Clear()
+	s.items.Clear()
+}
+
+// List returns the recipes matching f with their derived prices, through
+// the cache. The decorated value is what gets cached, so a hit returns the
+// ready-to-serve recipe. The filter is part of the cache key.
 func (s *Service) List(ctx context.Context, f ListFilter) ([]Recipe, error) {
+	key := fmt.Sprintf("list:%q", f.Like)
+	if recipes, ok := s.lists.Get(key); ok {
+		return recipes, nil
+	}
 	recipes, err := s.repo.List(ctx, f)
 	if err != nil {
 		return nil, err
@@ -48,16 +71,22 @@ func (s *Service) List(ctx context.Context, f ListFilter) ([]Recipe, error) {
 	for i := range recipes {
 		decorate(&recipes[i])
 	}
+	s.lists.Set(key, recipes)
 	return recipes, nil
 }
 
-// Get returns one recipe with its derived prices.
+// Get returns one recipe with its derived prices, through the cache.
 func (s *Service) Get(ctx context.Context, id int) (Recipe, error) {
+	key := fmt.Sprintf("id:%d", id)
+	if recipe, ok := s.items.Get(key); ok {
+		return recipe, nil
+	}
 	recipe, err := s.repo.Get(ctx, id)
 	if err != nil {
 		return Recipe{}, err
 	}
 	decorate(&recipe)
+	s.items.Set(key, recipe)
 	return recipe, nil
 }
 
@@ -92,6 +121,9 @@ func (s *Service) Create(ctx context.Context, in RecipeInput) (Recipe, error) {
 		slog.Int("steps", len(recipe.Steps)),
 	)
 	metrics.RecipesCreated.Inc()
+	// A new recipe is referenced by no product yet and changes no other
+	// cost, so only recipes go stale.
+	s.clear()
 	return recipe, nil
 }
 
@@ -138,16 +170,28 @@ func (s *Service) Update(ctx context.Context, id int, in RecipeInput) (Recipe, e
 		slog.Int("ingredients", len(recipe.Ingredients)),
 		slog.Int("steps", len(recipe.Steps)),
 	)
+	s.invalidate()
 	return recipe, nil
 }
 
-// Delete removes a recipe.
+// Delete removes a recipe. The repository recalculates the ancestors that
+// used it as a subrecipe, so products are invalidated too.
 func (s *Service) Delete(ctx context.Context, id int) error {
 	if err := s.repo.Delete(ctx, id); err != nil {
 		return err
 	}
+	s.invalidate()
 	logger.From(ctx).Info("recipe deleted", slog.Int("id", id))
 	return nil
+}
+
+// invalidate drops the catalogs a recipe change makes stale: recipes (the
+// repository recalculates the costs of the affected recipes and their
+// ancestors in the same transaction) and products, whose price reads
+// recipes.total_price.
+func (s *Service) invalidate() {
+	s.clear()
+	cache.Invalidate("product")
 }
 
 // normalizeInput trims every text field, deduplicates tags and clears the

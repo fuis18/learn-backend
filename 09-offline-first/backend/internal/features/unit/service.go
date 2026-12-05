@@ -2,10 +2,12 @@ package unit
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 
 	"offline-first/internal/platform/apperr"
+	"offline-first/internal/platform/cache"
 	"offline-first/internal/platform/logger"
 	"offline-first/internal/platform/metrics"
 )
@@ -23,23 +25,59 @@ type repository interface {
 
 // Service owns the unit catalog rules: validation, uniqueness hand-off and
 // the guard that prevents a type change on a unit that is already in use.
+// Reads go through a cache-aside store (phase 8): the repository is only
+// touched on a miss.
 type Service struct {
 	repo repository
+	// A catalog caches two shapes, so it needs two stores: whole lists and
+	// single rows. Both register under the same name, so Invalidate("unit")
+	// drops both.
+	lists *cache.Cache[[]Unit]
+	items *cache.Cache[Unit]
 }
 
-// NewService wires the service to its repository.
+// NewService wires the service to its repository and creates the catalog
+// caches.
 func NewService(repo repository) *Service {
-	return &Service{repo: repo}
+	return &Service{
+		repo:  repo,
+		lists: cache.New[[]Unit]("unit", cache.DefaultTTL()),
+		items: cache.New[Unit]("unit", cache.DefaultTTL()),
+	}
 }
 
-// List returns every unit.
+// clear drops both stores of the unit catalog.
+func (s *Service) clear() {
+	s.lists.Clear()
+	s.items.Clear()
+}
+
+// List returns every unit, through the cache.
 func (s *Service) List(ctx context.Context) ([]Unit, error) {
-	return s.repo.List(ctx)
+	const key = "list:all"
+	if units, ok := s.lists.Get(key); ok {
+		return units, nil
+	}
+	units, err := s.repo.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.lists.Set(key, units)
+	return units, nil
 }
 
-// Get returns one unit by id.
+// Get returns one unit by id, through the cache.
 func (s *Service) Get(ctx context.Context, id int) (Unit, error) {
-	return s.repo.Get(ctx, id)
+	key := fmt.Sprintf("id:%d", id)
+	if u, ok := s.items.Get(key); ok {
+		return u, nil
+	}
+	u, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return Unit{}, err
+	}
+	s.items.Set(key, u)
+	return u, nil
 }
 
 // Create validates the payload and persists the unit. The repository turns
@@ -64,6 +102,9 @@ func (s *Service) Create(ctx context.Context, in Unit) (Unit, error) {
 		slog.String("unit_type", created.UnitType),
 	)
 	metrics.UnitsCreated.Inc()
+	// A brand-new unit is referenced by nothing yet, so only the unit
+	// catalog goes stale.
+	s.clear()
 	return created, nil
 }
 
@@ -129,6 +170,7 @@ func (s *Service) Update(ctx context.Context, id int, patch UnitPatch) (Unit, er
 		slog.String("abbreviation", updated.Abbreviation),
 		slog.String("unit_type", updated.UnitType),
 	)
+	s.invalidateUpdate(patch)
 	return updated, nil
 }
 
@@ -147,8 +189,26 @@ func (s *Service) Delete(ctx context.Context, id int) error {
 		return err
 	}
 
+	// InUse already guaranteed that no inventory, ingredient or recipe line
+	// references the unit, so only the unit catalog goes stale.
+	s.clear()
+
 	logger.From(ctx).Info("unit deleted", slog.Int("id", id))
 	return nil
+}
+
+// invalidateUpdate drops the catalogs a unit update makes stale. Every
+// ingredient, inventory and recipe read embeds the unit row (name,
+// abbreviation, type and base_multiplier appear in their SELECTs), so those
+// catalogs always go. When base_multiplier changes the repository also
+// recalculates recipe costs in the same transaction, and product prices
+// read the recalculated recipes.total_price, so product goes too.
+func (s *Service) invalidateUpdate(patch UnitPatch) {
+	s.clear()
+	cache.Invalidate("ingredient", "inventory", "recipe")
+	if patch.BaseMultiplier != nil {
+		cache.Invalidate("product")
+	}
 }
 
 func normalizeType(t string) string {

@@ -13,8 +13,8 @@ import (
 )
 
 // Repository is the only file of the slice that knows pgx and SQL. It
-// stores password hashes, never plaintext passwords, and session hashes,
-// never the token a browser could replay.
+// stores password hashes (never plaintext) and refresh token hashes
+// (never the usable token a browser could replay).
 type Repository struct {
 	pool *pgxpool.Pool
 }
@@ -75,52 +75,124 @@ func (r *Repository) UserByEmail(ctx context.Context, email string) (User, strin
 	return u, passwordHash, nil
 }
 
-// CreateSession stores a new server-side session.
-func (r *Repository) CreateSession(ctx context.Context, tokenHash []byte, userID int64, expiresAt time.Time) error {
-	_, err := r.pool.Exec(ctx,
-		`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)`,
-		tokenHash, userID, expiresAt)
+// UserByID returns the public row for an authenticated request. RequireAuth
+// calls this after parsing the access JWT: the JWT only proves "the bearer
+// is user id X"; this lookup turns that into the current username and
+// email so handlers and the SPA see fresh values rather than the snapshot
+// baked into the token at login time.
+func (r *Repository) UserByID(ctx context.Context, id int64) (User, error) {
+	var u User
+	err := r.pool.QueryRow(ctx,
+		`SELECT id, username, email, created_at
+		 FROM users
+		 WHERE id = $1`,
+		id).
+		Scan(&u.ID, &u.Username, &u.Email, &u.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return User{}, apperr.Unauthorized("user not found")
+	}
 	if err != nil {
-		return apperr.Internal("create session", err)
+		return User{}, apperr.Internal("get user by id", err)
+	}
+	return u, nil
+}
+
+// CreateRefreshToken stores a new refresh token. rotatedFrom is the hash
+// of the previous token this one rotated from (nil for a brand new
+// session), kept for forensic queries; it does not affect lookups, which
+// are keyed by token_hash.
+func (r *Repository) CreateRefreshToken(ctx context.Context, tokenHash []byte, userID int64, rotatedFrom []byte, expiresAt time.Time) error {
+	_, err := r.pool.Exec(ctx,
+		`INSERT INTO refresh_tokens (token_hash, user_id, rotated_from, expires_at)
+		 VALUES ($1, $2, $3, $4)`,
+		tokenHash, userID, nullableBytes(rotatedFrom), expiresAt)
+	if err != nil {
+		return apperr.Internal("create refresh token", err)
 	}
 	return nil
 }
 
-// UserBySession resolves a non-expired session hash back to its account.
-func (r *Repository) UserBySession(ctx context.Context, tokenHash []byte) (User, error) {
+// FindRefreshToken resolves a non-expired refresh token hash to its user.
+// A row that does not exist (or is expired) returns the standard
+// NotFound sentinel so the service can turn it into a 401.
+func (r *Repository) FindRefreshToken(ctx context.Context, tokenHash []byte) (User, error) {
 	var u User
 	err := r.pool.QueryRow(ctx,
 		`SELECT u.id, u.username, u.email, u.created_at
-		 FROM sessions s
+		 FROM refresh_tokens s
 		 JOIN users u ON u.id = s.user_id
 		 WHERE s.token_hash = $1 AND s.expires_at > now()`,
 		tokenHash).
 		Scan(&u.ID, &u.Username, &u.Email, &u.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return User{}, apperr.Unauthorized("invalid or expired session")
+		return User{}, apperr.NotFound("refresh token not found")
 	}
 	if err != nil {
-		return User{}, apperr.Internal("get user by session", err)
+		return User{}, apperr.Internal("find refresh token", err)
 	}
 	return u, nil
 }
 
-// DeleteSession removes one session. Deleting a session that is already
-// gone is not an error: logout stays idempotent.
-func (r *Repository) DeleteSession(ctx context.Context, tokenHash []byte) error {
+// RotateRefreshToken atomically deletes the presented token and inserts
+// a fresh one for the same user. If the presented token is no longer in
+// the table (already rotated or revoked), the function returns
+// ErrTokenReuse so the service can answer 401 and clear the cookie.
+// rotatedFrom records the chain of rotations for a forensic query.
+func (r *Repository) RotateRefreshToken(ctx context.Context, presentedHash, newHash []byte, userID int64, expiresAt time.Time) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return apperr.Internal("begin rotate refresh token", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	tag, err := tx.Exec(ctx,
+		`DELETE FROM refresh_tokens WHERE token_hash = $1`,
+		presentedHash)
+	if err != nil {
+		return apperr.Internal("delete presented refresh token", err)
+	}
+	if tag.RowsAffected() == 0 {
+		// The presented token is unknown to us. Either it was already
+		// rotated (and the legitimate client is using the new one) or
+		// it was revoked. Either way, refuse the refresh.
+		return ErrTokenReuse
+	}
+
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO refresh_tokens (token_hash, user_id, rotated_from, expires_at)
+		 VALUES ($1, $2, $3, $4)`,
+		newHash, userID, nullableBytes(presentedHash), expiresAt); err != nil {
+		return apperr.Internal("insert rotated refresh token", err)
+	}
+	return tx.Commit(ctx)
+}
+
+// DeleteRefreshToken removes one refresh token. Deleting a token that is
+// already gone is not an error: logout stays idempotent.
+func (r *Repository) DeleteRefreshToken(ctx context.Context, tokenHash []byte) error {
 	if _, err := r.pool.Exec(ctx,
-		`DELETE FROM sessions WHERE token_hash = $1`, tokenHash); err != nil {
-		return apperr.Internal("delete session", err)
+		`DELETE FROM refresh_tokens WHERE token_hash = $1`, tokenHash); err != nil {
+		return apperr.Internal("delete refresh token", err)
 	}
 	return nil
 }
 
-// DeleteExpiredSessions performs opportunistic housekeeping so abandoned
-// sessions do not accumulate forever.
-func (r *Repository) DeleteExpiredSessions(ctx context.Context) error {
+// DeleteExpiredRefreshTokens performs opportunistic housekeeping so
+// abandoned refresh tokens do not accumulate forever.
+func (r *Repository) DeleteExpiredRefreshTokens(ctx context.Context) error {
 	if _, err := r.pool.Exec(ctx,
-		`DELETE FROM sessions WHERE expires_at <= now()`); err != nil {
-		return apperr.Internal("delete expired sessions", err)
+		`DELETE FROM refresh_tokens WHERE expires_at <= now()`); err != nil {
+		return apperr.Internal("delete expired refresh tokens", err)
 	}
 	return nil
+}
+
+// nullableBytes converts a nil or empty slice into a NULL for BYTEA
+// columns. A zero-length rotated_from means "this is the first token in
+// the session".
+func nullableBytes(b []byte) any {
+	if len(b) == 0 {
+		return nil
+	}
+	return b
 }

@@ -4,7 +4,16 @@ import { useThemeStore } from "@/store/themeStore";
 import { LogOut, Moon, Sun } from "lucide-react";
 import { useAuth, useLogout } from "@/features/auth";
 
-const Header = () => {
+/** A single navigation entry rendered in the header nav. */
+export type NavItem = { label: string; to: string };
+
+/**
+ * Shared application header. The nav is fully driven by the `navItems`
+ * prop so each shell (main app, admin subdomain) passes its own options
+ * without this component importing any feature-specific links. The
+ * username, logout button and theme toggle are shared across shells.
+ */
+const Header = ({ navItems }: { navItems: NavItem[] }) => {
   const { theme, toggleTheme } = useThemeStore();
   const { user } = useAuth();
   const logout = useLogout();
@@ -18,24 +27,11 @@ const Header = () => {
   return (
     <header className="grid grid-cols-[2fr_1fr] items-center gap-2 px-4 py-2">
       <nav className="flex flex-wrap items-center gap-2 justify-around">
-        <Button variant="outline" className="px-0">
-          <Link to="/">Registry</Link>
-        </Button>
-        <Button variant="outline" className="px-0">
-          <Link to="/products">Products</Link>
-        </Button>
-        <Button variant="outline" className="px-0">
-          <Link to="/recipes">Recipes</Link>
-        </Button>
-        <Button variant="outline" className="px-0">
-          <Link to="/inventory">Inventory</Link>
-        </Button>
-        <Button variant="outline" className="px-0">
-          <Link to="/ingredients">Ingredients</Link>
-        </Button>
-        <Button variant="outline" className="px-0">
-          <Link to="/sales">Sales</Link>
-        </Button>
+        {navItems.map((item) => (
+          <Button key={item.to} variant="outline" className="px-0">
+            <Link to={item.to}>{item.label}</Link>
+          </Button>
+        ))}
       </nav>
 
       <div className="flex items-center gap-2 justify-end">

@@ -12,9 +12,10 @@ import (
 func newTestHandler() *Handler {
 	svc, _ := newTestService()
 	return NewHandler(svc, Config{
-		Secret:     testSecret,
-		TTL:        time.Hour,
-		CookieName: "session",
+		AccessSecret:  testAccessSecret,
+		AccessTTL:     time.Hour,
+		RefreshSecret: testRefreshSecret,
+		RefreshTTL:    time.Hour,
 	})
 }
 
@@ -26,18 +27,18 @@ func postJSON(h http.HandlerFunc, path, body string) *httptest.ResponseRecorder 
 	return rec
 }
 
-func sessionCookie(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
+func refreshCookie(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
 	t.Helper()
 	for _, cookie := range rec.Result().Cookies() {
-		if cookie.Name == "session" {
+		if cookie.Name == "refresh_token" {
 			return cookie
 		}
 	}
-	t.Fatal("response did not set the session cookie")
+	t.Fatal("response did not set the refresh_token cookie")
 	return nil
 }
 
-func TestRegisterSetsSessionCookieAndMeReturnsUser(t *testing.T) {
+func TestRegisterSetsRefreshCookieAndMeReturnsUser(t *testing.T) {
 	h := newTestHandler()
 
 	rec := postJSON(h.Register, "/api/auth/register",
@@ -51,28 +52,38 @@ func TestRegisterSetsSessionCookieAndMeReturnsUser(t *testing.T) {
 		t.Fatalf("register response leaked credentials: %s", body)
 	}
 
-	var created User
-	if err := json.Unmarshal([]byte(body), &created); err != nil {
-		t.Fatalf("decode user: %v", err)
+	var resp AuthResponse
+	if err := json.Unmarshal([]byte(body), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
 	}
-	if created.ID == 0 || created.Email != "ada@example.com" {
-		t.Fatalf("unexpected user: %+v", created)
+	if resp.User.ID == 0 || resp.User.Email != "ada@example.com" {
+		t.Fatalf("unexpected user: %+v", resp.User)
+	}
+	if resp.AccessToken == "" {
+		t.Fatal("register response must include the access token")
+	}
+	if resp.ExpiresIn <= 0 {
+		t.Fatal("register response must include a positive expires_in")
 	}
 
-	cookie := sessionCookie(t, rec)
+	cookie := refreshCookie(t, rec)
 	if !cookie.HttpOnly {
-		t.Fatal("session cookie must be HttpOnly")
+		t.Fatal("refresh cookie must be HttpOnly")
 	}
 	if cookie.SameSite != http.SameSiteLaxMode {
-		t.Fatal("session cookie must be SameSite=Lax")
+		t.Fatal("refresh cookie must be SameSite=Lax")
 	}
-	if cookie.Path != "/" || cookie.MaxAge <= 0 || cookie.Value == "" {
-		t.Fatalf("unexpected session cookie: %+v", cookie)
+	if cookie.Path != "/api/auth" {
+		t.Fatalf("refresh cookie path = %q, want /api/auth", cookie.Path)
+	}
+	if cookie.MaxAge <= 0 || cookie.Value == "" {
+		t.Fatalf("unexpected refresh cookie: %+v", cookie)
 	}
 
+	// /api/auth/me requires Authorization: Bearer <access>
 	me := h.RequireAuth(http.HandlerFunc(h.Me))
 	meReq := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
-	meReq.AddCookie(cookie)
+	meReq.Header.Set("Authorization", "Bearer "+resp.AccessToken)
 	meRec := httptest.NewRecorder()
 	me.ServeHTTP(meRec, meReq)
 
@@ -83,31 +94,84 @@ func TestRegisterSetsSessionCookieAndMeReturnsUser(t *testing.T) {
 	if err := json.Unmarshal(meRec.Body.Bytes(), &current); err != nil {
 		t.Fatalf("decode me: %v", err)
 	}
-	if current.ID != created.ID {
-		t.Fatalf("me id = %d, want %d", current.ID, created.ID)
+	if current.ID != resp.User.ID {
+		t.Fatalf("me id = %d, want %d", current.ID, resp.User.ID)
 	}
 }
 
-func TestRequireAuthRejectsMissingAndForgedCookies(t *testing.T) {
+func TestRequireAuthRejectsMissingAndForgedBearer(t *testing.T) {
 	h := newTestHandler()
 	protected := h.RequireAuth(http.HandlerFunc(h.Me))
 
+	// Missing Authorization header
 	missing := httptest.NewRecorder()
 	protected.ServeHTTP(missing, httptest.NewRequest(http.MethodGet, "/api/auth/me", nil))
 	if missing.Code != http.StatusUnauthorized {
-		t.Fatalf("missing cookie status = %d, want 401", missing.Code)
+		t.Fatalf("missing header status = %d, want 401", missing.Code)
 	}
 
+	// Forged Bearer
 	forgedReq := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
-	forgedReq.AddCookie(&http.Cookie{Name: "session", Value: "forged.token"})
+	forgedReq.Header.Set("Authorization", "Bearer not-a-real-jwt")
 	forged := httptest.NewRecorder()
 	protected.ServeHTTP(forged, forgedReq)
 	if forged.Code != http.StatusUnauthorized {
-		t.Fatalf("forged cookie status = %d, want 401", forged.Code)
+		t.Fatalf("forged bearer status = %d, want 401", forged.Code)
+	}
+
+	// Refresh cookie is NOT accepted for protected endpoints
+	cookieReq := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
+	cookieReq.AddCookie(&http.Cookie{Name: "refresh_token", Value: "anything"})
+	cookie := httptest.NewRecorder()
+	protected.ServeHTTP(cookie, cookieReq)
+	if cookie.Code != http.StatusUnauthorized {
+		t.Fatalf("cookie-only status = %d, want 401 (refresh is not auth)", cookie.Code)
 	}
 }
 
-func TestLoginReturnsNewSessionAndLogoutClearsIt(t *testing.T) {
+func TestRefreshRotatesCookieAndIssuesNewAccess(t *testing.T) {
+	h := newTestHandler()
+
+	register := postJSON(h.Register, "/api/auth/register",
+		`{"username":"Ada","email":"ada@example.com","password":"password123"}`)
+	if register.Code != http.StatusCreated {
+		t.Fatalf("register status = %d, body = %s", register.Code, register.Body.String())
+	}
+	cookie := refreshCookie(t, register)
+
+	// Refresh: the cookie must be accepted and a new access token issued
+	refreshReq := httptest.NewRequest(http.MethodPost, "/api/auth/refresh", nil)
+	refreshReq.AddCookie(cookie)
+	refreshRec := httptest.NewRecorder()
+	h.Refresh(refreshRec, refreshReq)
+	if refreshRec.Code != http.StatusOK {
+		t.Fatalf("refresh status = %d, body = %s", refreshRec.Code, refreshRec.Body.String())
+	}
+	var resp AuthResponse
+	if err := json.Unmarshal(refreshRec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode refresh response: %v", err)
+	}
+	if resp.AccessToken == "" {
+		t.Fatal("refresh must return a new access token")
+	}
+
+	// The rotated cookie must differ from the original
+	rotated := refreshCookie(t, refreshRec)
+	if rotated.Value == cookie.Value {
+		t.Fatal("refresh must rotate the cookie value")
+	}
+
+	// Reusing the old cookie must fail (rotation invalidated it)
+	reuseReq := httptest.NewRequest(http.MethodPost, "/api/auth/refresh", nil)
+	reuseReq.AddCookie(cookie)
+	reuseRec := httptest.NewRecorder()
+	h.Refresh(reuseRec, reuseReq)
+	if reuseRec.Code != http.StatusUnauthorized {
+		t.Fatalf("reuse status = %d, want 401", reuseRec.Code)
+	}
+}
+
+func TestLoginReturnsNewTokensAndLogoutClearsCookie(t *testing.T) {
 	h := newTestHandler()
 
 	register := postJSON(h.Register, "/api/auth/register",
@@ -130,11 +194,16 @@ func TestLoginReturnsNewSessionAndLogoutClearsIt(t *testing.T) {
 	if login.Code != http.StatusOK {
 		t.Fatalf("login status = %d, body = %s", login.Code, login.Body.String())
 	}
-	cookie := sessionCookie(t, login)
+	cookie := refreshCookie(t, login)
+
+	var loginResp AuthResponse
+	if err := json.Unmarshal(login.Body.Bytes(), &loginResp); err != nil {
+		t.Fatalf("decode login response: %v", err)
+	}
 
 	me := h.RequireAuth(http.HandlerFunc(h.Me))
 	meReq := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
-	meReq.AddCookie(cookie)
+	meReq.Header.Set("Authorization", "Bearer "+loginResp.AccessToken)
 	meRec := httptest.NewRecorder()
 	me.ServeHTTP(meRec, meReq)
 	if meRec.Code != http.StatusOK {
@@ -148,15 +217,18 @@ func TestLoginReturnsNewSessionAndLogoutClearsIt(t *testing.T) {
 	if logoutRec.Code != http.StatusNoContent {
 		t.Fatalf("logout status = %d, want 204", logoutRec.Code)
 	}
-	cleared := sessionCookie(t, logoutRec)
+	cleared := refreshCookie(t, logoutRec)
 	if cleared.MaxAge >= 0 || cleared.Value != "" {
-		t.Fatalf("logout cookie must delete the session: %+v", cleared)
+		t.Fatalf("logout cookie must delete the refresh token: %+v", cleared)
 	}
 
-	after := httptest.NewRecorder()
-	me.ServeHTTP(after, meReq)
-	if after.Code != http.StatusUnauthorized {
-		t.Fatalf("me after logout status = %d, want 401", after.Code)
+	// After logout, the refresh cookie no longer works
+	refreshReq := httptest.NewRequest(http.MethodPost, "/api/auth/refresh", nil)
+	refreshReq.AddCookie(cookie)
+	refreshRec := httptest.NewRecorder()
+	h.Refresh(refreshRec, refreshReq)
+	if refreshRec.Code != http.StatusUnauthorized {
+		t.Fatalf("refresh after logout status = %d, want 401", refreshRec.Code)
 	}
 }
 

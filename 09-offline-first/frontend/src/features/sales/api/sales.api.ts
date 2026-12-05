@@ -99,16 +99,3 @@ export const createSaleReport = (saleId: number, reason: string) =>
     method: "POST",
     body: JSON.stringify({ reason }),
   });
-
-// GET /api/sales/{id}/report → 404 when the sale has no report; the service
-// maps that to null (SaleDialog renders no report).
-export const getSaleReport = (saleId: number) =>
-  apiFetch<SaleReport>(`${RESOURCE}/${saleId}/report`);
-
-// DELETE /api/sales/{id}/report → 204
-export const cancelSaleReport = (saleId: number) =>
-  apiFetch<void>(`${RESOURCE}/${saleId}/report`, { method: "DELETE" });
-
-// DELETE /api/sales/{id} → 204 (items and report cascade)
-export const deleteSale = (saleId: number) =>
-  apiFetch<void>(`${RESOURCE}/${saleId}`, { method: "DELETE" });

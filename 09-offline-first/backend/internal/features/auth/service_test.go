@@ -14,25 +14,28 @@ type fakeAccount struct {
 	passwordHash string
 }
 
-type fakeSession struct {
-	userID    int64
-	expiresAt time.Time
+type fakeRefresh struct {
+	userID      int64
+	expiresAt   time.Time
+	rotatedFrom []byte
 }
 
-// fakeRepo is an in-memory implementation of the repository interface: the
-// service tests exercise validation, hashing and session rules without a
-// PostgreSQL server.
+// fakeRepo is an in-memory implementation of the repository interface:
+// the service tests exercise validation, hashing and refresh rotation
+// without a PostgreSQL server.
 type fakeRepo struct {
-	accounts map[string]fakeAccount
-	sessions map[string]fakeSession
-	nextID   int64
+	accounts      map[string]fakeAccount
+	usersByID     map[int64]fakeAccount
+	refreshTokens map[string]fakeRefresh
+	nextID        int64
 }
 
 func newFakeRepo() *fakeRepo {
 	return &fakeRepo{
-		accounts: make(map[string]fakeAccount),
-		sessions: make(map[string]fakeSession),
-		nextID:   1,
+		accounts:      make(map[string]fakeAccount),
+		usersByID:     make(map[int64]fakeAccount),
+		refreshTokens: make(map[string]fakeRefresh),
+		nextID:        1,
 	}
 }
 
@@ -53,7 +56,9 @@ func (f *fakeRepo) CreateUser(_ context.Context, username, email, passwordHash s
 		CreatedAt: time.Now().UTC(),
 	}
 	f.nextID++
-	f.accounts[key] = fakeAccount{user: u, passwordHash: passwordHash}
+	acc := fakeAccount{user: u, passwordHash: passwordHash}
+	f.accounts[key] = acc
+	f.usersByID[u.ID] = acc
 	return u, nil
 }
 
@@ -65,33 +70,57 @@ func (f *fakeRepo) UserByEmail(_ context.Context, email string) (User, string, e
 	return account.user, account.passwordHash, nil
 }
 
-func (f *fakeRepo) CreateSession(_ context.Context, tokenHash []byte, userID int64, expiresAt time.Time) error {
-	f.sessions[string(tokenHash)] = fakeSession{userID: userID, expiresAt: expiresAt}
+func (f *fakeRepo) UserByID(_ context.Context, id int64) (User, error) {
+	account, ok := f.usersByID[id]
+	if !ok {
+		return User{}, apperr.Unauthorized("user not found")
+	}
+	return account.user, nil
+}
+
+func (f *fakeRepo) CreateRefreshToken(_ context.Context, tokenHash []byte, userID int64, rotatedFrom []byte, expiresAt time.Time) error {
+	f.refreshTokens[string(tokenHash)] = fakeRefresh{
+		userID:      userID,
+		expiresAt:   expiresAt,
+		rotatedFrom: rotatedFrom,
+	}
 	return nil
 }
 
-func (f *fakeRepo) UserBySession(_ context.Context, tokenHash []byte) (User, error) {
-	session, ok := f.sessions[string(tokenHash)]
-	if !ok || !session.expiresAt.After(time.Now()) {
-		return User{}, apperr.Unauthorized("invalid or expired session")
+func (f *fakeRepo) FindRefreshToken(_ context.Context, tokenHash []byte) (User, error) {
+	refresh, ok := f.refreshTokens[string(tokenHash)]
+	if !ok || !refresh.expiresAt.After(time.Now()) {
+		return User{}, apperr.NotFound("refresh token not found")
 	}
-	for _, account := range f.accounts {
-		if account.user.ID == session.userID {
-			return account.user, nil
-		}
+	account, ok := f.usersByID[refresh.userID]
+	if !ok {
+		return User{}, apperr.NotFound("refresh token not found")
 	}
-	return User{}, apperr.Unauthorized("invalid or expired session")
+	return account.user, nil
 }
 
-func (f *fakeRepo) DeleteSession(_ context.Context, tokenHash []byte) error {
-	delete(f.sessions, string(tokenHash))
+func (f *fakeRepo) RotateRefreshToken(_ context.Context, presentedHash, newHash []byte, userID int64, expiresAt time.Time) error {
+	if _, ok := f.refreshTokens[string(presentedHash)]; !ok {
+		return ErrTokenReuse
+	}
+	delete(f.refreshTokens, string(presentedHash))
+	f.refreshTokens[string(newHash)] = fakeRefresh{
+		userID:      userID,
+		expiresAt:   expiresAt,
+		rotatedFrom: presentedHash,
+	}
 	return nil
 }
 
-func (f *fakeRepo) DeleteExpiredSessions(_ context.Context) error {
-	for key, session := range f.sessions {
-		if !session.expiresAt.After(time.Now()) {
-			delete(f.sessions, key)
+func (f *fakeRepo) DeleteRefreshToken(_ context.Context, tokenHash []byte) error {
+	delete(f.refreshTokens, string(tokenHash))
+	return nil
+}
+
+func (f *fakeRepo) DeleteExpiredRefreshTokens(_ context.Context) error {
+	for key, refresh := range f.refreshTokens {
+		if !refresh.expiresAt.After(time.Now()) {
+			delete(f.refreshTokens, key)
 		}
 	}
 	return nil
@@ -100,16 +129,17 @@ func (f *fakeRepo) DeleteExpiredSessions(_ context.Context) error {
 func newTestService() (*Service, *fakeRepo) {
 	repo := newFakeRepo()
 	return NewService(repo, Config{
-		Secret:     testSecret,
-		TTL:        time.Hour,
-		CookieName: "session",
+		AccessSecret:  testAccessSecret,
+		AccessTTL:     time.Hour,
+		RefreshSecret: testRefreshSecret,
+		RefreshTTL:    time.Hour,
 	}), repo
 }
 
-func TestRegisterNormalizesCreatesHashAndSession(t *testing.T) {
+func TestRegisterCreatesHashAndIssuesTokens(t *testing.T) {
 	svc, repo := newTestService()
 
-	u, session, err := svc.Register(context.Background(), RegisterInput{
+	resp, refresh, err := svc.Register(context.Background(), RegisterInput{
 		Username: "  Ada Lovelace  ",
 		Email:    "  ADA@Example.COM ",
 		Password: "password123",
@@ -118,17 +148,26 @@ func TestRegisterNormalizesCreatesHashAndSession(t *testing.T) {
 		t.Fatalf("Register: %v", err)
 	}
 
-	if u.Username != "Ada Lovelace" {
-		t.Fatalf("username = %q, want trimmed", u.Username)
+	if resp.User.Username != "Ada Lovelace" {
+		t.Fatalf("username = %q, want trimmed", resp.User.Username)
 	}
-	if u.Email != "ada@example.com" {
-		t.Fatalf("email = %q, want normalized", u.Email)
+	if resp.User.Email != "ada@example.com" {
+		t.Fatalf("email = %q, want normalized", resp.User.Email)
 	}
-	if u.ID == 0 || u.CreatedAt.IsZero() {
+	if resp.User.ID == 0 || resp.User.CreatedAt.IsZero() {
 		t.Fatal("user must have an id and created_at")
 	}
-	if session.Token == "" || !session.ExpiresAt.After(time.Now()) {
-		t.Fatal("register must open a valid session")
+	if resp.AccessToken == "" {
+		t.Fatal("register must issue an access token")
+	}
+	if resp.ExpiresIn <= 0 {
+		t.Fatal("register must report a positive expires_in")
+	}
+	if refresh.Token == "" || !refresh.ExpiresAt.After(time.Now()) {
+		t.Fatal("register must issue a refresh token that expires in the future")
+	}
+	if len(refresh.Hash) != 32 {
+		t.Fatalf("refresh hash length = %d, want 32", len(refresh.Hash))
 	}
 
 	stored := repo.accounts["ada@example.com"]
@@ -139,54 +178,16 @@ func TestRegisterNormalizesCreatesHashAndSession(t *testing.T) {
 		t.Fatalf("unexpected password hash %q", stored.passwordHash)
 	}
 
-	authenticated, err := svc.Authenticate(context.Background(), session.Token)
+	authenticated, err := svc.Authenticate(context.Background(), resp.AccessToken)
 	if err != nil {
 		t.Fatalf("Authenticate after register: %v", err)
 	}
-	if authenticated.ID != u.ID {
-		t.Fatalf("authenticated user = %d, want %d", authenticated.ID, u.ID)
+	if authenticated.ID != resp.User.ID {
+		t.Fatalf("authenticated user = %d, want %d", authenticated.ID, resp.User.ID)
 	}
 }
 
-func TestLoginLogoutAndSessionExpiry(t *testing.T) {
-	svc, repo := newTestService()
-
-	if _, _, err := svc.Register(context.Background(), RegisterInput{
-		Username: "Ada",
-		Email:    "ada@example.com",
-		Password: "password123",
-	}); err != nil {
-		t.Fatalf("Register: %v", err)
-	}
-
-	u, session, err := svc.Login(context.Background(), LoginInput{
-		Email:    "ADA@EXAMPLE.COM",
-		Password: "password123",
-	})
-	if err != nil {
-		t.Fatalf("Login: %v", err)
-	}
-	if u.Email != "ada@example.com" {
-		t.Fatalf("login returned %q", u.Email)
-	}
-	if _, err := svc.Authenticate(context.Background(), session.Token); err != nil {
-		t.Fatalf("Authenticate after login: %v", err)
-	}
-
-	raw, err := verifySessionToken(testSecret, session.Token)
-	if err != nil {
-		t.Fatalf("verifySessionToken: %v", err)
-	}
-	repo.sessions[string(hashSessionToken(raw))] = fakeSession{
-		userID:    u.ID,
-		expiresAt: time.Now().Add(-time.Minute),
-	}
-	if _, err := svc.Authenticate(context.Background(), session.Token); apperr.KindOf(err) != apperr.KindUnauthorized {
-		t.Fatalf("expired session error = %v, want unauthorized", err)
-	}
-}
-
-func TestLogoutInvalidatesSession(t *testing.T) {
+func TestLoginIssuesNewAccessAndRefresh(t *testing.T) {
 	svc, _ := newTestService()
 
 	if _, _, err := svc.Register(context.Background(), RegisterInput{
@@ -197,7 +198,86 @@ func TestLogoutInvalidatesSession(t *testing.T) {
 		t.Fatalf("Register: %v", err)
 	}
 
-	_, session, err := svc.Login(context.Background(), LoginInput{
+	resp, refresh, err := svc.Login(context.Background(), LoginInput{
+		Email:    "ADA@EXAMPLE.COM",
+		Password: "password123",
+	})
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	if resp.User.Email != "ada@example.com" {
+		t.Fatalf("login returned %q", resp.User.Email)
+	}
+	if resp.AccessToken == "" || refresh.Token == "" {
+		t.Fatal("login must issue both access and refresh tokens")
+	}
+	if _, err := svc.Authenticate(context.Background(), resp.AccessToken); err != nil {
+		t.Fatalf("Authenticate after login: %v", err)
+	}
+}
+
+func TestRefreshRotatesTokenAndIssuesNewAccess(t *testing.T) {
+	svc, _ := newTestService()
+
+	if _, refresh, err := svc.Register(context.Background(), RegisterInput{
+		Username: "Ada",
+		Email:    "ada@example.com",
+		Password: "password123",
+	}); err != nil {
+		t.Fatalf("Register: %v", err)
+	} else if err != nil {
+		t.Fatalf("Register refresh: %v", err)
+	} else {
+		// Use the refresh token from the closure below.
+		_ = refresh
+	}
+
+	// Re-register to get a refresh token we can use:
+	_, refresh, _ := svc.Register(context.Background(), RegisterInput{
+		Username: "Ada2",
+		Email:    "ada2@example.com",
+		Password: "password123",
+	})
+
+	resp, newRefresh, err := svc.Refresh(context.Background(), refresh.Token)
+	if err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	if resp.AccessToken == "" {
+		t.Fatal("refresh must issue a new access token")
+	}
+	if newRefresh.Token == refresh.Token {
+		t.Fatal("refresh must rotate the refresh token (new value expected)")
+	}
+	if _, err := svc.Authenticate(context.Background(), resp.AccessToken); err != nil {
+		t.Fatalf("Authenticate after refresh: %v", err)
+	}
+
+	// Reusing the old refresh token must fail (rotation invalidated it).
+	if _, _, err := svc.Refresh(context.Background(), refresh.Token); apperr.KindOf(err) != apperr.KindUnauthorized {
+		t.Fatalf("reusing old refresh must return 401, got %v", err)
+	}
+}
+
+func TestRefreshRejectsForgedCookie(t *testing.T) {
+	svc, _ := newTestService()
+	if _, _, err := svc.Refresh(context.Background(), "not-a-signed-token"); apperr.KindOf(err) != apperr.KindUnauthorized {
+		t.Fatalf("forged refresh must return 401, got %v", err)
+	}
+}
+
+func TestLogoutInvalidatesRefreshToken(t *testing.T) {
+	svc, _ := newTestService()
+
+	if _, _, err := svc.Register(context.Background(), RegisterInput{
+		Username: "Ada",
+		Email:    "ada@example.com",
+		Password: "password123",
+	}); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+
+	_, refresh, err := svc.Login(context.Background(), LoginInput{
 		Email:    "ada@example.com",
 		Password: "password123",
 	})
@@ -205,11 +285,11 @@ func TestLogoutInvalidatesSession(t *testing.T) {
 		t.Fatalf("Login: %v", err)
 	}
 
-	if err := svc.Logout(context.Background(), session.Token); err != nil {
+	if err := svc.Logout(context.Background(), refresh.Token); err != nil {
 		t.Fatalf("Logout: %v", err)
 	}
-	if _, err := svc.Authenticate(context.Background(), session.Token); apperr.KindOf(err) != apperr.KindUnauthorized {
-		t.Fatalf("session still valid after logout: %v", err)
+	if _, _, err := svc.Refresh(context.Background(), refresh.Token); apperr.KindOf(err) != apperr.KindUnauthorized {
+		t.Fatalf("refresh after logout must be 401, got %v", err)
 	}
 	if err := svc.Logout(context.Background(), "not-a-signed-token"); err != nil {
 		t.Fatalf("logout with forged cookie must be idempotent: %v", err)

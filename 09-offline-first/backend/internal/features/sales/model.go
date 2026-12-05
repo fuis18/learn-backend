@@ -27,11 +27,13 @@ type SaleItem struct {
 	Code        string  `json:"code"`
 }
 
-// SaleReport flags a sale as reported, with the reason and timestamp.
+// SaleReport flags a sale as reported, with the reason, timestamp and
+// review status (pending until an admin approves it).
 type SaleReport struct {
 	ID         int    `json:"id"`
 	SaleID     int    `json:"sale_id"`
 	Reason     string `json:"reason"`
+	Status     string `json:"status"`
 	ReportedAt string `json:"reported_at"`
 }
 

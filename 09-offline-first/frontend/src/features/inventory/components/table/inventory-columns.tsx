@@ -10,9 +10,6 @@ const columnHelper = createColumnHelper<DataTableFeatures, Inventory>();
 const priceFormatter = CURRENCY_FORMATTERS.USD;
 
 export const inventoryColumns = columnHelper.columns([
-  columnHelper.accessor("id", {
-    header: "ID",
-  }),
   columnHelper.accessor("name", {
     header: "Presentation",
   }),
@@ -28,6 +25,11 @@ export const inventoryColumns = columnHelper.columns([
       const item = info.row.original;
       return `${item.packageQuantity} ${item.unit.abbreviation}`;
     },
+  }),
+  columnHelper.display({
+    id: "supplier",
+    header: "Supplier",
+    cell: (info) => info.row.original.supplier?.name ?? "—",
   }),
   columnHelper.accessor("price", {
     header: "Package price",

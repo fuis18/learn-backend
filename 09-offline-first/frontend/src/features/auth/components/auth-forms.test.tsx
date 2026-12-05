@@ -25,6 +25,14 @@ const user = {
   created_at: "2026-01-01T00:00:00Z",
 };
 
+// loginUser / registerUser now return { user, access_token, expires_in }
+// instead of the bare user. Reuse a single fixture for both forms.
+const authResponse = {
+  user,
+  access_token: "jwt-test",
+  expires_in: 900,
+};
+
 describe("LoginForm", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -58,7 +66,7 @@ describe("LoginForm", () => {
   });
 
   it("submits valid credentials and returns to the requested route", async () => {
-    mocked.loginUser.mockResolvedValue(user);
+    mocked.loginUser.mockResolvedValue(authResponse);
     const browser = userEvent.setup();
     renderWithProviders(
       <Routes>
@@ -105,7 +113,7 @@ describe("SignupForm", () => {
   });
 
   it("registers and navigates to the app", async () => {
-    mocked.registerUser.mockResolvedValue(user);
+    mocked.registerUser.mockResolvedValue(authResponse);
     const browser = userEvent.setup();
     renderWithProviders(
       <Routes>

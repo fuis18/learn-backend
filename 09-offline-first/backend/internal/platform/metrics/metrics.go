@@ -1,6 +1,6 @@
 // Package metrics exposes the application to Prometheus.
 //
-// It has three parts:
+// It has four parts:
 //
 //   - Handler: the http.Handler served at GET /metrics. It answers every
 //     metric registered on the default registry in the Prometheus exposition
@@ -11,6 +11,10 @@
 //     without touching a single controller.
 //   - Business metrics: counters/histograms that services increment when
 //     something worth watching happens (a product or a sale is created).
+//   - Cache and database metrics: cache hits/misses, recorded by the cache
+//     package itself, and SQL counts/durations fed by the pgx tracer
+//     through db.SetQueryObserver (wired in init, because db cannot import
+//     this package: metrics already imports db for the pool collector).
 //
 // All metrics are registered on the default registry with promauto, so any
 // import of this package is enough to make them appear on /metrics.
@@ -193,6 +197,32 @@ var (
 	})
 )
 
+// ---- Cache metrics (phase 8: cache-aside) ----
+
+var (
+	// cacheHits counts cache-aside lookups served from memory, by catalog.
+	// hits / (hits + misses) is the hit ratio the cache dashboard plots.
+	cacheHits = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "cache_hits_total",
+		Help: "Cache-aside lookups served from memory, by catalog.",
+	}, []string{"catalog"})
+
+	// cacheMisses counts lookups that had to go to the database. The cache
+	// package increments both, so a service never forgets to instrument a
+	// read path.
+	cacheMisses = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "cache_misses_total",
+		Help: "Cache-aside lookups that missed and were served by the database, by catalog.",
+	}, []string{"catalog"})
+)
+
+// CacheHit records one cache-aside lookup served from memory. Called by
+// the cache package itself.
+func CacheHit(catalog string) { cacheHits.WithLabelValues(catalog).Inc() }
+
+// CacheMiss records one cache-aside lookup that went to the database.
+func CacheMiss(catalog string) { cacheMisses.WithLabelValues(catalog).Inc() }
+
 // ---- Database pool metrics ----
 
 type poolCollector struct{}
@@ -233,6 +263,38 @@ func (poolCollector) Collect(ch chan<- prometheus.Metric) {
 		prometheus.GaugeValue, float64(s.MaxConns()))
 }
 
+// ---- Database query metrics ----
+
+var (
+	// dbQueriesTotal counts every SQL statement executed through the pgx
+	// pool, errors included: it measures what the application asked the
+	// database to do, not what succeeded (failures are already visible in
+	// the logs and in the HTTP 5xx rate).
+	dbQueriesTotal = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "db_queries_total",
+		Help: "SQL statements executed through the pgx pool (errors included).",
+	})
+
+	// dbQueryDuration observes the wall time of each statement, so
+	// histogram_quantile() yields p50/p95 of the queries behind a slow
+	// endpoint.
+	dbQueryDuration = promauto.NewHistogram(prometheus.HistogramOpts{
+		Name:    "db_query_duration_seconds",
+		Help:    "Wall time of each SQL statement executed through the pgx pool.",
+		Buckets: []float64{.0005, .001, .0025, .005, .01, .025, .05, .1, .25, .5, 1},
+	})
+)
+
+// ObserveDBQuery records one completed statement. The db package cannot
+// call this directly (metrics already imports db for the pool collector,
+// so db importing metrics would be a cycle): the tracer hands its durations
+// over through db.SetQueryObserver, wired up in init below.
+func ObserveDBQuery(d time.Duration) {
+	dbQueriesTotal.Inc()
+	dbQueryDuration.Observe(d.Seconds())
+}
+
 func init() {
 	prometheus.MustRegister(poolCollector{})
+	db.SetQueryObserver(ObserveDBQuery)
 }

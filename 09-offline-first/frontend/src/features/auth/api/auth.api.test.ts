@@ -4,6 +4,7 @@ import {
   AUTH_UNAUTHORIZED_EVENT,
   ApiError,
   apiFetch,
+  configureAuth,
 } from "@/lib/api";
 import { loginUser, registerUser } from "./auth.api";
 
@@ -19,19 +20,23 @@ describe("auth.api", () => {
     vi.unstubAllGlobals();
   });
 
-  it("posts the login payload and returns the user", async () => {
-    const user = {
-      id: 1,
-      username: "Ada",
-      email: "ada@example.com",
-      created_at: "2026-01-01T00:00:00Z",
+  it("posts the login payload and returns the auth response", async () => {
+    const resp = {
+      user: {
+        id: 1,
+        username: "Ada",
+        email: "ada@example.com",
+        created_at: "2026-01-01T00:00:00Z",
+      },
+      access_token: "jwt-xyz",
+      expires_in: 900,
     };
-    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(user));
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(resp));
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(
       loginUser({ email: "ada@example.com", password: "password123" }),
-    ).resolves.toEqual(user);
+    ).resolves.toEqual(resp);
 
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/auth/login",
@@ -50,7 +55,14 @@ describe("auth.api", () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValue(
-        jsonResponse({ id: 1, username: "Ada", email: "ada@example.com" }, 201),
+        jsonResponse(
+          {
+            user: { id: 1, username: "Ada", email: "ada@example.com" },
+            access_token: "jwt",
+            expires_in: 900,
+          },
+          201,
+        ),
       );
     vi.stubGlobal("fetch", fetchMock);
 
@@ -85,10 +97,28 @@ describe("auth.api", () => {
     });
   });
 
-  it("emits auth:unauthorized when a protected endpoint answers 401", async () => {
+  it("emits auth:unauthorized when a protected endpoint answers 401 and refresh fails", async () => {
+    let token: string | null = "expired-jwt";
+    configureAuth({
+      getAccessToken: () => token,
+      setAccessToken: (t) => {
+        token = t;
+      },
+      clearAccessToken: () => {
+        token = null;
+      },
+    });
+
+    // Two fetch calls: the protected endpoint 401s, then the refresh also
+    // 401s (no refresh cookie / expired). The original 401 path is not in
+    // the NO_SILENT_REFRESH list (/products, and also /auth/me) so it
+    // triggers the refresh path and the auth:unauthorized event.
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(jsonResponse({ error: "expired" }, 401)),
+      vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse({ error: "expired" }, 401))
+        .mockResolvedValueOnce(jsonResponse({ error: "expired" }, 401)),
     );
 
     const listener = vi.fn();

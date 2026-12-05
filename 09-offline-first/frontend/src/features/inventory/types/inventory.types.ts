@@ -7,6 +7,12 @@ export interface IngredientRef {
   name: string;
 }
 
+/** The supplier linked to the presentation (null until assigned). */
+export interface SupplierRef {
+  id: number;
+  name: string;
+}
+
 export interface Inventory {
   id: number;
   name: string;
@@ -17,6 +23,8 @@ export interface Inventory {
   packageQuantity: number;
   unitId: number;
   unit: Unit;
+  supplierId: number | null;
+  supplier: SupplierRef | null;
 }
 
 export interface CreateInventory {
@@ -26,6 +34,8 @@ export interface CreateInventory {
   ingredientId: number;
   packageQuantity: number;
   unitId: number;
+  /** 0/absent = no supplier linked. */
+  supplierId?: number;
 }
 
 export interface InventoryTableProps {
@@ -44,6 +54,8 @@ export const inventorySchema = z.object({
   ingredientId: z.coerce.number().int("Select an ingredient").positive("Select an ingredient"),
   packageQuantity: z.coerce.number().positive("Package quantity must be > 0"),
   unitId: z.coerce.number().int("Select a unit").positive("Select a unit"),
+  /** 0 = no supplier (the select always sends a number). */
+  supplierId: z.coerce.number().int().nonnegative(),
 });
 
 export type InventoryFormInput = z.input<typeof inventorySchema>;

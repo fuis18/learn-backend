@@ -2,11 +2,13 @@ package ingredient
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"unicode/utf8"
 
 	"offline-first/internal/platform/apperr"
+	"offline-first/internal/platform/cache"
 	"offline-first/internal/platform/logger"
 	"offline-first/internal/platform/metrics"
 )
@@ -26,25 +28,59 @@ type repository interface {
 
 // Service owns the ingredient rules: normalization, unit validation and the
 // guard that prevents changing the unit type of an ingredient already used by
-// inventory or a recipe.
+// inventory or a recipe. Reads go through a cache-aside store (phase 8).
 type Service struct {
 	repo repository
+	// Two stores: whole lists and single rows, both registered under the
+	// catalog name so Invalidate("ingredient") drops both.
+	lists *cache.Cache[[]Ingredient]
+	items *cache.Cache[Ingredient]
 }
 
-// NewService wires the service to its repository.
+// NewService wires the service to its repository and creates the catalog
+// caches.
 func NewService(repo repository) *Service {
-	return &Service{repo: repo}
+	return &Service{
+		repo:  repo,
+		lists: cache.New[[]Ingredient]("ingredient", cache.DefaultTTL()),
+		items: cache.New[Ingredient]("ingredient", cache.DefaultTTL()),
+	}
+}
+
+// clear drops both stores of the ingredient catalog.
+func (s *Service) clear() {
+	s.lists.Clear()
+	s.items.Clear()
 }
 
 // List returns the ingredients matching f: with an empty filter it is the
 // whole catalog, with Like set it is the ingredients whose name contains it.
+// The filter is part of the cache key, so each combination has its entry.
 func (s *Service) List(ctx context.Context, f ListFilter) ([]Ingredient, error) {
-	return s.repo.List(ctx, f)
+	key := fmt.Sprintf("list:%q|%q", f.Name, f.Like)
+	if ingredients, ok := s.lists.Get(key); ok {
+		return ingredients, nil
+	}
+	ingredients, err := s.repo.List(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	s.lists.Set(key, ingredients)
+	return ingredients, nil
 }
 
-// Get returns one ingredient with its derived price.
+// Get returns one ingredient with its derived price, through the cache.
 func (s *Service) Get(ctx context.Context, id int) (Ingredient, error) {
-	return s.repo.Get(ctx, id)
+	key := fmt.Sprintf("id:%d", id)
+	if ing, ok := s.items.Get(key); ok {
+		return ing, nil
+	}
+	ing, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return Ingredient{}, err
+	}
+	s.items.Set(key, ing)
+	return ing, nil
 }
 
 // Create validates the payload and persists the ingredient.
@@ -76,6 +112,7 @@ func (s *Service) Create(ctx context.Context, in IngredientInput) (Ingredient, e
 		slog.Int("unit_id", created.UnitID),
 	)
 	metrics.IngredientsCreated.Inc()
+	s.invalidate()
 	return created, nil
 }
 
@@ -125,6 +162,7 @@ func (s *Service) Update(ctx context.Context, id int, patch IngredientPatch) (In
 		slog.String("name", updated.Name),
 		slog.Int("unit_id", updated.UnitID),
 	)
+	s.invalidate()
 	return updated, nil
 }
 
@@ -133,8 +171,18 @@ func (s *Service) Delete(ctx context.Context, id int) error {
 	if err := s.repo.Delete(ctx, id); err != nil {
 		return err
 	}
+	s.invalidate()
 	logger.From(ctx).Info("ingredient deleted", slog.Int("id", id))
 	return nil
+}
+
+// invalidate drops the catalogs an ingredient write makes stale: the
+// ingredient itself; inventory rows, which embed the ingredient name; and
+// recipes, whose line totals read the ingredient price view that the write
+// can change by moving the ingredient to another base unit.
+func (s *Service) invalidate() {
+	s.clear()
+	cache.Invalidate("inventory", "recipe")
 }
 
 // ensurePrimaryUnit checks that the unit exists and is the primary unit of

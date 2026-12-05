@@ -27,7 +27,7 @@ const RecipesTable = ({
   const rows = table.getRowModel().rows;
 
   return (
-    <div>
+    <>
       <Table className="recipes-table">
         <TableHeader>
           {table.getHeaderGroups().map((headerGroup) => (
@@ -142,7 +142,7 @@ const RecipesTable = ({
           totalPages={table.getPageCount()}
         />
       )}
-    </div>
+    </>
   );
 };
 

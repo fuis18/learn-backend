@@ -72,6 +72,8 @@ const riceSack: Inventory = {
   packageQuantity: 5,
   unitId: gram.id,
   unit: gram,
+  supplierId: null,
+  supplier: null,
 };
 
 const createdProduct: Product = {

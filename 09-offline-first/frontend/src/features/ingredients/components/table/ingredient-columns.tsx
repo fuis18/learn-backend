@@ -22,7 +22,7 @@ export const ingredientColumns = columnHelper.columns([
   }),
   columnHelper.display({
     id: "unit",
-    header: "Base unit",
+    header: "Unit",
     cell: (info) => info.row.original.unit.abbreviation,
   }),
   columnHelper.accessor("pricePerUnit", {

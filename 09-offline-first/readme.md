@@ -9,11 +9,23 @@
 mkcert -install
 mkdir -p certs
 
-# Generate the certificate and private key for localhost and test domains
-mkcert -key-file certs/key.pem -cert-file certs/cert.pem localhost 127.0.0.1 ::1
+# Generate the certificate and private key for localhost, the admin
+# subdomain and the loopback addresses. mkcert reads every hostname
+# passed on the command line and adds them all to the SAN extension,
+# so a single cert covers both the main app and the admin subdomain.
+mkcert -key-file certs/key.pem -cert-file certs/cert.pem localhost 127.0.0.1 ::1 admin.localhost
 
 sudo sysctl net.ipv4.ip_unprivileged_port_start=80
 echo "net.ipv4.ip_unprivileged_port_start=80" | sudo tee /etc/sysctl.d/20-unprivileged-ports.conf
+```
+
+The admin subdomain resolves to `127.0.0.1` on every modern browser
+(`*.localhost` is special-cased in the HTML spec), so no `/etc/hosts`
+entry is needed. If your browser does not resolve `admin.localhost`,
+add it to `/etc/hosts`:
+
+```sh
+echo "127.0.0.1 admin.localhost" | sudo tee -a /etc/hosts
 ```
 
 ### Backend
@@ -78,7 +90,7 @@ podman-compose --env-file .env.local up
 `.env.local` is ignored by git. Never commit it.
 
 The production and development stacks are isolated by `PGDATA_VOLUME`
-(`learn-backend-08-pgdata` vs `learn-backend-08-pgdata-dev`), so they never
+(`learn-backend-09-pgdata` vs `learn-backend-09-pgdata-dev`), so they never
 share a database. PostgreSQL only applies `POSTGRES_PASSWORD` when it first
 initializes a volume: after changing the password, either recreate the stack
 with `podman-compose down -v` (this deletes the data) or run `ALTER USER`
@@ -91,6 +103,8 @@ inside the running database.
 podman-compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml up frontend backend-dev
 
 # The app with HMR: edit on the host and the browser updates automatically
+#   main app:    http://localhost:5173
+#   admin subdomain: http://admin.localhost:5173
 http://localhost:5173
 ```
 
@@ -110,16 +124,75 @@ podman-compose  down -v
 
 ## Auth model
 
-- `POST /api/auth/register` → `201`, creates the account and logs it in.
-- `POST /api/auth/login` → `200`, opens a new session.
-- `POST /api/auth/logout` → `204`, deletes the server-side session.
-- `GET /api/auth/me` → `200` with the current user (`401` without a session).
+The auth is now **stateless JWT with a rotating refresh token**. Two
+credentials are issued at login:
 
-Passwords are stored as argon2id PHC strings. The cookie only contains an
-opaque random token plus an HMAC signature; PostgreSQL stores the SHA-256 of
-that token, so a database dump cannot be replayed as a session. `/api/products`
-and `/api/sales` require the cookie; `/health`, `/api/health`, `/metrics` and
-the auth endpoints are public.
+- **Access token (HS256 JWT, default 15 minutes)** returned in the JSON body
+  of `register`, `login` and `refresh`. The SPA keeps it in memory only
+  (Zustand store, not localStorage) and sends it as
+  `Authorization: Bearer <token>` on every API call. The token is stateless:
+  the backend only verifies its signature and expiry, it never looks the
+  access token up in the database.
+- **Refresh token (opaque random bytes signed with HMAC-SHA256, default 7
+  days)** stored in an HttpOnly, Secure (in production), SameSite=Lax cookie
+  scoped to `/api/auth`. The cookie has **no `Domain` attribute**, so it is
+  host-only: `localhost` and `admin.localhost` each keep their own session
+  and a login on one host does not authenticate the other. Browsers treat
+  `localhost` as a public suffix and silently drop `Domain=localhost` when
+  the response comes from a subdomain, so a shared cookie is not an option
+  with these hostnames (use a real parent domain such as `.food.test` if
+  you want one session for both).
+
+Endpoints:
+
+- `POST /api/auth/register` → `201`, `{ user, access_token, expires_in }`
+  - `Set-Cookie: refresh_token=...`.
+- `POST /api/auth/login` → `200`, same body + cookie.
+- `POST /api/auth/refresh` → `200`, same body + a **rotated** refresh cookie.
+  The old refresh token is invalidated atomically; reusing it returns `401`
+  (the legitimate client must log in again).
+- `POST /api/auth/logout` → `204`, deletes the server-side refresh token and
+  clears the cookie.
+- `GET /api/auth/me` → `200` with the current user, `401` without a valid
+  access token.
+
+Passwords are still stored as argon2id PHC strings. The cookie only contains
+the opaque refresh token plus an HMAC signature; PostgreSQL stores the
+SHA-256 of that token, so a database dump cannot be replayed as a refresh.
+
+`/api/products`, `/api/sales`, `/api/admin/*` and every other business
+endpoint require the access JWT. `/health`, `/api/health`, `/metrics` and
+the auth endpoints (register, login, refresh) are public.
+
+## Admin subdomain
+
+The admin subdomain (`admin.localhost`) hosts `Sale reports` and `Suppliers`
+under `/api/admin/*`:
+
+- `GET /api/admin/sale-reports` → `200` with the review queue: every
+  reported sale with its reason and status (`pending` → `approved`),
+  newest report first.
+- `POST /api/admin/sale-reports/{id}/approve` → `204` (`409` when the
+  report is already approved, `404` when the sale was never reported).
+- `DELETE /api/admin/sale-reports/{id}` → `204`, cancels the report and
+  puts the sale back into the totals (`404` when not reported).
+- `GET /api/admin/suppliers` → `200` with the suppliers list.
+- `POST /api/admin/suppliers` → `201` with the created supplier.
+- `GET /api/admin/suppliers/{id}` → `200` with the supplier and its
+  inventory item count.
+- `PATCH /api/admin/suppliers/{id}` → `200` with the updated supplier.
+- `DELETE /api/admin/suppliers/{id}` → `204`.
+
+Reporting a sale itself stays on the main subdomain:
+`POST /api/sales/{id}/report` flags the sale (reason required); the
+review (view reason, approve, cancel, delete) happens on the admin
+subdomain.
+
+Access is enforced at the API level (any authenticated user can reach
+`/api/admin/*` in this iteration; a `RequireAdmin` role check is a planned
+follow-up). The SPA shell on the admin subdomain reuses the same login
+and signup forms as the main app, so the auth flow is identical on both
+hosts.
 
 ## Prometheus
 

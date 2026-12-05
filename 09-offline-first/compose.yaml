@@ -55,13 +55,25 @@ services:
       DB_USER: *db_user
       DB_PASSWORD: *db_password
       DB_NAME: *db_name
-      # Auth: signed session cookies are HTTPS-only in the production stack.
-      SESSION_SECRET: "${SESSION_SECRET:?SESSION_SECRET is missing: use --env-file .env (prod) or .env.dev (dev)}"
-      SESSION_TTL: ${SESSION_TTL:-168h}
-      SESSION_COOKIE_SECURE: "true"
+      # Auth: short-lived HS256 JWT (stateless) + rotating refresh token
+      # in an HttpOnly, Secure, SameSite=Lax cookie signed with HMAC.
+      # No Domain attribute (host-only): browsers drop `Domain=localhost`
+      # on subdomains, so each host keeps its own session cookie.
+      JWT_ACCESS_SECRET: "${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET is missing: use --env-file .env (prod) or .env.dev (dev)}"
+      JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-15m}
+      REFRESH_SECRET: "${REFRESH_SECRET:?REFRESH_SECRET is missing: use --env-file .env (prod) or .env.dev (dev)}"
+      REFRESH_TTL: ${REFRESH_TTL:-168h}
+      REFRESH_COOKIE_NAME: ${REFRESH_COOKIE_NAME:-refresh_token}
+      # Empty by default: an explicitly empty value in .env must reach the
+      # container (that is what makes the cookie host-only).
+      REFRESH_COOKIE_DOMAIN: ${REFRESH_COOKIE_DOMAIN:-}
+      REFRESH_COOKIE_SECURE: "true"
       # Logger
       LOG_FORMAT: json
       LOG_LEVEL: debug
+      # Cache-aside (phase 8): manual TTL for the in-memory catalogs.
+      # Entries expire lazily on read; writes invalidate immediately.
+      CACHE_TTL: ${CACHE_TTL:-30s}
     # Safe to declare a healthcheck here: the dev overlay defines a separate
     # `backend-dev` service with its own probe, so nothing is merged/overridden.
     # (podman-compose concatenates lists instead of replacing them.)

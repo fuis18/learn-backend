@@ -29,6 +29,7 @@ export interface SaleReport {
   id: number;
   sale_id: number;
   reason: string;
+  status: "pending" | "approved";
   reported_at: string;
 }
 

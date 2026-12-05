@@ -23,6 +23,16 @@ export default defineConfig({
   server: {
     host: true,
     port: 5173,
+    // Allow the dev server to be reached as both localhost and
+    // admin.localhost so the SPA can be exercised against the subdomain
+    // branch of the router without TLS. Add both to /etc/hosts or use
+    // dnsmasq if your machine does not resolve *.localhost by default.
+    allowedHosts: [".localhost"],
+    hmr: {
+      // Keep WebSocket HMR working across subdomains by binding to the
+      // current host (admin.localhost:5173 hits the same dev server).
+      host: "localhost",
+    },
     proxy: {
       "/api": {
         target: process.env.API_PROXY_TARGET ?? "http://localhost:8080",

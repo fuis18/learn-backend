@@ -1,5 +1,5 @@
 # ==============================================================================
-# 08-cache-aside - API test suite
+# 09-offline-first - API test suite
 # ==============================================================================
 # Run all tests (backend must be reachable at https://localhost):
 #
@@ -11,10 +11,13 @@
 #     hurl --test --insecure test.hurl
 #
 # - The suite is sequential: it registers a throwaway account with a random
-#   email, seeds its own data (one ingredient, three inventory presentations,
-#   products named "HURL Test ..." that bundle them, and one sale) and deletes
-#   everything it created at the end, so it can be run again. A fresh database
-#   is recommended (test accounts accumulate otherwise).
+#   email, captures the access JWT returned in the body plus the refresh
+#   cookie set by Set-Cookie, then sends `Authorization: Bearer {{auth_token}}`
+#   on every protected request. Seeds its own data (one ingredient, three
+#   inventory presentations, products named "HURL Test ..." that bundle them,
+#   and one sale) and deletes everything it created at the end, so it can be
+#   run again. A fresh database is recommended (test accounts accumulate
+#   otherwise).
 # - Products are bundles in this stage: they have no price of their own. The
 #   price is derived server-side from the items (recipes or inventory
 #   presentations), so the suite builds the ingredient -> inventory -> product
@@ -50,16 +53,16 @@ jsonpath "$.status" == "ok"
 jsonpath "$.checks.postgres.status" == "up"
 
 # ------------------------------------------------------------------------------
-# 2. Authentication - session bootstrap
+# 2. Authentication - JWT + rotating refresh token
 # ------------------------------------------------------------------------------
 
-# Protected endpoints reject requests that carry no session cookie.
+# Protected endpoints reject requests that carry no access token.
 GET https://localhost/api/products
 HTTP 401
 [Asserts]
 jsonpath "$.error" == "authentication required"
 
-# /api/auth/me without a cookie is 401 as well.
+# /api/auth/me without an access token is 401 as well.
 GET https://localhost/api/auth/me
 HTTP 401
 [Asserts]
@@ -87,8 +90,9 @@ HTTP 400
 [Asserts]
 jsonpath "$.error" == "password must be at least 8 characters"
 
-# Registration creates the account and logs it in: the response carries the
-# public user (never a hash) and an HttpOnly session cookie.
+# Registration creates the account and issues an access JWT (in the body)
+# plus a rotating refresh token in an HttpOnly cookie. The response carries
+# the public user (never a hash).
 POST https://localhost/api/auth/register
 {
   "username": "HURL Test User",
@@ -97,20 +101,23 @@ POST https://localhost/api/auth/register
 }
 HTTP 201
 [Captures]
-auth_email: jsonpath "$.email"
-auth_user_id: jsonpath "$.id"
+auth_email: jsonpath "$.user.email"
+auth_user_id: jsonpath "$.user.id"
+auth_token: jsonpath "$.access_token"
 [Asserts]
-jsonpath "$.username" == "HURL Test User"
-jsonpath "$.email" matches "^hurl-[0-9a-f-]{36}@example\\.com$"
-jsonpath "$.created_at" matches "^[0-9]{4}-[0-9]{2}-[0-9]{2}T"
-jsonpath "$.password" not exists
-jsonpath "$.password_hash" not exists
-header "Set-Cookie" contains "session="
+jsonpath "$.user.username" == "HURL Test User"
+jsonpath "$.user.email" matches "^hurl-[0-9a-f-]{36}@example\\.com$"
+jsonpath "$.user.created_at" matches "^[0-9]{4}-[0-9]{2}-[0-9]{2}T"
+jsonpath "$.user.password" not exists
+jsonpath "$.user.password_hash" not exists
+header "Set-Cookie" contains "refresh_token="
 header "Set-Cookie" contains "HttpOnly"
 header "Set-Cookie" contains "SameSite=Lax"
 
-# That cookie now authenticates /api/auth/me.
+# The access token in the body authenticates /api/auth/me: RequireAuth
+# only accepts the Authorization header (the cookie is for /auth/refresh).
 GET https://localhost/api/auth/me
+Authorization: Bearer {{auth_token}}
 HTTP 200
 [Asserts]
 jsonpath "$.id" == {{auth_user_id}}
@@ -118,6 +125,7 @@ jsonpath "$.email" == "{{auth_email}}"
 
 # The session also unlocks the protected products API.
 GET https://localhost/api/products
+Authorization: Bearer {{auth_token}}
 HTTP 200
 [Asserts]
 jsonpath "$" isCollection
@@ -133,14 +141,16 @@ HTTP 409
 [Asserts]
 jsonpath "$.error" == "email already registered"
 
-# Logout deletes the server-side session and clears the cookie.
+# Logout deletes the server-side refresh token and clears the cookie. The
+# access JWT is stateless and remains valid until it expires, but the
+# client drops it from memory and the next protected call returns 401.
 POST https://localhost/api/auth/logout
 HTTP 204
 [Asserts]
-header "Set-Cookie" contains "session="
+header "Set-Cookie" contains "refresh_token="
 header "Set-Cookie" contains "Max-Age=0"
 
-# Both endpoints are locked again once the session is gone.
+# Both endpoints are locked again once the access token is dropped.
 GET https://localhost/api/auth/me
 HTTP 401
 [Asserts]
@@ -159,11 +169,12 @@ POST https://localhost/api/auth/login
 }
 HTTP 200
 [Asserts]
-jsonpath "$.id" == {{auth_user_id}}
-jsonpath "$.email" == "{{auth_email}}"
-header "Set-Cookie" contains "session="
+jsonpath "$.user.id" == {{auth_user_id}}
+jsonpath "$.user.email" == "{{auth_email}}"
+header "Set-Cookie" contains "refresh_token="
 
 GET https://localhost/api/auth/me
+Authorization: Bearer {{auth_token}}
 HTTP 200
 [Asserts]
 jsonpath "$.id" == {{auth_user_id}}
@@ -177,6 +188,7 @@ jsonpath "$.id" == {{auth_user_id}}
 # suite needs Gram (the flour's unit), Kilogram (a non-primary MASS unit) and
 # Milliliter (a VOLUME primary, for the incompatibility check).
 GET https://localhost/api/units
+Authorization: Bearer {{auth_token}}
 HTTP 200
 [Captures]
 gram_id: jsonpath "$[1].id"
@@ -199,6 +211,7 @@ jsonpath "$[5].isPrimary" == true
 
 # POST creates a unit; the response echoes the stored row.
 POST https://localhost/api/units
+Authorization: Bearer {{auth_token}}
 {
   "name": "HURL Test Barrel",
   "abbreviation": "hurl-bbl",
@@ -219,6 +232,7 @@ header "Location" matches "^/api/units/[0-9]+$"
 
 # The abbreviation is the key of the catalog: a duplicate is a 409.
 POST https://localhost/api/units
+Authorization: Bearer {{auth_token}}
 {
   "name": "HURL Test Barrel 2",
   "abbreviation": "kg",
@@ -233,6 +247,7 @@ jsonpath "$.error" == "abbreviation already exists"
 # Each type already has a primary unit (Gram for MASS); another primary of
 # the same type would break conversions.
 POST https://localhost/api/units
+Authorization: Bearer {{auth_token}}
 {
   "name": "HURL Test Gram Clone",
   "abbreviation": "hurl-g",
@@ -246,24 +261,28 @@ jsonpath "$.error" == "a primary unit already exists for this type"
 
 # Validation, in this order: name, abbreviation, baseMultiplier, unitType.
 POST https://localhost/api/units
+Authorization: Bearer {{auth_token}}
 {"abbreviation": "hurl-x", "baseMultiplier": 1, "unitType": "OTHER"}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "name is required"
 
 POST https://localhost/api/units
+Authorization: Bearer {{auth_token}}
 {"name": "HURL Test No Abbr", "baseMultiplier": 1, "unitType": "OTHER"}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "abbreviation is required"
 
 POST https://localhost/api/units
+Authorization: Bearer {{auth_token}}
 {"name": "HURL Test Bad Mult", "abbreviation": "hurl-bm", "baseMultiplier": 0, "unitType": "OTHER"}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "baseMultiplier must be > 0"
 
 POST https://localhost/api/units
+Authorization: Bearer {{auth_token}}
 {"name": "HURL Test Bad Type", "abbreviation": "hurl-bt", "baseMultiplier": 1, "unitType": "WEIGHT"}
 HTTP 400
 [Asserts]
@@ -272,6 +291,7 @@ jsonpath "$.error" == "unitType must be MASS, VOLUME, UNITS or OTHER"
 # unitType is normalized (trimmed + uppercased) before it is validated, so
 # " mass " is accepted as MASS.
 POST https://localhost/api/units
+Authorization: Bearer {{auth_token}}
 {"name": "HURL Test Lowercase", "abbreviation": "hurl-lc", "baseMultiplier": 1, "unitType": " mass "}
 HTTP 201
 [Captures]
@@ -281,6 +301,7 @@ jsonpath "$.unitType" == "MASS"
 
 # GET returns one unit by id.
 GET https://localhost/api/units/{{unit_barrel_id}}
+Authorization: Bearer {{auth_token}}
 HTTP 200
 [Asserts]
 jsonpath "$.id" == {{unit_barrel_id}}
@@ -289,23 +310,27 @@ jsonpath "$.baseMultiplier" == 119.24
 
 # id that does not exist.
 GET https://localhost/api/units/999999999
+Authorization: Bearer {{auth_token}}
 HTTP 404
 [Asserts]
 jsonpath "$.error" == "unit not found"
 
 # id that is not a positive integer.
 GET https://localhost/api/units/abc
+Authorization: Bearer {{auth_token}}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "id must be a positive integer"
 
 GET https://localhost/api/units/0
+Authorization: Bearer {{auth_token}}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "id must be a positive integer"
 
 # PATCH updates only the fields that are sent.
 PATCH https://localhost/api/units/{{unit_barrel_id}}
+Authorization: Bearer {{auth_token}}
 {
   "name": "HURL Test Drum",
   "baseMultiplier": 158.98
@@ -320,6 +345,7 @@ jsonpath "$.unitType" == "VOLUME"
 
 # Empty patch.
 PATCH https://localhost/api/units/{{unit_barrel_id}}
+Authorization: Bearer {{auth_token}}
 {}
 HTTP 400
 [Asserts]
@@ -327,6 +353,7 @@ jsonpath "$.error" == "no fields to update"
 
 # Whitespace-only name.
 PATCH https://localhost/api/units/{{unit_barrel_id}}
+Authorization: Bearer {{auth_token}}
 {"name": "   "}
 HTTP 400
 [Asserts]
@@ -334,6 +361,7 @@ jsonpath "$.error" == "name is required"
 
 # Whitespace-only abbreviation.
 PATCH https://localhost/api/units/{{unit_barrel_id}}
+Authorization: Bearer {{auth_token}}
 {"abbreviation": "   "}
 HTTP 400
 [Asserts]
@@ -341,6 +369,7 @@ jsonpath "$.error" == "abbreviation is required"
 
 # Bad multiplier.
 PATCH https://localhost/api/units/{{unit_barrel_id}}
+Authorization: Bearer {{auth_token}}
 {"baseMultiplier": -1}
 HTTP 400
 [Asserts]
@@ -348,6 +377,7 @@ jsonpath "$.error" == "baseMultiplier must be > 0"
 
 # Bad type.
 PATCH https://localhost/api/units/{{unit_barrel_id}}
+Authorization: Bearer {{auth_token}}
 {"unitType": "WEIGHT"}
 HTTP 400
 [Asserts]
@@ -355,6 +385,7 @@ jsonpath "$.error" == "unitType must be MASS, VOLUME, UNITS or OTHER"
 
 # An abbreviation another unit already uses.
 PATCH https://localhost/api/units/{{unit_barrel_id}}
+Authorization: Bearer {{auth_token}}
 {"abbreviation": "kg"}
 HTTP 409
 [Asserts]
@@ -362,6 +393,7 @@ jsonpath "$.error" == "abbreviation already exists"
 
 # Patching a unit that does not exist.
 PATCH https://localhost/api/units/999999999
+Authorization: Bearer {{auth_token}}
 {"name": "HURL Test Ghost"}
 HTTP 404
 [Asserts]
@@ -369,10 +401,12 @@ jsonpath "$.error" == "unit not found"
 
 # Nothing references the lowercase clone, so it can be deleted.
 DELETE https://localhost/api/units/{{unit_lowercase_id}}
+Authorization: Bearer {{auth_token}}
 HTTP 204
 
 # Deleting it twice: the second time there is nothing left.
 DELETE https://localhost/api/units/{{unit_lowercase_id}}
+Authorization: Bearer {{auth_token}}
 HTTP 404
 [Asserts]
 jsonpath "$.error" == "unit not found"
@@ -384,6 +418,7 @@ jsonpath "$.error" == "unit not found"
 # An ingredient is the canonical item; it lives in the primary unit of its
 # type (Gram for MASS).
 POST https://localhost/api/ingredients
+Authorization: Bearer {{auth_token}}
 {
   "name": "HURL Test Flour",
   "unitId": {{gram_id}}
@@ -402,6 +437,7 @@ header "Location" matches "^/api/ingredients/[0-9]+$"
 # Ingredients must use a primary unit: presentations and recipe lines convert
 # through the base unit, and Kilogram is not the base of MASS.
 POST https://localhost/api/ingredients
+Authorization: Bearer {{auth_token}}
 {"name": "HURL Test Sugar", "unitId": {{kilogram_id}}}
 HTTP 400
 [Asserts]
@@ -409,6 +445,7 @@ jsonpath "$.error" == "unitId must be a primary unit (the base unit of its type)
 
 # A unit that does not exist.
 POST https://localhost/api/ingredients
+Authorization: Bearer {{auth_token}}
 {"name": "HURL Test Salt", "unitId": 999999}
 HTTP 400
 [Asserts]
@@ -416,6 +453,7 @@ jsonpath "$.error" == "unit not found"
 
 # Blank name (the name is trimmed first).
 POST https://localhost/api/ingredients
+Authorization: Bearer {{auth_token}}
 {"name": "   ", "unitId": {{gram_id}}}
 HTTP 400
 [Asserts]
@@ -423,6 +461,7 @@ jsonpath "$.error" == "name must be between 1 and 80 characters"
 
 # Ingredient names are unique, case-insensitively.
 POST https://localhost/api/ingredients
+Authorization: Bearer {{auth_token}}
 {"name": "hurl test flour", "unitId": {{gram_id}}}
 HTTP 409
 [Asserts]
@@ -431,6 +470,7 @@ jsonpath "$.error" == "name already exists"
 # The first presentation: unitId omitted, so the presentation falls back to
 # the ingredient's own unit (Gram). 2.50 buys 1000 g of flour.
 POST https://localhost/api/inventory
+Authorization: Bearer {{auth_token}}
 {
   "name": "HURL Test Flour Sack",
   "price": 2.5,
@@ -455,6 +495,7 @@ header "Location" matches "^/api/inventory/[0-9]+$"
 # A second presentation: an explicit compatible unit (Kilogram is MASS like
 # Gram) and a higher price per base unit (2.00 for 500 g).
 POST https://localhost/api/inventory
+Authorization: Bearer {{auth_token}}
 {
   "name": "HURL Test Flour Box",
   "price": 2.0,
@@ -473,6 +514,7 @@ jsonpath "$.unit.name" == "Kilogram"
 # A third presentation with price 0 (the rule is price >= 0): a bundle that
 # points at it has a derived price of 0.
 POST https://localhost/api/inventory
+Authorization: Bearer {{auth_token}}
 {
   "name": "HURL Test Crumbs",
   "price": 0,
@@ -489,6 +531,7 @@ jsonpath "$.price" == 0
 # The package unit must be compatible with the ingredient's unit (Milliliter
 # is VOLUME, the flour is MASS).
 POST https://localhost/api/inventory
+Authorization: Bearer {{auth_token}}
 {
   "name": "HURL Test Flour Bottle",
   "price": 1,
@@ -503,6 +546,7 @@ jsonpath "$.error" == "unit type is not compatible with the ingredient unit"
 
 # An ingredient that does not exist.
 POST https://localhost/api/inventory
+Authorization: Bearer {{auth_token}}
 {"name": "HURL Test Ghost Pack", "price": 1, "stock": 1, "ingredientId": 999999, "packageQuantity": 100}
 HTTP 400
 [Asserts]
@@ -510,12 +554,14 @@ jsonpath "$.error" == "ingredient not found"
 
 # Validation: name, price, stock, ingredientId, packageQuantity.
 POST https://localhost/api/inventory
+Authorization: Bearer {{auth_token}}
 {"price": 1, "stock": 1, "ingredientId": {{ingredient_id}}, "packageQuantity": 100}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "name is required"
 
 POST https://localhost/api/inventory
+Authorization: Bearer {{auth_token}}
 {"name": "HURL Test Bad Price", "price": -0.01, "stock": 1, "ingredientId": {{ingredient_id}}, "packageQuantity": 100}
 HTTP 400
 [Asserts]
@@ -523,6 +569,7 @@ jsonpath "$.error" == "price must be >= 0"
 
 # Inventory names are unique too (case-insensitively).
 POST https://localhost/api/inventory
+Authorization: Bearer {{auth_token}}
 {
   "name": "HURL TEST FLOUR SACK",
   "price": 1,
@@ -537,6 +584,7 @@ jsonpath "$.error" == "name already exists"
 # ?like= looks up presentations by name (the combobox of the product form
 # uses it).
 GET https://localhost/api/inventory?like=hurl
+Authorization: Bearer {{auth_token}}
 HTTP 200
 [Asserts]
 jsonpath "$" isCollection
@@ -550,6 +598,7 @@ jsonpath "$[*].name" contains "HURL Test Flour Sack"
 # is derived from the items, 2 x 2.5 (sack) + 3 x 2.0 (box) = 11, and every
 # line carries its own unit price and line total.
 POST https://localhost/api/products
+Authorization: Bearer {{auth_token}}
 {
   "name": "HURL Test Cola",
   "items": [
@@ -580,6 +629,7 @@ header "Location" matches "^/api/products/[0-9]+$"
 
 # POST with an explicit code: kept as sent (the sequence moves past it).
 POST https://localhost/api/products
+Authorization: Bearer {{auth_token}}
 {
   "code": "7777",
   "name": "HURL Test Inca",
@@ -600,6 +650,7 @@ header "Location" matches "^/api/products/[0-9]+$"
 # A bundle of a free presentation: the derived price is 0 (price >= 0 is the
 # rule on the inventory side).
 POST https://localhost/api/products
+Authorization: Bearer {{auth_token}}
 {
   "name": "HURL Test Zero",
   "items": [
@@ -618,6 +669,7 @@ jsonpath "$.price" == 0
 
 # code with non-digits.
 POST https://localhost/api/products
+Authorization: Bearer {{auth_token}}
 {"code": "12a", "name": "HURL Test Bad Code", "items": [{"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "quantity": 1}]}
 HTTP 400
 [Asserts]
@@ -625,6 +677,7 @@ jsonpath "$.error" == "code must contain only digits"
 
 # missing name.
 POST https://localhost/api/products
+Authorization: Bearer {{auth_token}}
 {"code": "123", "items": [{"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "quantity": 1}]}
 HTTP 400
 [Asserts]
@@ -632,6 +685,7 @@ jsonpath "$.error" == "name is required"
 
 # whitespace-only name.
 POST https://localhost/api/products
+Authorization: Bearer {{auth_token}}
 {"name": "   ", "items": [{"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "quantity": 1}]}
 HTTP 400
 [Asserts]
@@ -639,6 +693,7 @@ jsonpath "$.error" == "name is required"
 
 # An empty bundle has no price and no meaning: at least one line is required.
 POST https://localhost/api/products
+Authorization: Bearer {{auth_token}}
 {"name": "HURL Test No Items"}
 HTTP 400
 [Asserts]
@@ -646,6 +701,7 @@ jsonpath "$.error" == "a product must contain at least one item"
 
 # Unknown line type.
 POST https://localhost/api/products
+Authorization: Bearer {{auth_token}}
 {"name": "HURL Test Bad Type", "items": [{"lineType": "bundle", "inventoryId": {{inventory_a_id}}, "quantity": 1}]}
 HTTP 400
 [Asserts]
@@ -653,6 +709,7 @@ jsonpath "$.error" == "item lineType must be recipe or inventory"
 
 # Recipe line without its id.
 POST https://localhost/api/products
+Authorization: Bearer {{auth_token}}
 {"name": "HURL Test No Recipe", "items": [{"lineType": "recipe", "quantity": 1}]}
 HTTP 400
 [Asserts]
@@ -660,6 +717,7 @@ jsonpath "$.error" == "recipe item requires a recipeId"
 
 # Recipe line that also sets an inventory id.
 POST https://localhost/api/products
+Authorization: Bearer {{auth_token}}
 {"name": "HURL Test Mixed Refs", "items": [{"lineType": "recipe", "recipeId": 1, "inventoryId": {{inventory_a_id}}, "quantity": 1}]}
 HTTP 400
 [Asserts]
@@ -667,6 +725,7 @@ jsonpath "$.error" == "recipe item must not set inventoryId"
 
 # Inventory line without its id.
 POST https://localhost/api/products
+Authorization: Bearer {{auth_token}}
 {"name": "HURL Test No Inventory", "items": [{"lineType": "inventory", "quantity": 1}]}
 HTTP 400
 [Asserts]
@@ -674,6 +733,7 @@ jsonpath "$.error" == "inventory item requires an inventoryId"
 
 # Inventory line that also sets a recipe id.
 POST https://localhost/api/products
+Authorization: Bearer {{auth_token}}
 {"name": "HURL Test Mixed Refs 2", "items": [{"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "recipeId": 1, "quantity": 1}]}
 HTTP 400
 [Asserts]
@@ -681,6 +741,7 @@ jsonpath "$.error" == "inventory item must not set recipeId"
 
 # Quantity must be positive.
 POST https://localhost/api/products
+Authorization: Bearer {{auth_token}}
 {"name": "HURL Test Bad Quantity", "items": [{"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "quantity": 0}]}
 HTTP 400
 [Asserts]
@@ -688,6 +749,7 @@ jsonpath "$.error" == "item quantity must be > 0"
 
 # A recipe that does not exist.
 POST https://localhost/api/products
+Authorization: Bearer {{auth_token}}
 {"name": "HURL Test Missing Recipe", "items": [{"lineType": "recipe", "recipeId": 999999, "quantity": 1}]}
 HTTP 400
 [Asserts]
@@ -695,6 +757,7 @@ jsonpath "$.error" == "recipe not found"
 
 # An inventory row that does not exist.
 POST https://localhost/api/products
+Authorization: Bearer {{auth_token}}
 {"name": "HURL Test Missing Inventory", "items": [{"lineType": "inventory", "inventoryId": 999999, "quantity": 1}]}
 HTTP 400
 [Asserts]
@@ -702,6 +765,7 @@ jsonpath "$.error" == "inventory item not found"
 
 # duplicate name (the check is case-insensitive).
 POST https://localhost/api/products
+Authorization: Bearer {{auth_token}}
 {"name": "hurl test cola", "items": [{"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "quantity": 1}]}
 HTTP 409
 [Asserts]
@@ -709,6 +773,7 @@ jsonpath "$.error" == "name already exists"
 
 # duplicate code.
 POST https://localhost/api/products
+Authorization: Bearer {{auth_token}}
 {"code": "7777", "name": "HURL Test Dup Code", "items": [{"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "quantity": 1}]}
 HTTP 409
 [Asserts]
@@ -716,6 +781,7 @@ jsonpath "$.error" == "code already exists"
 
 # body that is not JSON at all.
 POST https://localhost/api/products
+Authorization: Bearer {{auth_token}}
 ```
 this is not json
 ```
@@ -726,6 +792,7 @@ jsonpath "$.error" startsWith "invalid JSON body"
 # The price is derived now: it is not part of the model anymore, and the
 # decoder rejects fields that are not in it.
 POST https://localhost/api/products
+Authorization: Bearer {{auth_token}}
 {"name": "HURL Test With Price", "price": 3.5, "items": [{"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "quantity": 1}]}
 HTTP 400
 [Asserts]
@@ -738,6 +805,7 @@ jsonpath "$.error" startsWith "invalid JSON body"
 # Plain list: every product, ordered by id, each with its items and its
 # derived price.
 GET https://localhost/api/products
+Authorization: Bearer {{auth_token}}
 HTTP 200
 [Asserts]
 jsonpath "$" isCollection
@@ -746,6 +814,7 @@ jsonpath "$[*].name" contains "HURL Test Inca"
 
 # ?code=: exact match on a numeric code, bundle included.
 GET https://localhost/api/products?code={{product_b_code}}
+Authorization: Bearer {{auth_token}}
 HTTP 200
 [Asserts]
 jsonpath "$[0].name" == "HURL Test Inca"
@@ -756,12 +825,14 @@ jsonpath "$[0].items[0].lineTotal" == 6.0
 
 # ?code= rejects non-digits.
 GET https://localhost/api/products?code=12a
+Authorization: Bearer {{auth_token}}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "code must contain only digits"
 
 # ?name=: exact match, case-insensitive.
 GET https://localhost/api/products?name=hurl%20test%20cola
+Authorization: Bearer {{auth_token}}
 HTTP 200
 [Asserts]
 jsonpath "$[0].id" == {{product_a_id}}
@@ -769,6 +840,7 @@ jsonpath "$[0].name" == "HURL Test Cola"
 
 # ?like=: case-insensitive partial match, capped at 20 rows.
 GET https://localhost/api/products?like=hurl
+Authorization: Bearer {{auth_token}}
 HTTP 200
 [Asserts]
 jsonpath "$" isCollection
@@ -780,6 +852,7 @@ jsonpath "$[*].name" contains "HURL Test Zero"
 # ------------------------------------------------------------------------------
 
 GET https://localhost/api/products/{{product_a_id}}
+Authorization: Bearer {{auth_token}}
 HTTP 200
 [Asserts]
 jsonpath "$.id" == {{product_a_id}}
@@ -797,17 +870,20 @@ jsonpath "$.items[0].recipeId" == 0
 
 # id that does not exist.
 GET https://localhost/api/products/999999999
+Authorization: Bearer {{auth_token}}
 HTTP 404
 [Asserts]
 jsonpath "$.error" == "product not found"
 
 # id that is not a positive integer.
 GET https://localhost/api/products/abc
+Authorization: Bearer {{auth_token}}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "id must be a positive integer"
 
 GET https://localhost/api/products/0
+Authorization: Bearer {{auth_token}}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "id must be a positive integer"
@@ -820,6 +896,7 @@ jsonpath "$.error" == "id must be a positive integer"
 # generated. Swapping the box lines for sack lines reprices the bundle to
 # 4 x 2.5 = 10.
 PATCH https://localhost/api/products/{{product_b_id}}
+Authorization: Bearer {{auth_token}}
 {
   "name": "HURL Test Inca",
   "items": [
@@ -839,6 +916,7 @@ jsonpath "$.items[0].lineTotal" == 10.0
 # "price" was a field of the model in the previous stage: now that the price
 # is derived, the decoder rejects the field outright.
 PATCH https://localhost/api/products/{{product_b_id}}
+Authorization: Bearer {{auth_token}}
 {"price": 4.25}
 HTTP 400
 [Asserts]
@@ -847,6 +925,7 @@ jsonpath "$.error" startsWith "invalid JSON body"
 # A body with only a name has no lines to price: both name and items are
 # required.
 PATCH https://localhost/api/products/{{product_b_id}}
+Authorization: Bearer {{auth_token}}
 {"name": "HURL Test Inca"}
 HTTP 400
 [Asserts]
@@ -854,6 +933,7 @@ jsonpath "$.error" == "a product must contain at least one item"
 
 # Empty patch: nothing to update.
 PATCH https://localhost/api/products/{{product_b_id}}
+Authorization: Bearer {{auth_token}}
 {}
 HTTP 400
 [Asserts]
@@ -861,6 +941,7 @@ jsonpath "$.error" == "name is required"
 
 # Another product already uses that name.
 PATCH https://localhost/api/products/{{product_b_id}}
+Authorization: Bearer {{auth_token}}
 {
   "name": "HURL Test Cola",
   "items": [{"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "quantity": 1}]
@@ -871,6 +952,7 @@ jsonpath "$.error" == "name already exists"
 
 # Whitespace-only name.
 PATCH https://localhost/api/products/{{product_b_id}}
+Authorization: Bearer {{auth_token}}
 {
   "name": "   ",
   "items": [{"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "quantity": 1}]
@@ -881,6 +963,7 @@ jsonpath "$.error" == "name is required"
 
 # A bad line inside the replacement.
 PATCH https://localhost/api/products/{{product_b_id}}
+Authorization: Bearer {{auth_token}}
 {
   "name": "HURL Test Inca",
   "items": [{"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "quantity": -1}]
@@ -891,6 +974,7 @@ jsonpath "$.error" == "item quantity must be > 0"
 
 # An inventory row that does not exist, inside the replacement.
 PATCH https://localhost/api/products/{{product_b_id}}
+Authorization: Bearer {{auth_token}}
 {
   "name": "HURL Test Inca",
   "items": [{"lineType": "inventory", "inventoryId": 999999, "quantity": 1}]
@@ -901,6 +985,7 @@ jsonpath "$.error" == "inventory item not found"
 
 # Patching a product that does not exist.
 PATCH https://localhost/api/products/999999999
+Authorization: Bearer {{auth_token}}
 {
   "name": "HURL Test Ghost",
   "items": [{"lineType": "inventory", "inventoryId": {{inventory_a_id}}, "quantity": 1}]
@@ -917,6 +1002,7 @@ jsonpath "$.error" == "product not found"
 # items, 2 x 1.5 + 3 x 0.1 = 3.3, rounded to two decimals. The price at
 # sale is what the cashier charges, independent of the derived product price.
 POST https://localhost/api/sales
+Authorization: Bearer {{auth_token}}
 {
   "total": 999,
   "items": [
@@ -938,6 +1024,7 @@ header "Location" matches "^/api/sales/[0-9]+$"
 
 # No items at all.
 POST https://localhost/api/sales
+Authorization: Bearer {{auth_token}}
 {"total": 5}
 HTTP 400
 [Asserts]
@@ -945,6 +1032,7 @@ jsonpath "$.error" == "items must not be empty"
 
 # product_id must be positive.
 POST https://localhost/api/sales
+Authorization: Bearer {{auth_token}}
 {"items": [{"product_id": 0, "quantity": 1, "price": 1}]}
 HTTP 400
 [Asserts]
@@ -952,6 +1040,7 @@ jsonpath "$.error" == "items[0].product_id must be a positive integer"
 
 # quantity must be >= 0.
 POST https://localhost/api/sales
+Authorization: Bearer {{auth_token}}
 {"items": [{"product_id": {{product_a_id}}, "quantity": -1, "price": 1}]}
 HTTP 400
 [Asserts]
@@ -959,6 +1048,7 @@ jsonpath "$.error" == "items[0].quantity must be >= 0"
 
 # price must be >= 0.
 POST https://localhost/api/sales
+Authorization: Bearer {{auth_token}}
 {"items": [{"product_id": {{product_a_id}}, "quantity": 1, "price": -1}]}
 HTTP 400
 [Asserts]
@@ -966,6 +1056,7 @@ jsonpath "$.error" == "items[0].price must be >= 0"
 
 # The same product twice in one sale.
 POST https://localhost/api/sales
+Authorization: Bearer {{auth_token}}
 {
   "items": [
     {"product_id": {{product_a_id}}, "quantity": 1, "price": 1},
@@ -978,6 +1069,7 @@ jsonpath "$.error" == "items must not repeat the same product"
 
 # A product that does not exist.
 POST https://localhost/api/sales
+Authorization: Bearer {{auth_token}}
 {"items": [{"product_id": 99999999, "quantity": 1, "price": 1}]}
 HTTP 400
 [Asserts]
@@ -985,6 +1077,7 @@ jsonpath "$.error" == "product 99999999 does not exist"
 
 # Body that is not JSON at all.
 POST https://localhost/api/sales
+Authorization: Bearer {{auth_token}}
 ```
 not json
 ```
@@ -994,6 +1087,7 @@ jsonpath "$.error" startsWith "invalid JSON body"
 
 # Unknown field.
 POST https://localhost/api/sales
+Authorization: Bearer {{auth_token}}
 {"total": 1, "items": [], "extra": true}
 HTTP 400
 [Asserts]
@@ -1006,6 +1100,7 @@ jsonpath "$.error" startsWith "invalid JSON body"
 # The response carries the page plus the aggregates of the whole filtered set:
 # count, total (reported sales excluded) and reportedIds.
 GET https://localhost/api/sales
+Authorization: Bearer {{auth_token}}
 HTTP 200
 [Asserts]
 jsonpath "$.items[0].id" == {{sale_id}}
@@ -1017,6 +1112,7 @@ jsonpath "$.reportedIds" isCollection
 
 # Pagination: first page of one row, newest sale first.
 GET https://localhost/api/sales?limit=1
+Authorization: Bearer {{auth_token}}
 HTTP 200
 [Asserts]
 jsonpath "$.items[0].id" == {{sale_id}}
@@ -1024,82 +1120,96 @@ jsonpath "$.count" >= 1
 
 # Second page (may be empty, but must be a valid page).
 GET https://localhost/api/sales?limit=1&offset=1
+Authorization: Bearer {{auth_token}}
 HTTP 200
 [Asserts]
 jsonpath "$.items" isCollection
 
 # limit out of range or not a number.
 GET https://localhost/api/sales?limit=0
+Authorization: Bearer {{auth_token}}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "limit must be an integer between 1 and 100"
 
 GET https://localhost/api/sales?limit=101
+Authorization: Bearer {{auth_token}}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "limit must be an integer between 1 and 100"
 
 GET https://localhost/api/sales?limit=abc
+Authorization: Bearer {{auth_token}}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "limit must be an integer between 1 and 100"
 
 # Negative offset.
 GET https://localhost/api/sales?offset=-1
+Authorization: Bearer {{auth_token}}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "offset must be a non-negative integer"
 
 # from and to must be sent together.
 GET https://localhost/api/sales?from=2000-01-01
+Authorization: Bearer {{auth_token}}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "from and to must be sent together"
 
 # timeFrom and timeTo must be sent together.
 GET https://localhost/api/sales?timeFrom=08:00
+Authorization: Bearer {{auth_token}}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "timeFrom and timeTo must be sent together"
 
 # Malformed date.
 GET https://localhost/api/sales?from=2026-1-1&to=2026-12-31
+Authorization: Bearer {{auth_token}}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "from must be a date in YYYY-MM-DD format"
 
 # Well-formed date that is not a real calendar date.
 GET https://localhost/api/sales?from=2026-13-01&to=2026-12-31
+Authorization: Bearer {{auth_token}}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "from must be a valid calendar date"
 
 # Inverted date range.
 GET https://localhost/api/sales?from=2026-02-01&to=2026-01-01
+Authorization: Bearer {{auth_token}}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "from must not be after to"
 
 # Malformed time.
 GET https://localhost/api/sales?timeFrom=99:99&timeTo=23:59
+Authorization: Bearer {{auth_token}}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "timeFrom must be a time in HH:MM format"
 
 # Inverted time range.
 GET https://localhost/api/sales?timeFrom=10:00&timeTo=09:00
+Authorization: Bearer {{auth_token}}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "timeFrom must not be after timeTo"
 
 # Wide date range: everything is included.
 GET https://localhost/api/sales?from=2000-01-01&to=2099-12-31
+Authorization: Bearer {{auth_token}}
 HTTP 200
 [Asserts]
 jsonpath "$.items[0].id" == {{sale_id}}
 
 # Date range plus time-of-day range.
 GET https://localhost/api/sales?from=2000-01-01&to=2099-12-31&timeFrom=00:00&timeTo=23:59
+Authorization: Bearer {{auth_token}}
 HTTP 200
 [Asserts]
 jsonpath "$.items" isCollection
@@ -1110,6 +1220,7 @@ jsonpath "$.items" isCollection
 
 # Items joined with products: name and code come from the JOIN.
 GET https://localhost/api/sales/{{sale_id}}/items
+Authorization: Bearer {{auth_token}}
 HTTP 200
 [Asserts]
 jsonpath "$[0].product_id" == {{product_a_id}}
@@ -1121,12 +1232,14 @@ jsonpath "$[1].name" == "HURL Test Inca"
 
 # Items of a sale that does not exist.
 GET https://localhost/api/sales/999999999/items
+Authorization: Bearer {{auth_token}}
 HTTP 404
 [Asserts]
 jsonpath "$.error" == "sale not found"
 
 # Invalid sale id.
 GET https://localhost/api/sales/abc/items
+Authorization: Bearer {{auth_token}}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "id must be a positive integer"
@@ -1137,6 +1250,7 @@ jsonpath "$.error" == "id must be a positive integer"
 
 # One request with every sale and every item matching the filter.
 GET https://localhost/api/sales/export
+Authorization: Bearer {{auth_token}}
 HTTP 200
 [Asserts]
 jsonpath "$.sales" isCollection
@@ -1147,12 +1261,14 @@ jsonpath "$.items[*].sale_id" contains {{sale_id}}
 
 # Export honors the date filter too.
 GET https://localhost/api/sales/export?from=2000-01-01&to=2099-12-31
+Authorization: Bearer {{auth_token}}
 HTTP 200
 [Asserts]
 jsonpath "$.sales[0].id" == {{sale_id}}
 
 # ...and validates it the same way.
 GET https://localhost/api/sales/export?from=2026-02-01&to=2026-01-01
+Authorization: Bearer {{auth_token}}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "from must not be after to"
@@ -1163,12 +1279,14 @@ jsonpath "$.error" == "from must not be after to"
 
 # The sale has no report yet.
 GET https://localhost/api/sales/{{sale_id}}/report
+Authorization: Bearer {{auth_token}}
 HTTP 404
 [Asserts]
 jsonpath "$.error" == "report not found"
 
 # Empty reason.
 POST https://localhost/api/sales/{{sale_id}}/report
+Authorization: Bearer {{auth_token}}
 {"reason": ""}
 HTTP 400
 [Asserts]
@@ -1176,6 +1294,7 @@ jsonpath "$.error" == "reason is required"
 
 # Whitespace-only reason.
 POST https://localhost/api/sales/{{sale_id}}/report
+Authorization: Bearer {{auth_token}}
 {"reason": "   "}
 HTTP 400
 [Asserts]
@@ -1183,6 +1302,7 @@ jsonpath "$.error" == "reason is required"
 
 # Report created; the reason is stored trimmed.
 POST https://localhost/api/sales/{{sale_id}}/report
+Authorization: Bearer {{auth_token}}
 {"reason": "  damaged box  "}
 HTTP 201
 [Captures]
@@ -1194,6 +1314,7 @@ jsonpath "$.reported_at" matches "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:
 
 # A sale can only be reported once.
 POST https://localhost/api/sales/{{sale_id}}/report
+Authorization: Bearer {{auth_token}}
 {"reason": "other reason"}
 HTTP 409
 [Asserts]
@@ -1201,6 +1322,7 @@ jsonpath "$.error" == "sale already reported"
 
 # Reporting a sale that does not exist.
 POST https://localhost/api/sales/999999999/report
+Authorization: Bearer {{auth_token}}
 {"reason": "why"}
 HTTP 404
 [Asserts]
@@ -1208,12 +1330,14 @@ jsonpath "$.error" == "sale not found"
 
 # Once reported, the sale id shows up in reportedIds.
 GET https://localhost/api/sales
+Authorization: Bearer {{auth_token}}
 HTTP 200
 [Asserts]
 jsonpath "$.reportedIds" contains {{sale_id}}
 
 # The stored report can be fetched back.
 GET https://localhost/api/sales/{{sale_id}}/report
+Authorization: Bearer {{auth_token}}
 HTTP 200
 [Asserts]
 jsonpath "$.id" == {{report_id}}
@@ -1222,15 +1346,18 @@ jsonpath "$.reason" == "damaged box"
 
 # Cancel the report.
 DELETE https://localhost/api/sales/{{sale_id}}/report
+Authorization: Bearer {{auth_token}}
 HTTP 204
 
 GET https://localhost/api/sales/{{sale_id}}/report
+Authorization: Bearer {{auth_token}}
 HTTP 404
 [Asserts]
 jsonpath "$.error" == "report not found"
 
 # Cancelling twice.
 DELETE https://localhost/api/sales/{{sale_id}}/report
+Authorization: Bearer {{auth_token}}
 HTTP 404
 [Asserts]
 jsonpath "$.error" == "report not found"
@@ -1242,6 +1369,7 @@ jsonpath "$.error" == "report not found"
 # Gram is in use now (the flour is measured in it): its type cannot change
 # because existing conversions would silently become invalid.
 PATCH https://localhost/api/units/{{gram_id}}
+Authorization: Bearer {{auth_token}}
 {"unitType": "VOLUME"}
 HTTP 409
 [Asserts]
@@ -1249,30 +1377,35 @@ jsonpath "$.error" == "cannot change the type of a unit that is in use"
 
 # ...and it cannot be deleted either.
 DELETE https://localhost/api/units/{{gram_id}}
+Authorization: Bearer {{auth_token}}
 HTTP 409
 [Asserts]
 jsonpath "$.error" == "unit is in use"
 
 # The product still has sale items.
 DELETE https://localhost/api/products/{{product_a_id}}
+Authorization: Bearer {{auth_token}}
 HTTP 409
 [Asserts]
 jsonpath "$.error" == "product has sales and cannot be deleted"
 
 # Deleting a product that does not exist.
 DELETE https://localhost/api/products/999999999
+Authorization: Bearer {{auth_token}}
 HTTP 404
 [Asserts]
 jsonpath "$.error" == "product not found"
 
 # Invalid product id.
 DELETE https://localhost/api/products/abc
+Authorization: Bearer {{auth_token}}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "id must be a positive integer"
 
 # A known path with an unregistered method.
 PUT https://localhost/api/products
+Authorization: Bearer {{auth_token}}
 HTTP 405
 
 # ------------------------------------------------------------------------------
@@ -1281,20 +1414,24 @@ HTTP 405
 
 # Deleting the sale removes its items and report too (cascades).
 DELETE https://localhost/api/sales/{{sale_id}}
+Authorization: Bearer {{auth_token}}
 HTTP 204
 
 GET https://localhost/api/sales/{{sale_id}}/items
+Authorization: Bearer {{auth_token}}
 HTTP 404
 [Asserts]
 jsonpath "$.error" == "sale not found"
 
 DELETE https://localhost/api/sales/{{sale_id}}
+Authorization: Bearer {{auth_token}}
 HTTP 404
 [Asserts]
 jsonpath "$.error" == "sale not found"
 
 # The ingredient cannot go yet: the presentations still use it.
 DELETE https://localhost/api/ingredients/{{ingredient_id}}
+Authorization: Bearer {{auth_token}}
 HTTP 409
 [Asserts]
 jsonpath "$.error" == "ingredient is used by inventory or a recipe"
@@ -1302,38 +1439,48 @@ jsonpath "$.error" == "ingredient is used by inventory or a recipe"
 # With the sale gone, the products can be deleted (their bundle lines go with
 # them, cascading).
 DELETE https://localhost/api/products/{{product_a_id}}
+Authorization: Bearer {{auth_token}}
 HTTP 204
 
 GET https://localhost/api/products/{{product_a_id}}
+Authorization: Bearer {{auth_token}}
 HTTP 404
 [Asserts]
 jsonpath "$.error" == "product not found"
 
 DELETE https://localhost/api/products/{{product_b_id}}
+Authorization: Bearer {{auth_token}}
 HTTP 204
 
 DELETE https://localhost/api/products/{{product_zero_id}}
+Authorization: Bearer {{auth_token}}
 HTTP 204
 
 # The presentations go next (nothing bundles them anymore).
 DELETE https://localhost/api/inventory/{{inventory_a_id}}
+Authorization: Bearer {{auth_token}}
 HTTP 204
 
 DELETE https://localhost/api/inventory/{{inventory_b_id}}
+Authorization: Bearer {{auth_token}}
 HTTP 204
 
 DELETE https://localhost/api/inventory/{{inventory_zero_id}}
+Authorization: Bearer {{auth_token}}
 HTTP 204
 
 # The barrel unit is gone with the rest of the throwaway data.
 DELETE https://localhost/api/units/{{unit_barrel_id}}
+Authorization: Bearer {{auth_token}}
 HTTP 204
 
 # And finally the ingredient itself: the seed data of the suite is gone.
 DELETE https://localhost/api/ingredients/{{ingredient_id}}
+Authorization: Bearer {{auth_token}}
 HTTP 204
 
 GET https://localhost/api/ingredients/{{ingredient_id}}
+Authorization: Bearer {{auth_token}}
 HTTP 404
 [Asserts]
 jsonpath "$.error" == "ingredient not found"

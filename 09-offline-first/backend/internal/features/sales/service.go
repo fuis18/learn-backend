@@ -161,20 +161,6 @@ func (s *Service) CreateReport(ctx context.Context, id int, reason string) (Sale
 	return report, nil
 }
 
-// GetReport returns the report of a sale, or a KindNotFound when it has none.
-func (s *Service) GetReport(ctx context.Context, id int) (SaleReport, error) {
-	return s.repo.GetReport(ctx, id)
-}
-
-// CancelReport un-reports a sale (putting it back into the total).
-func (s *Service) CancelReport(ctx context.Context, id int) error {
-	if err := s.repo.CancelReport(ctx, id); err != nil {
-		return err
-	}
-	logger.From(ctx).Info("sale report cancelled", slog.Int("sale_id", id))
-	return nil
-}
-
 // Delete removes a sale with its items and report.
 func (s *Service) Delete(ctx context.Context, id int) error {
 	if err := s.repo.Delete(ctx, id); err != nil {

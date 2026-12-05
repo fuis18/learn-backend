@@ -3,8 +3,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError } from "@/lib/api";
+import { ApiError, configureAuth } from "@/lib/api";
 import * as authApi from "../api/auth.api";
+import type { AuthResponse } from "../api/auth.api";
 import { AUTH_ME_KEY, useLogin, useLogout, useMe } from "./useAuth";
 
 vi.mock("../api/auth.api", () => ({
@@ -21,9 +22,28 @@ const user = {
   created_at: "2026-01-01T00:00:00Z",
 };
 
+const authResp: AuthResponse = {
+  user,
+  access_token: "jwt-xyz",
+  expires_in: 900,
+};
+
 const mocked = vi.mocked(authApi);
 
 function setup() {
+  // The token store is shared across tests via configureAuth. Reset it
+  // to a fresh empty state so each test starts logged out.
+  let token: string | null = null;
+  configureAuth({
+    getAccessToken: () => token,
+    setAccessToken: (t) => {
+      token = t;
+    },
+    clearAccessToken: () => {
+      token = null;
+    },
+  });
+
   const queryClient = new QueryClient({
     defaultOptions: {
       // Keep cached data observable: gcTime 0 would collect the auth entry
@@ -43,7 +63,7 @@ describe("useMe", () => {
     vi.clearAllMocks();
   });
 
-  it("turns a 401 into a logged-out session", async () => {
+  it("turns a 401 from /me into a logged-out session", async () => {
     mocked.getCurrentUser.mockRejectedValue(new ApiError("no session", 401));
     const { wrapper } = setup();
 
@@ -53,7 +73,7 @@ describe("useMe", () => {
     expect(result.current.data).toBeNull();
   });
 
-  it("returns the authenticated user", async () => {
+  it("returns the authenticated user when /me succeeds", async () => {
     mocked.getCurrentUser.mockResolvedValue(user);
     const { wrapper } = setup();
 
@@ -79,7 +99,7 @@ describe("auth mutations", () => {
   });
 
   it("login stores the user and clears business queries", async () => {
-    mocked.loginUser.mockResolvedValue(user);
+    mocked.loginUser.mockResolvedValue(authResp);
     const { queryClient, wrapper } = setup();
     queryClient.setQueryData(["products"], [{ id: 99 }]);
 

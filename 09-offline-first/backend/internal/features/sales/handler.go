@@ -101,37 +101,6 @@ func (h *Handler) CreateReport(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusCreated, report)
 }
 
-// GetReport answers GET /api/sales/{id}/report.
-func (h *Handler) GetReport(w http.ResponseWriter, r *http.Request) {
-	id, err := httpx.PathID(r)
-	if err != nil {
-		httpx.WriteError(w, r, err)
-		return
-	}
-
-	report, err := h.svc.GetReport(r.Context(), id)
-	if err != nil {
-		httpx.WriteError(w, r, err)
-		return
-	}
-	httpx.WriteJSON(w, http.StatusOK, report)
-}
-
-// CancelReport answers DELETE /api/sales/{id}/report → 204.
-func (h *Handler) CancelReport(w http.ResponseWriter, r *http.Request) {
-	id, err := httpx.PathID(r)
-	if err != nil {
-		httpx.WriteError(w, r, err)
-		return
-	}
-
-	if err := h.svc.CancelReport(r.Context(), id); err != nil {
-		httpx.WriteError(w, r, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
 // Delete answers DELETE /api/sales/{id} → 204.
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	id, err := httpx.PathID(r)
