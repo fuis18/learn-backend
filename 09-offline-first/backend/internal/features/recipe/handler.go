@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"cache-aside/internal/platform/httpx"
+	"offline-first/internal/platform/httpx"
 )
 
 // Handler exposes the recipe endpoints. It is the only file of the slice

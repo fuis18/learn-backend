@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"cache-aside/internal/platform/apperr"
+	"offline-first/internal/platform/apperr"
 )
 
 type fakeAccount struct {

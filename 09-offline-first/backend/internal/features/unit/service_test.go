@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"cache-aside/internal/platform/apperr"
+	"offline-first/internal/platform/apperr"
 )
 
 type fakeUnitRepo struct {

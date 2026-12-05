@@ -8,8 +8,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"cache-aside/internal/platform/apperr"
-	"cache-aside/internal/platform/db"
+	"offline-first/internal/platform/apperr"
+	"offline-first/internal/platform/db"
 )
 
 // saleColumns keeps every SELECT of the sales list/export in sync.

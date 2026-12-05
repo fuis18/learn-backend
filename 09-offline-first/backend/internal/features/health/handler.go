@@ -3,7 +3,7 @@ package health
 import (
 	"net/http"
 
-	"cache-aside/internal/platform/httpx"
+	"offline-first/internal/platform/httpx"
 )
 
 type checkResult struct {

@@ -9,9 +9,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"cache-aside/internal/platform/apperr"
-	"cache-aside/internal/platform/cost"
-	"cache-aside/internal/platform/db"
+	"offline-first/internal/platform/apperr"
+	"offline-first/internal/platform/cost"
+	"offline-first/internal/platform/db"
 )
 
 // itemColumns and itemFrom are reused by every SELECT/RETURNING to keep

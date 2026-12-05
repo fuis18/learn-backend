@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"time"
 
-	"cache-aside/internal/platform/logger"
+	"offline-first/internal/platform/logger"
 )
 
 // checkTimeout is the budget the health check grants PostgreSQL before the

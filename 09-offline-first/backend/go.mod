@@ -1,4 +1,4 @@
-module cache-aside
+module offline-first
 
 go 1.27.4
 

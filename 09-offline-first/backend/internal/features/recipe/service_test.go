@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"cache-aside/internal/platform/apperr"
+	"offline-first/internal/platform/apperr"
 )
 
 // fakeRepo is an in-memory repository used to test validation and the pure

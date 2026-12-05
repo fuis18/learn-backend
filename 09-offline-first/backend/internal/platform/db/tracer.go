@@ -14,7 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"cache-aside/internal/platform/logger"
+	"offline-first/internal/platform/logger"
 )
 
 // queryTracer implements pgx.QueryTracer.

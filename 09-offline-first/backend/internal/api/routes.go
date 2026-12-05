@@ -3,15 +3,15 @@ package api
 import (
 	"net/http"
 
-	"cache-aside/internal/features/auth"
-	"cache-aside/internal/features/health"
-	"cache-aside/internal/features/ingredient"
-	"cache-aside/internal/features/inventory"
-	"cache-aside/internal/features/product"
-	"cache-aside/internal/features/recipe"
-	"cache-aside/internal/features/sales"
-	"cache-aside/internal/features/unit"
-	"cache-aside/internal/platform/metrics"
+	"offline-first/internal/features/auth"
+	"offline-first/internal/features/health"
+	"offline-first/internal/features/ingredient"
+	"offline-first/internal/features/inventory"
+	"offline-first/internal/features/product"
+	"offline-first/internal/features/recipe"
+	"offline-first/internal/features/sales"
+	"offline-first/internal/features/unit"
+	"offline-first/internal/platform/metrics"
 )
 
 // handlers is the set of feature handlers the router exposes. Grouping them

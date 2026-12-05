@@ -15,7 +15,7 @@ import (
 	"runtime/debug"
 	"time"
 
-	"cache-aside/internal/platform/logger"
+	"offline-first/internal/platform/logger"
 )
 
 // requestIDHeader is the conventional header used to propagate the request

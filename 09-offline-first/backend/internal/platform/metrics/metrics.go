@@ -25,7 +25,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
-	"cache-aside/internal/platform/db"
+	"offline-first/internal/platform/db"
 )
 
 // Handler serves all registered metrics (text and OpenMetrics formats are

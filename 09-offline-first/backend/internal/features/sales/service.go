@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"cache-aside/internal/platform/apperr"
-	"cache-aside/internal/platform/logger"
-	"cache-aside/internal/platform/metrics"
+	"offline-first/internal/platform/apperr"
+	"offline-first/internal/platform/logger"
+	"offline-first/internal/platform/metrics"
 )
 
 var (

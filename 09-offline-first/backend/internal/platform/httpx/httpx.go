@@ -15,8 +15,8 @@ import (
 	"net/http"
 	"strconv"
 
-	"cache-aside/internal/platform/apperr"
-	"cache-aside/internal/platform/logger"
+	"offline-first/internal/platform/apperr"
+	"offline-first/internal/platform/logger"
 )
 
 // WriteJSON writes data as a JSON response with the given status code.

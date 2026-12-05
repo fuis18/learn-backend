@@ -6,9 +6,9 @@ import (
 	"regexp"
 	"strings"
 
-	"cache-aside/internal/platform/apperr"
-	"cache-aside/internal/platform/logger"
-	"cache-aside/internal/platform/metrics"
+	"offline-first/internal/platform/apperr"
+	"offline-first/internal/platform/logger"
+	"offline-first/internal/platform/metrics"
 )
 
 // digitsOnly matches a barcode value (numeric content, leading zeros allowed).

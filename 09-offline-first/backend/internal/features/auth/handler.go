@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"time"
 
-	"cache-aside/internal/platform/apperr"
-	"cache-aside/internal/platform/httpx"
+	"offline-first/internal/platform/apperr"
+	"offline-first/internal/platform/httpx"
 )
 
 // Handler exposes the auth endpoints and the authentication middleware.

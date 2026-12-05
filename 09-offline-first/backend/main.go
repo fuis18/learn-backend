@@ -7,9 +7,9 @@ import (
 	"os"
 	"time"
 
-	"cache-aside/internal/api"
-	"cache-aside/internal/platform/db"
-	"cache-aside/internal/platform/logger"
+	"offline-first/internal/api"
+	"offline-first/internal/platform/db"
+	"offline-first/internal/platform/logger"
 )
 
 func main() {

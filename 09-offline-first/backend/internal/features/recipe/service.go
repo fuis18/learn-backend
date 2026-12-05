@@ -8,9 +8,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"cache-aside/internal/platform/apperr"
-	"cache-aside/internal/platform/logger"
-	"cache-aside/internal/platform/metrics"
+	"offline-first/internal/platform/apperr"
+	"offline-first/internal/platform/logger"
+	"offline-first/internal/platform/metrics"
 )
 
 // repository is the narrow surface the service needs. The concrete

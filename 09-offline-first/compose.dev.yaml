@@ -28,7 +28,7 @@
 services:
   frontend:
     image: docker.io/library/node:24-alpine
-    container_name: learn-backend-08-frontend-dev
+    container_name: learn-backend-09-frontend-dev
     working_dir: /app
     init: true # reaps children of pnpm/vite and makes `down` stop cleanly
     environment:
@@ -60,9 +60,9 @@ services:
     # an override of `backend`, so it can run side by side with prod:
     # separate container name, no inherited restart policy and its own
     # healthcheck pointing at the air binary.
-    container_name: learn-backend-08-backend-dev
+    container_name: learn-backend-09-backend-dev
     restart: "no" # quoted: unquoted `no` becomes the boolean false in YAML
-    image: learn-backend-08-backend-dev
+    image: learn-backend-09-backend-dev
     build:
       context: ./backend
       dockerfile: Containerfile.dev

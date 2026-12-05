@@ -10,16 +10,16 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"cache-aside/internal/features/auth"
-	"cache-aside/internal/features/health"
-	"cache-aside/internal/features/ingredient"
-	"cache-aside/internal/features/inventory"
-	"cache-aside/internal/features/product"
-	"cache-aside/internal/features/recipe"
-	"cache-aside/internal/features/sales"
-	"cache-aside/internal/features/unit"
-	"cache-aside/internal/platform/metrics"
-	"cache-aside/internal/platform/middleware"
+	"offline-first/internal/features/auth"
+	"offline-first/internal/features/health"
+	"offline-first/internal/features/ingredient"
+	"offline-first/internal/features/inventory"
+	"offline-first/internal/features/product"
+	"offline-first/internal/features/recipe"
+	"offline-first/internal/features/sales"
+	"offline-first/internal/features/unit"
+	"offline-first/internal/platform/metrics"
+	"offline-first/internal/platform/middleware"
 )
 
 // NewHandler builds the whole HTTP API over the connection pool and returns

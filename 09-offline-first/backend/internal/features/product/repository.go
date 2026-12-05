@@ -10,8 +10,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"cache-aside/internal/platform/apperr"
-	"cache-aside/internal/platform/db"
+	"offline-first/internal/platform/apperr"
+	"offline-first/internal/platform/db"
 )
 
 // columns is the product header. Price is not stored: it is derived by the

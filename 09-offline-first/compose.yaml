@@ -12,8 +12,8 @@ networks:
 
 services:
   nginx:
-    image: learn-backend-08-nginx
-    container_name: learn-backend-08-nginx
+    image: learn-backend-09-nginx
+    container_name: learn-backend-09-nginx
     build:
       context: .
       dockerfile: Containerfile
@@ -29,7 +29,7 @@ services:
 
   anubis:
     image: ghcr.io/techarohq/anubis:v1.28.2
-    container_name: learn-backend-08-anubis
+    container_name: learn-backend-09-anubis
     networks: [edge, internal]
     environment:
       # Anubis routes clean traffic to nginx's internal listener,
@@ -42,8 +42,8 @@ services:
     restart: unless-stopped
 
   backend:
-    image: learn-backend-08-backend
-    container_name: learn-backend-08-backend
+    image: learn-backend-09-backend
+    container_name: learn-backend-09-backend
     build:
       context: ./backend
       dockerfile: Containerfile
@@ -81,7 +81,7 @@ services:
   # dashboards stay private exactly like the Prometheus UI.
   grafana:
     image: docker.io/grafana/grafana:13.3.0
-    container_name: learn-backend-08-grafana
+    container_name: learn-backend-09-grafana
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
@@ -97,7 +97,7 @@ services:
   # host loopback only, so metrics and dashboards stay private.
   prometheus:
     image: docker.io/prom/prometheus:v3.16.0
-    container_name: learn-backend-08-prometheus
+    container_name: learn-backend-09-prometheus
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.retention.time=15d
@@ -111,7 +111,7 @@ services:
 
   postgres:
     image: docker.io/library/postgres:18-alpine
-    container_name: learn-backend-08-database
+    container_name: learn-backend-09-database
     networks: [internal]
     environment:
       POSTGRES_USER: *db_user
