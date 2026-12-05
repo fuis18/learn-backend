@@ -1,0 +1,17 @@
+id,name,unit_type,primary_unit
+1,Rice,MASS,g
+2,Chicken breast,MASS,g
+3,Fish fillet,MASS,g
+4,Beef sirloin,MASS,g
+5,Yellow potato,MASS,g
+6,Red onion,MASS,g
+7,Garlic,MASS,g
+8,Cilantro,MASS,g
+9,Salt,MASS,g
+10,Black pepper,MASS,g
+11,Butter,MASS,g
+12,Tomato,MASS,g
+13,Vegetable oil,VOLUME,ml
+14,Evaporated milk,VOLUME,ml
+15,Lime,UNITS,unit
+16,Egg,UNITS,unit

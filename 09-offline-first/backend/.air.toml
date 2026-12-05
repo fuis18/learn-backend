@@ -1,0 +1,41 @@
+# Air live-reload configuration. Used only by the dev overlay
+# (compose.dev.yaml), which bind-mounts backend/ at /app.
+# Full reference: https://github.com/air-verse/air
+
+root = "."
+
+# Binaries live OUTSIDE the bind mount, in container-local storage:
+# nothing lands in your repo on the host, and Air never watches its
+# own output (which would cause a rebuild loop).
+tmp_dir = "/tmp/air"
+
+[build]
+# Same shape as the production Containerfile build: static binary, no cgo
+# (alpine has no gcc anyway). `go build` downloads missing modules itself.
+cmd = "CGO_ENABLED=0 go build -o /tmp/air/server ."
+bin = "/tmp/air/server"
+
+# Debounce (ms): a save burst (formatter + editor write + go.mod touch)
+# collapses into one rebuild instead of three.
+delay = 1000
+
+# Graceful restart: SIGTERM first so the HTTP server and pgx pool can
+# settle, then SIGKILL after kill_delay. The default (no interrupt)
+# would SIGKILL directly and drop DB connections mid-query.
+send_interrupt = true
+kill_delay = "2s"
+
+# Rebuild when Go sources, SQL migrations or module files change.
+# A migration edit restarts the app and db.Migrate runs again on boot.
+# If the new build FAILS, air keeps the last working binary running:
+# your dev server stays up while you fix the code.
+include_ext = ["go", "sql", "mod", "sum"]
+exclude_dir = ["tmp", "vendor", "testdata", ".git", "migrations_bak"]
+
+[log]
+# Timestamp every line: useful to see HOW LONG each rebuild took.
+time = true
+
+[misc]
+# Remove /tmp/air when air exits cleanly (podman stop / down).
+clean_on_exit = true

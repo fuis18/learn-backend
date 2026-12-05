@@ -1,0 +1,68 @@
+button {
+  cursor: pointer;
+}
+
+button a {
+  height: 100%;
+  align-content: center;
+  padding-inline: 0.625rem;
+}
+
+main {
+  padding: 0 1rem;
+}
+
+.container-options {
+  display: grid;
+  grid-template-columns: 1fr min-content;
+  gap: 1rem;
+}
+
+.detail-master {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 1rem;
+}
+
+.registry-table,
+.products-table,
+.inventory-table,
+.ingredients-table,
+.sales-table,
+.recipes-table {
+  thead th,
+  tbody td {
+    justify-items: start;
+    text-align: start;
+    align-content: center;
+    padding-inline: 0.5rem;
+  }
+
+  tr {
+    display: grid;
+    gap: 1rem;
+  }
+}
+
+.registry-table tr {
+  grid-template-columns: min-content 5fr 4fr 10fr 4fr 4fr;
+}
+.products-table tr {
+  grid-template-columns: 1fr 2fr 1fr 1fr;
+}
+
+.inventory-table tr {
+  grid-template-columns: 1fr 2fr 1fr 1fr 1fr 1fr 1fr;
+}
+
+.ingredients-table tr {
+  grid-template-columns: 1fr 2fr 1fr 1fr 1fr 1fr;
+}
+
+.sales-table tr {
+  grid-template-columns: 1fr 2fr 2fr 1fr 1fr;
+}
+
+.recipes-table tr {
+  grid-template-columns: 2fr 1fr 1fr 1fr 1fr 1fr 1fr;
+}
