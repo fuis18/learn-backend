@@ -1,0 +1,19 @@
+# Grafana datasource provisioning, mounted read-only into the container.
+#
+# Prometheus is reached over the internal compose network
+# (http://prometheus:9090), so Grafana never has to leave the stack and no
+# dashboard query can be answered from outside it.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    # The stack owns this datasource: edit it from the compose file, not
+    # from the UI (a manual edit would not survive a container recreate).
+    editable: false
+    jsonData:
+      timeInterval: 15s # match scrape_interval, so rates look smooth

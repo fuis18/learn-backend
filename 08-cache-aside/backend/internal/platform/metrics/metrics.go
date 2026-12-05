@@ -163,6 +163,34 @@ var (
 		Name: "auth_failed_logins_total",
 		Help: "Total login attempts rejected for invalid credentials.",
 	})
+
+	// IngredientsCreated counts ingredients successfully created
+	// (POST /api/ingredients -> 201). Incremented by the ingredient service.
+	IngredientsCreated = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "ingredients_created_total",
+		Help: "Total ingredients created.",
+	})
+
+	// InventoryCreated counts inventory presentations successfully created
+	// (POST /api/inventory -> 201). Incremented by the inventory service.
+	InventoryCreated = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "inventory_created_total",
+		Help: "Total inventory items created.",
+	})
+
+	// UnitsCreated counts catalog units successfully created
+	// (POST /api/units -> 201). Incremented by the unit service.
+	UnitsCreated = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "units_created_total",
+		Help: "Total units created.",
+	})
+
+	// RecipesCreated counts recipes successfully created
+	// (POST /api/recipes -> 201). Incremented by the recipe service.
+	RecipesCreated = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "recipes_created_total",
+		Help: "Total recipes created.",
+	})
 )
 
 // ---- Database pool metrics ----

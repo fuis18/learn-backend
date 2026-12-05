@@ -126,7 +126,70 @@ the auth endpoints are public.
 ```sh
 # UI: targets, service discovery and the graph view (host browser)
 http://localhost:9090
+
+# the targets API (JSON): job, health and last scrape of every target
+curl http://localhost:9090/api/v1/targets
 ```
+
+Every metric is declared in one place: `backend/internal/platform/metrics/metrics.go`.
+The scrape target is a single one (`backend:8080`), so all routes are covered.
+
+| Group                   | Metrics                                                                  |
+| ----------------------- | ------------------------------------------------------------------------ |
+| HTTP (RED)              | `http_requests_total`, `http_request_duration_seconds`, `http_requests_in_flight` |
+| Business (products)     | `products_created_total`                                                 |
+| Business (sales)        | `sales_created_total`, `sale_total_amount`                               |
+| Business (catalog)      | `ingredients_created_total`, `inventory_created_total`, `units_created_total`, `recipes_created_total` |
+| Business (auth)         | `auth_registrations_total`, `auth_logins_total`, `auth_failed_logins_total` |
+| Database pool           | `db_pool_connections`, `db_pool_max_connections`                         |
+| Go runtime / process    | `go_*`, `process_*` (registered by the client library)                   |
+
+The HTTP metrics label every series with `route` (`GET /api/products/{id}`),
+never with the raw path, so ids do not multiply the number of series.
+Requests that match no route fall back to `unmatched`.
+
+Useful queries:
+
+```promql
+# requests per second by route
+sum by (route) (rate(http_requests_total[5m]))
+
+# error ratio: 5xx over the total
+sum(rate(http_requests_total{status=~"5.."}[5m]))
+  / sum(rate(http_requests_total[5m]))
+
+# p95 latency per route
+histogram_quantile(0.95,
+  sum by (route, le) (rate(http_request_duration_seconds_bucket[5m])))
+
+# products created in the last hour
+increase(products_created_total[1h])
+```
+
+## Grafana
+
+```sh
+# UI (host browser) — first login: admin / admin
+http://localhost:3000
+```
+
+Grafana starts with the Prometheus datasource already provisioned
+(`grafana/provisioning/datasources/prometheus.yml`), pointed at
+`http://prometheus:9090` over the internal network. It is bound to the host
+loopback, like Prometheus, so dashboards are never reachable from outside
+the machine.
+
+```sh
+# production stack
+podman-compose up prometheus grafana
+
+# development stack (same Grafana, dev backend metrics)
+podman-compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml up -d prometheus grafana
+```
+
+Dashboards are built from the UI on top of the metrics listed above; they
+live in the `grafana_data` volume, so they survive `down` (only
+`down -v` removes them).
 
 ## Tests
 

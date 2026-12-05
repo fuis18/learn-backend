@@ -215,16 +215,11 @@ const ProductForm = ({ product }: ProductFormProps) => {
               return (
                 <div
                   key={field.key}
-                  className="grid gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center rounded-lg border border-border p-2"
+                  className="grid gap-2 sm:grid-cols-[minmax(0,3fr)_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center rounded-lg border border-border p-2"
                 >
-                  <div className="min-w-0">
-                    <span className="text-xs text-muted-foreground mr-1">
-                      {lines[index]?.type === "recipe" ? "Plate" : "Pack"}
-                    </span>
-                    <span className="truncate">
-                      {lines[index]?.name ?? "—"}
-                    </span>
-                  </div>
+                  <span className="min-w-min truncate">
+                    {lines[index]?.name ?? "—"}
+                  </span>
 
                   <Input
                     type="number"

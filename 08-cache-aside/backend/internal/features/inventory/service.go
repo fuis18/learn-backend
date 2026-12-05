@@ -7,6 +7,7 @@ import (
 
 	"cache-aside/internal/platform/apperr"
 	"cache-aside/internal/platform/logger"
+	"cache-aside/internal/platform/metrics"
 )
 
 // Service holds the inventory business rules. It knows validation and the
@@ -72,6 +73,7 @@ func (s *Service) Create(ctx context.Context, in InventoryInput) (Inventory, err
 		slog.Float64("package_quantity", item.PackageQuantity),
 		slog.Int("unit_id", item.UnitID),
 	)
+	metrics.InventoryCreated.Inc()
 	return item, nil
 }
 

@@ -13,5 +13,5 @@ id,name,unit_type,primary_unit
 12,Tomato,MASA,g
 13,Vegetable oil,VOLUMEN,ml
 14,Evaporated milk,VOLUMEN,ml
-15,Lime,UNIDADES,u
-16,Egg,UNIDADES,u
+15,Lime,UNIDADES,unit
+16,Egg,UNIDADES,unit

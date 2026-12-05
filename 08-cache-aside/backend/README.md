@@ -23,10 +23,6 @@ backend/
 ├── main.go                       # composition root, the only place that wires slices
 └── internal/
     ├── features/                 # vertical slices, one folder per feature
-    │   ├── auth/                 # user/session (model · password · session · repository · service · handler)
-    │   ├── product/              # product.go (model) · repository · service · handler
-    │   ├── sales/                # sales.go (model)   · repository · service · handler
-    │   └── health/               #                     repository · service · handler
     └── platform/                 # cross-cutting, shared by every slice
         ├── apperr/               # error contract (kinds → status codes)
         ├── httpx/                # JSON in/out, {id}, error → response
@@ -51,7 +47,10 @@ what the API is made of; `platform/` is what every feature stands on.
    `Unauthorized` → 401, `NotFound` → 404, `Conflict` → 409, `Internal` → 500.
 4. **Services own the side effects of success.** Audit lines
    (`logger.From(ctx)`) and business metrics (`products_created_total`,
-   `sales_created_total`) fire only after the repository really committed.
+   `sales_created_total`, `ingredients_created_total`,
+   `inventory_created_total`, `units_created_total`,
+   `recipes_created_total`, `auth_*_total`) fire only after the repository
+   really committed.
 5. **Repositories own SQL and transactions.** They translate PostgreSQL
    signals into `apperr` (`23505` → conflict, `23503` → conflict,
    `ErrNoRows` → not found), keep the dynamic `WHERE`/`SET` builders and own

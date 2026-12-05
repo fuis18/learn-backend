@@ -13,12 +13,18 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import AlertDialog from "@/components/AlertDialog";
 import { useAlert } from "@/hooks/useAlert";
-import { getErrorMessage } from "@/lib/errors";
 import { listUnits } from "@/features/units";
-import type { Ingredient } from "../types/ingredients.types";
+import type { CreateIngredient, Ingredient } from "../types/ingredients.types";
 import { ingredientSchema } from "../types/ingredients.types";
 import { createIngredient } from "../api/ingredients.api";
 import { parseIngredientsFile } from "../utils/parseIngredientsFile";
+import {
+  formatImportError,
+  isAcceptedFile,
+  isBlankRow,
+  pick,
+  rowError,
+} from "@/lib/importFile";
 
 interface IngredientImportDialogProps {
   trigger?: ReactElement;
@@ -26,24 +32,7 @@ interface IngredientImportDialogProps {
   onImportSuccess?: () => void;
 }
 
-const ACCEPTED_EXTENSIONS = [".csv", ".xlsx", ".xls"];
-
-function isAcceptedFile(file: File): boolean {
-  return ACCEPTED_EXTENSIONS.some((ext) =>
-    file.name.toLowerCase().endsWith(ext),
-  );
-}
-
-function pick(row: Record<string, string>, ...keys: string[]): string {
-  const entries = Object.entries(row).map(
-    ([key, value]) => [key.trim().toLowerCase(), value] as const,
-  );
-  for (const key of keys) {
-    const found = entries.find(([name]) => name === key.toLowerCase());
-    if (found && String(found[1]).trim() !== "") return String(found[1]).trim();
-  }
-  return "";
-}
+const FALLBACK_ERROR = "Error importing ingredients. Check your file.";
 
 const IngredientImportDialog = ({
   trigger,
@@ -96,19 +85,25 @@ const IngredientImportDialog = ({
     setLoading(true);
     setError(null);
 
+    // Rows are validated and resolved first, then created: a bad row must not
+    // leave a half-imported catalog behind in the database.
+    let created = 0;
+
     try {
       const [rows, units] = await Promise.all([
         parseIngredientsFile(file),
         listUnits(),
       ]);
 
-      let imported = 0;
-      let skipped = 0;
       const seen = new Set(
         currentData.map((item) => item.name.trim().toLowerCase()),
       );
+      const pending: CreateIngredient[] = [];
+      let skipped = 0;
 
-      for (const row of rows) {
+      rows.forEach((row, index) => {
+        if (isBlankRow(row)) return;
+        const label = `Row ${index + 1} (${file.name})`;
         const name = pick(row, "name");
 
         // The unit can arrive as an id (unitId), as an abbreviation or name
@@ -138,8 +133,9 @@ const IngredientImportDialog = ({
               );
 
         if (!unit) {
-          throw new Error(
-            `Unknown unit "${unitValue || typeValue}" for ${name || "a row"}`,
+          throw rowError(
+            label,
+            `unknown unit "${unitValue || typeValue}" for ${name || "this row"}`,
           );
         }
 
@@ -147,22 +143,36 @@ const IngredientImportDialog = ({
         // every other unit of the type (kg, lb, taza...) is for inventory
         // presentations and recipe lines.
         if (!unit.isPrimary) {
-          throw new Error(
+          throw rowError(
+            label,
             `"${unit.abbreviation}" is not a primary unit. Ingredients are created in the base unit of their type (g, ml, u).`,
           );
         }
 
-        const parsed = ingredientSchema.parse({ name, unitId: unit.id });
-
-        const key = parsed.name.trim().toLowerCase();
-        if (seen.has(key)) {
-          skipped++;
-          continue;
+        const parsed = ingredientSchema.safeParse({
+          name,
+          unitId: unit.id,
+        });
+        if (!parsed.success) {
+          throw rowError(
+            label,
+            formatImportError(parsed.error, "invalid row"),
+          );
         }
 
-        await createIngredient(parsed);
+        const key = parsed.data.name.trim().toLowerCase();
+        if (seen.has(key)) {
+          skipped++;
+          return;
+        }
+
         seen.add(key);
-        imported++;
+        pending.push(parsed.data);
+      });
+
+      for (const ingredient of pending) {
+        await createIngredient(ingredient);
+        created++;
       }
 
       setOpen(false);
@@ -173,14 +183,17 @@ const IngredientImportDialog = ({
       show({
         variant: "success",
         title: "Import completed",
-        description: `${imported} ingredient(s) imported, ${skipped} skipped (duplicate names).`,
+        description: `${created} ingredient(s) imported, ${skipped} skipped (duplicate names).`,
       });
       onImportSuccess?.();
     } catch (err) {
-      setError(
-        getErrorMessage(err, "Error importing ingredients. Check your file."),
-      );
       console.error(err);
+      const message = formatImportError(err, FALLBACK_ERROR);
+      setError(
+        created > 0
+          ? `${message} ${created} ingredient(s) were already created; import again to add the rest (duplicates are skipped).`
+          : message,
+      );
     } finally {
       setLoading(false);
     }

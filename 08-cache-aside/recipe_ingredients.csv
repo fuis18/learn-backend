@@ -2,7 +2,7 @@ recipe,position,ingredient,quantity,unit,line_total,notes,optional
 White Rice,1,Rice,500,g,0.75,well rinsed,false
 White Rice,2,Salt,5,g,0.00,to taste,true
 Classic Ceviche,1,Fish fillet,600,g,5.34,"fresh, sushi-grade",false
-Classic Ceviche,2,Lime,10,u,1.40,juice only,false
+Classic Ceviche,2,Lime,10,unit,1.40,juice only,false
 Classic Ceviche,3,Red onion,200,g,0.24,,false
 Classic Ceviche,4,Cilantro,30,g,0.18,stems and leaves,false
 Classic Ceviche,5,Salt,8,g,0.01,to taste,true

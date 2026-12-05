@@ -8,6 +8,7 @@ import (
 
 	"cache-aside/internal/platform/apperr"
 	"cache-aside/internal/platform/logger"
+	"cache-aside/internal/platform/metrics"
 )
 
 // repository is the narrow surface the service needs. The concrete
@@ -74,6 +75,7 @@ func (s *Service) Create(ctx context.Context, in IngredientInput) (Ingredient, e
 		slog.String("name", created.Name),
 		slog.Int("unit_id", created.UnitID),
 	)
+	metrics.IngredientsCreated.Inc()
 	return created, nil
 }
 

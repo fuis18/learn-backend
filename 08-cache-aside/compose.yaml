@@ -76,6 +76,22 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # Grafana reads the provisioned Prometheus datasource (see
+  # ./grafana/provisioning) and is bound to the host loopback only, so
+  # dashboards stay private exactly like the Prometheus UI.
+  grafana:
+    image: docker.io/grafana/grafana:13.3.0
+    container_name: learn-backend-08-grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    networks: [internal]
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
   # Prometheus scrapes the backend over the internal network (backend:8080).
   # /metrics is never published through nginx/Anubis: the UI is bound to the
   # host loopback only, so metrics and dashboards stay private.
@@ -116,4 +132,5 @@ volumes:
   # each .env file provides its own PGDATA_VOLUME.
   pgdata:
     name: "${PGDATA_VOLUME:?PGDATA_VOLUME is missing: use --env-file .env (prod) or .env.dev (dev)}"
+  grafana_data:
   promdata:

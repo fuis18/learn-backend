@@ -17,9 +17,6 @@ const priceFormatter = new Intl.NumberFormat("en-US", {
 });
 
 export const ingredientColumns = columnHelper.columns([
-  columnHelper.accessor("id", {
-    header: "ID",
-  }),
   columnHelper.accessor("name", {
     header: "Ingredient",
   }),

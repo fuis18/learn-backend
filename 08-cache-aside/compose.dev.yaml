@@ -13,6 +13,8 @@
 #     -> postgres -> backend-dev(air) -> vite        SPA on http://localhost:5173
 #   podman-compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml up -d backend-dev prometheus
 #     -> postgres -> backend-dev(air) -> prometheus  hack on Go with live metrics
+#   podman-compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml up -d prometheus grafana
+#     -> prometheus -> grafana                        dashboards on http://localhost:3000
 #
 # Ask for services by name: a bare `up -d` would also start the production
 # `backend`, `nginx` and `anubis` services declared in compose.yaml.

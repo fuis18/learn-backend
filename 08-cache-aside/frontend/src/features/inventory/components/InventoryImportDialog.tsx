@@ -13,13 +13,19 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import AlertDialog from "@/components/AlertDialog";
 import { useAlert } from "@/hooks/useAlert";
-import { getErrorMessage } from "@/lib/errors";
 import { listIngredients } from "@/features/ingredients";
 import { listUnits } from "@/features/units";
-import type { Inventory } from "../types/inventory.types";
+import type { CreateInventory, Inventory } from "../types/inventory.types";
 import { inventorySchema } from "../types/inventory.types";
 import { createInventory } from "../api/inventory.api";
 import { parseInventoryFile } from "../utils/parseInventoryFile";
+import {
+  formatImportError,
+  isAcceptedFile,
+  isBlankRow,
+  pick,
+  rowError,
+} from "@/lib/importFile";
 
 interface InventoryImportDialogProps {
   trigger?: ReactElement;
@@ -27,24 +33,7 @@ interface InventoryImportDialogProps {
   onImportSuccess?: () => void;
 }
 
-const ACCEPTED_EXTENSIONS = [".csv", ".xlsx", ".xls"];
-
-function isAcceptedFile(file: File): boolean {
-  return ACCEPTED_EXTENSIONS.some((ext) =>
-    file.name.toLowerCase().endsWith(ext),
-  );
-}
-
-function pick(row: Record<string, string>, ...keys: string[]): string {
-  const entries = Object.entries(row).map(
-    ([key, value]) => [key.trim().toLowerCase(), value] as const,
-  );
-  for (const key of keys) {
-    const found = entries.find(([name]) => name === key.toLowerCase());
-    if (found && String(found[1]).trim() !== "") return String(found[1]).trim();
-  }
-  return "";
-}
+const FALLBACK_ERROR = "Error importing inventory. Check your file.";
 
 const InventoryImportDialog = ({
   trigger,
@@ -97,6 +86,10 @@ const InventoryImportDialog = ({
     setLoading(true);
     setError(null);
 
+    // Rows are validated and resolved first, then created: a bad row must not
+    // leave a half-imported catalog behind in the database.
+    let created = 0;
+
     try {
       const [rows, ingredients, units] = await Promise.all([
         parseInventoryFile(file),
@@ -104,13 +97,16 @@ const InventoryImportDialog = ({
         listUnits(),
       ]);
 
-      let imported = 0;
-      let skipped = 0;
       const seen = new Set(
         currentData.map((item) => item.name.trim().toLowerCase()),
       );
+      const pending: CreateInventory[] = [];
+      let skipped = 0;
 
-      for (const row of rows) {
+      rows.forEach((row, index) => {
+        if (isBlankRow(row)) return;
+        const label = `Row ${index + 1} (${file.name})`;
+
         const ingredientValue = pick(
           row,
           "ingredientId",
@@ -121,12 +117,14 @@ const InventoryImportDialog = ({
           ? ingredients.find((item) => item.id === Number(ingredientValue))
           : ingredients.find(
               (item) =>
-                item.name.trim().toLowerCase() === ingredientValue.toLowerCase(),
+                item.name.trim().toLowerCase() ===
+                ingredientValue.toLowerCase(),
             );
 
         if (!ingredient) {
-          throw new Error(
-            `Unknown ingredient "${ingredientValue}" for ${pick(row, "name") || "a row"}`,
+          throw rowError(
+            label,
+            `unknown ingredient "${ingredientValue}" for ${pick(row, "name") || "this row"}`,
           );
         }
 
@@ -139,7 +137,7 @@ const InventoryImportDialog = ({
                 item.name.toLowerCase() === unitValue.toLowerCase(),
             );
 
-        const parsed = inventorySchema.parse({
+        const parsed = inventorySchema.safeParse({
           name: pick(row, "name"),
           price: pick(row, "price"),
           stock: pick(row, "stock"),
@@ -147,16 +145,23 @@ const InventoryImportDialog = ({
           packageQuantity: pick(row, "packageQuantity", "quantity") || 1,
           unitId: unit?.id ?? ingredient.unitId,
         });
-
-        const key = parsed.name.trim().toLowerCase();
-        if (seen.has(key)) {
-          skipped++;
-          continue;
+        if (!parsed.success) {
+          throw rowError(label, formatImportError(parsed.error, "invalid row"));
         }
 
-        await createInventory(parsed);
+        const key = parsed.data.name.trim().toLowerCase();
+        if (seen.has(key)) {
+          skipped++;
+          return;
+        }
+
         seen.add(key);
-        imported++;
+        pending.push(parsed.data);
+      });
+
+      for (const item of pending) {
+        await createInventory(item);
+        created++;
       }
 
       setOpen(false);
@@ -167,14 +172,17 @@ const InventoryImportDialog = ({
       show({
         variant: "success",
         title: "Import completed",
-        description: `${imported} presentation(s) imported, ${skipped} skipped (duplicate names).`,
+        description: `${created} presentation(s) imported, ${skipped} skipped (duplicate names).`,
       });
       onImportSuccess?.();
     } catch (err) {
-      setError(
-        getErrorMessage(err, "Error importing inventory. Check your file."),
-      );
       console.error(err);
+      const message = formatImportError(err, FALLBACK_ERROR);
+      setError(
+        created > 0
+          ? `${message} ${created} presentation(s) were already created; import again to add the rest (duplicates are skipped).`
+          : message,
+      );
     } finally {
       setLoading(false);
     }

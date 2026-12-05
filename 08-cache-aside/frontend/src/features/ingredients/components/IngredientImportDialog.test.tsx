@@ -1,5 +1,7 @@
 import { fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/utils";
 import type { Ingredient } from "../types/ingredients.types";
@@ -76,9 +78,7 @@ function csvFile(text: string, name = "ingredients.csv"): File {
 }
 
 function selectFile(file: File) {
-  const input = document.querySelector<HTMLInputElement>(
-    'input[type="file"]',
-  );
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]');
   expect(input).not.toBeNull();
   fireEvent.change(input!, { target: { files: [file] } });
 }
@@ -124,11 +124,11 @@ describe("IngredientImportDialog", () => {
 
     await userEvent.click(importButton);
 
+    expect(await screen.findByText("Import completed")).toBeInTheDocument();
     expect(
-      await screen.findByText("Import completed"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("2 ingredient(s) imported, 2 skipped (duplicate names)."),
+      screen.getByText(
+        "2 ingredient(s) imported, 2 skipped (duplicate names).",
+      ),
     ).toBeInTheDocument();
 
     expect(ingredientsApi.createIngredient).toHaveBeenCalledTimes(2);
@@ -188,9 +188,12 @@ describe("IngredientImportDialog", () => {
 
     await userEvent.click(importButton);
 
+    // The real reason (with the row number) replaces the generic fallback:
+    // hiding it made every failed import look the same.
     expect(
-      await screen.findByText("Error importing ingredients. Check your file."),
+      await screen.findByText(/is not a primary unit/),
     ).toBeInTheDocument();
+    expect(screen.getByText(/Row 1 \(ingredients\.csv\)/)).toBeInTheDocument();
 
     // The dialog stays open so the user can fix the file.
     expect(screen.getByText("Import ingredients")).toBeInTheDocument();
@@ -212,5 +215,22 @@ describe("IngredientImportDialog", () => {
       await screen.findByText("Unsupported format. Use .csv, .xlsx or .xls"),
     ).toBeInTheDocument();
     expect(ingredientsApi.createIngredient).not.toHaveBeenCalled();
+  });
+
+  it("imports the committed seed catalog file end to end", async () => {
+    const importButton = await renderOpenDialog();
+
+    const seedPath = path.resolve(
+      import.meta.dirname,
+      "../../../../../ingredients.csv",
+    );
+    const text = readFileSync(seedPath, "utf8");
+    const expected = text.trim().split("\n").length - 1;
+
+    selectFile(new File([text], "ingredients.csv", { type: "text/csv" }));
+    await userEvent.click(importButton);
+
+    expect(await screen.findByText("Import completed")).toBeInTheDocument();
+    expect(ingredientsApi.createIngredient).toHaveBeenCalledTimes(expected);
   });
 });
