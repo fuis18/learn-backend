@@ -44,8 +44,7 @@ const rice: Ingredient = {
   name: "Rice",
   unitId: gram.id,
   unit: gram,
-  pricePerUnit: 0.002,
-  presentationCount: 1,
+  unitCost: 0.002,
 };
 
 const egg: Ingredient = {
@@ -53,8 +52,7 @@ const egg: Ingredient = {
   name: "Egg",
   unitId: unit.id,
   unit,
-  pricePerUnit: 0.15,
-  presentationCount: 1,
+  unitCost: 0.15,
 };
 
 const ingredients = [rice, egg];

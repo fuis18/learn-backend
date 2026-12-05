@@ -6,6 +6,6 @@ import type { NavItem } from "@/components/Header";
  * feature config instead of being hardcoded in the shell.
  */
 export const adminNavItems: NavItem[] = [
-  { label: "Sale reports", to: "/sale-reports" },
   { label: "Suppliers", to: "/suppliers" },
+  { label: "Sale reports", to: "/sale-reports" },
 ];

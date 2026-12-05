@@ -1,12 +1,17 @@
 import { apiFetch } from "@/lib/api";
-import type { CreateInventory, Inventory } from "../types/inventory.types";
+import type {
+  CreateInventory,
+  Inventory,
+  Quote,
+  StockInput,
+} from "../types/inventory.types";
 
 const RESOURCE = "/inventory";
 
 // GET /api/inventory
 export const listInventory = () => apiFetch<Inventory[]>(RESOURCE);
 
-// GET /api/inventory?like=soda → inventory whose name contains "soda" (server caps at 20)
+// GET /api/inventory?like=flour → stock rows whose name contains "flour" (server caps at 20)
 export const getInventoryByLike = (name: string) =>
   apiFetch<Inventory[]>(`${RESOURCE}?like=${encodeURIComponent(name)}`);
 
@@ -24,6 +29,30 @@ export const updateInventory = (id: number, data: Partial<CreateInventory>) =>
     method: "PATCH",
     body: JSON.stringify(data),
   });
+
+// POST /api/inventory/{id}/stock → 200 with the row after the addition.
+// The quantity is measured in unitId (the ingredient's own unit when 0/absent)
+// and converted to it before being summed.
+export const addInventoryStock = (id: number, data: StockInput) =>
+  apiFetch<Inventory>(`${RESOURCE}/${id}/stock`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+// GET /api/inventory/quote?ingredientId=&quantity=&unitId= → the supplier
+// comparison for buying that much of that ingredient, ordered by score
+// (total price balanced with the leftover), the winner flagged. unitId is
+// optional — the quantity is read in the ingredient's own unit when absent.
+export const quoteInventory = (
+  ingredientId: number,
+  quantity: number,
+  unitId?: number,
+) =>
+  apiFetch<Quote>(
+    `${RESOURCE}/quote?ingredientId=${ingredientId}&quantity=${quantity}${
+      unitId ? `&unitId=${unitId}` : ""
+    }`,
+  );
 
 // DELETE /api/inventory/{id} → 204
 export const deleteInventory = (id: number) =>

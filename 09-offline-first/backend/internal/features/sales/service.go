@@ -161,6 +161,23 @@ func (s *Service) CreateReport(ctx context.Context, id int, reason string) (Sale
 	return report, nil
 }
 
+// GetReport returns the stored report of a sale. A sale without a report is
+// a KindNotFound ("report not found"), the normal answer to "is this sale
+// reported?" — not a server failure.
+func (s *Service) GetReport(ctx context.Context, id int) (SaleReport, error) {
+	return s.repo.GetReport(ctx, id)
+}
+
+// DeleteReport cancels the user's own report before an admin reviews it.
+// Cancelling twice (or never reporting at all) is a KindNotFound.
+func (s *Service) DeleteReport(ctx context.Context, id int) error {
+	if err := s.repo.DeleteReport(ctx, id); err != nil {
+		return err
+	}
+	logger.From(ctx).Info("sale report cancelled", slog.Int("sale_id", id))
+	return nil
+}
+
 // Delete removes a sale with its items and report.
 func (s *Service) Delete(ctx context.Context, id int) error {
 	if err := s.repo.Delete(ctx, id); err != nil {

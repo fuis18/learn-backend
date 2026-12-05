@@ -2,6 +2,7 @@ import {
   columnVisibilityFeature,
   createPaginatedRowModel,
   createSortedRowModel,
+  rowExpandingFeature,
   rowPaginationFeature,
   rowSortingFeature,
   sortFn_alphanumeric,
@@ -11,6 +12,7 @@ import {
 export const features = tableFeatures({
   rowSortingFeature,
   rowPaginationFeature,
+  rowExpandingFeature,
   columnVisibilityFeature,
   sortedRowModel: createSortedRowModel(),
   paginatedRowModel: createPaginatedRowModel(),

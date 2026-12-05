@@ -29,7 +29,7 @@ const toItemRows = (product: Product) =>
     product_code: product.code,
     product_name: product.name,
     line_type: item.lineType,
-    item: item.recipeName ?? item.inventoryName ?? "",
+    item: item.recipeName ?? item.ingredientName ?? "",
     quantity: item.quantity,
     unit_price: item.unitPrice,
     line_total: item.lineTotal,

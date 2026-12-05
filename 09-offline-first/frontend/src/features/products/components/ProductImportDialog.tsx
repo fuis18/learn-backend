@@ -15,7 +15,7 @@ import { Label } from "@/components/ui/label";
 import AlertDialog from "@/components/AlertDialog";
 import { useAlert } from "@/hooks/useAlert";
 import { listRecipes } from "@/features/recipes/api/recipes.api";
-import { listInventory } from "@/features/inventory/api/inventory.api";
+import { listIngredients } from "@/features/ingredients";
 import type { Product } from "../types/products.types";
 import { createProduct } from "../api/products.api";
 import {
@@ -133,15 +133,15 @@ const ProductImportDialog = ({
               items: itemsFile as File,
             });
 
-      const [recipes, inventory] = await Promise.all([
+      const [recipes, ingredients] = await Promise.all([
         listRecipes(),
-        listInventory(),
+        listIngredients(),
       ]);
 
       const { pending, skipped } = buildProductImports(rows, {
         currentData,
         recipes,
-        inventory,
+        ingredients,
         labels:
           mode === "excel"
             ? { products: "Products sheet", items: "ProductItems sheet" }

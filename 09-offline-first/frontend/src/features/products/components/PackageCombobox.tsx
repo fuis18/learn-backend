@@ -5,7 +5,7 @@ import {
   ComboboxItem,
   ComboboxList,
 } from "@/components/ui/combobox";
-import { getInventoryByLike } from "@/features/inventory/api/inventory.api";
+import { getIngredientByLike } from "@/features/ingredients";
 import { getRecipeByLike } from "@/features/recipes/api/recipes.api";
 import { CURRENCY_FORMATTERS } from "@/config";
 import { useEffect, useRef, useState } from "react";
@@ -15,12 +15,14 @@ const priceFormatter = CURRENCY_FORMATTERS.USD;
 
 /**
  * Unified picker for a bundle line: as the user types, it searches recipes
- * (GET /api/recipes?like=) and inventory (GET /api/inventory?like=) in
- * parallel and shows the merged results, each tagged with its type. Selecting
- * one calls onSelect with a PackageOption the form turns into a bundle line.
+ * (GET /api/recipes?like=) and ingredients (GET /api/ingredients?like=)
+ * in parallel and shows the merged results, each tagged with its type.
+ * Selecting one calls onSelect with a PackageOption the form turns into a
+ * bundle line.
  *
  * This mirrors the registry NameRow pattern (server-side ?like= search) but
- * across two catalogs at once, since a product can mix plates and packs.
+ * across two catalogs at once, since a product can mix plates and sellable
+ * units (a soda: bought by quantity, sold by the unit).
  */
 export interface PackageComboboxProps {
   disabled?: boolean;
@@ -89,25 +91,25 @@ const PackageCombobox = ({
             onErrorRef.current?.(err);
             return null;
           }),
-        getInventoryByLike(term)
+        getIngredientByLike(term)
           .then((rows) =>
             rows.map<PackageOption>((i) => ({
-              type: "inventory",
+              type: "ingredient",
               id: i.id,
               name: i.name,
-              price: i.price,
+              price: i.unitCost,
             })),
           )
           .catch((err) => {
             onErrorRef.current?.(err);
             return null;
           }),
-      ]).then(([recipes, inventory]) => {
+      ]).then(([recipes, ingredients]) => {
         if (seq < lastAppliedRef.current) return; // a newer answer already landed
         lastAppliedRef.current = seq;
         // A failed side reported its error above; the other side's results
         // still show so a transient failure cannot blank the dropdown.
-        setItems([...(recipes ?? []), ...(inventory ?? [])]);
+        setItems([...(recipes ?? []), ...(ingredients ?? [])]);
       });
     }, 250);
 
@@ -148,7 +150,7 @@ const PackageCombobox = ({
               <div className="flex justify-between w-full">
                 <span>
                   <span className="text-xs text-muted-foreground mr-1">
-                    {item.type === "recipe" ? "Plate" : "Pack"}
+                    {item.type === "recipe" ? "Plate" : "Unit"}
                   </span>
                   {item.name}
                 </span>

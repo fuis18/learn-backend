@@ -65,12 +65,16 @@ func (r *Repository) Get(ctx context.Context, id int) (Unit, error) {
 	return u, nil
 }
 
-// InUse reports whether an ingredient, inventory presentation or recipe
+// InUse reports whether an ingredient, a supplier presentation or a recipe
 // ingredient references the unit.
+//
+// inventory is NOT queried: a pantry row stores its quantity already
+// converted to the ingredient's own unit, so it uses the unit through the
+// ingredient (which this query already checks).
 func (r *Repository) InUse(ctx context.Context, id int) (bool, error) {
 	var used bool
 	err := r.pool.QueryRow(ctx, `SELECT
-                EXISTS(SELECT 1 FROM inventory WHERE unit_id = $1)
+                EXISTS(SELECT 1 FROM presentations WHERE unit_id = $1)
                 OR EXISTS(SELECT 1 FROM ingredients WHERE unit_id = $1)
                 OR EXISTS(SELECT 1 FROM recipe_ingredients WHERE unit_id = $1)`, id).
 		Scan(&used)
@@ -174,15 +178,22 @@ func (r *Repository) Update(ctx context.Context, id int, patch UnitPatch) (Unit,
 }
 
 // recipeSeedsByUnit returns the recipes whose conversion depends on the given
-// unit: the recipe line unit, the ingredient's base unit or the unit of an
-// inventory presentation. The cost helper expands them to their ancestors.
+// unit: the recipe line unit, the ingredient's base unit or the unit of a
+// supplier presentation (best_presentation_line_cost converts the package
+// size through the presentation's unit). The cost helper expands them to
+// their ancestors. inventory is not part of it: its quantity is stored in
+// the ingredient's unit, already covered by ing.unit_id.
 func recipeSeedsByUnit(ctx context.Context, tx pgx.Tx, unitID int) ([]int, error) {
 	rows, err := tx.Query(ctx,
 		`SELECT DISTINCT ri.recipe_id
                  FROM recipe_ingredients ri
                  JOIN ingredients ing ON ing.id = ri.ingredient_id
-                 JOIN inventory i ON i.ingredient_id = ing.id
-                 WHERE ri.unit_id = $1 OR ing.unit_id = $1 OR i.unit_id = $1`, unitID)
+                 WHERE ri.unit_id = $1
+                    OR ing.unit_id = $1
+                    OR EXISTS (
+                        SELECT 1 FROM presentations p
+                        WHERE p.ingredient_id = ing.id AND p.unit_id = $1
+                    )`, unitID)
 	if err != nil {
 		return nil, apperr.Internal("find recipes using unit", err)
 	}
@@ -202,8 +213,8 @@ func recipeSeedsByUnit(ctx context.Context, tx pgx.Tx, unitID int) ([]int, error
 	return ids, nil
 }
 
-// Delete removes a unit. A unit referenced by inventory or a recipe is a
-// KindConflict; an id nobody has is a KindNotFound.
+// Delete removes a unit. A unit referenced by an ingredient, a presentation
+// or a recipe line is a KindConflict; an id nobody has is a KindNotFound.
 func (r *Repository) Delete(ctx context.Context, id int) error {
 	tag, err := r.pool.Exec(ctx, `DELETE FROM units WHERE id = $1`, id)
 	if db.IsForeignKeyViolation(err) {

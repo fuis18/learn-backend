@@ -139,10 +139,8 @@ const InventoryImportDialog = ({
 
         const parsed = inventorySchema.safeParse({
           name: pick(row, "name"),
-          price: pick(row, "price"),
-          stock: pick(row, "stock"),
           ingredientId: ingredient.id,
-          packageQuantity: pick(row, "packageQuantity", "quantity") || 1,
+          quantity: pick(row, "quantity", "stock") || 0,
           unitId: unit?.id ?? ingredient.unitId,
         });
         if (!parsed.success) {
@@ -167,12 +165,10 @@ const InventoryImportDialog = ({
       setOpen(false);
       setFile(null);
       void queryClient.invalidateQueries({ queryKey: ["inventory"] });
-      void queryClient.invalidateQueries({ queryKey: ["ingredients"] });
-      void queryClient.invalidateQueries({ queryKey: ["recipes"] });
       show({
         variant: "success",
         title: "Import completed",
-        description: `${created} presentation(s) imported, ${skipped} skipped (duplicate names).`,
+        description: `${created} stock row(s) imported, ${skipped} skipped (duplicate names).`,
       });
       onImportSuccess?.();
     } catch (err) {
@@ -180,7 +176,7 @@ const InventoryImportDialog = ({
       const message = formatImportError(err, FALLBACK_ERROR);
       setError(
         created > 0
-          ? `${message} ${created} presentation(s) were already created; import again to add the rest (duplicates are skipped).`
+          ? `${message} ${created} stock row(s) were already created; import again to add the rest (duplicates are skipped).`
           : message,
       );
     } finally {

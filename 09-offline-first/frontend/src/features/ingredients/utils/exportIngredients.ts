@@ -2,16 +2,9 @@ import { saveFileAs } from "@/lib/saveFile";
 import { listIngredients } from "../api/ingredients.api";
 
 // The columns mirror what the import dialog understands (unitId / unit /
-// unit_type), so an exported file can be imported back as-is.
-const COLUMNS = [
-  "id",
-  "name",
-  "unitId",
-  "unit",
-  "unit_type",
-  "price_per_unit",
-  "presentation_count",
-] as const;
+// unit_type), so an exported file can be imported back as-is. unit_cost is
+// the derived cost of one unit through the best supplier presentation.
+const COLUMNS = ["id", "name", "unitId", "unit", "unit_type", "unit_cost"] as const;
 
 const toExportRow = (item: Awaited<ReturnType<typeof listIngredients>>[number]) => ({
   id: item.id,
@@ -19,8 +12,7 @@ const toExportRow = (item: Awaited<ReturnType<typeof listIngredients>>[number]) 
   unitId: item.unitId,
   unit: item.unit.abbreviation,
   unit_type: item.unit.unitType,
-  price_per_unit: item.pricePerUnit,
-  presentation_count: item.presentationCount,
+  unit_cost: item.unitCost,
 });
 
 export async function exportIngredientsCsv(): Promise<string | null> {

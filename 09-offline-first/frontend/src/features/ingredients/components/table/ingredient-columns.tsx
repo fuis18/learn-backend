@@ -6,16 +6,9 @@ import DeleteRow from "./DeleteRow";
 
 const columnHelper = createColumnHelper<DataTableFeatures, Ingredient>();
 
-// Ingredient prices are per base unit and are usually fractions of a dollar
-// (for example $0.0016 per gram), so the regular 2-decimal currency format
-// would hide the value. Show up to 6 decimals instead.
-const priceFormatter = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 6,
-});
-
+// The ingredient catalog keeps only the identity fields: name and the unit
+// it is measured in. Pricing lives with the supplier presentations and is
+// computed per recipe/product line, so no price column belongs here.
 export const ingredientColumns = columnHelper.columns([
   columnHelper.accessor("name", {
     header: "Ingredient",
@@ -24,14 +17,6 @@ export const ingredientColumns = columnHelper.columns([
     id: "unit",
     header: "Unit",
     cell: (info) => info.row.original.unit.abbreviation,
-  }),
-  columnHelper.accessor("pricePerUnit", {
-    header: "Price / unit",
-    cell: (info) =>
-      `${priceFormatter.format(info.getValue())} / ${info.row.original.unit.abbreviation}`,
-  }),
-  columnHelper.accessor("presentationCount", {
-    header: "Presentations",
   }),
   columnHelper.display({
     id: "actions",

@@ -69,8 +69,7 @@ const existingIngredient = (
   name,
   unitId: definition.id,
   unit: definition,
-  pricePerUnit: 0.002,
-  presentationCount: 1,
+  unitCost: 0.002,
 });
 
 function csvFile(text: string, name = "ingredients.csv"): File {

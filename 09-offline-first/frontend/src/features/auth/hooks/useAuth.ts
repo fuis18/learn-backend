@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-query";
 
 import { ApiError } from "@/lib/api";
+import { markNoSession, markSessionAlive } from "@/lib/session";
 import {
   getCurrentUser,
   loginUser,
@@ -26,14 +27,14 @@ function clearBusinessQueries(queryClient: QueryClient) {
 /**
  * Current session.
  *
- * On a fresh page load there is no access token in memory; the first call
- * to /api/auth/me will 401 and apiFetch will silently try to refresh it
- * using the HttpOnly refresh cookie. If the refresh succeeds, the retry
- * of /api/auth/me goes through with the new bearer and returns the user.
- * If the refresh fails (no cookie, expired cookie), useMe returns null
- * and the auth guard sends the user to /login.
+ * On a fresh page load there is no access token in memory; apiFetch
+ * refreshes BEFORE calling /api/auth/me using the HttpOnly refresh
+ * cookie, so a logged-in reload is refresh 200 → me 200 with no 401 in
+ * the console. If the session is already known to be dead (previous
+ * logout or expired refresh), apiFetch answers null without any request
+ * and the guard sends the user to /login — again with zero requests.
  *
- * A 401 here is therefore not an error: it simply means "not logged in".
+ * A null result therefore means "not logged in", never an error.
  * Any other failure is propagated so the guard can show a retry screen.
  */
 export function useMe() {
@@ -64,6 +65,7 @@ export function useLogin() {
       setToken(resp.access_token, resp.expires_in);
       queryClient.setQueryData(AUTH_ME_KEY, resp.user);
       clearBusinessQueries(queryClient);
+      markSessionAlive();
     },
   });
 }
@@ -78,6 +80,7 @@ export function useRegister() {
       setToken(resp.access_token, resp.expires_in);
       queryClient.setQueryData(AUTH_ME_KEY, resp.user);
       clearBusinessQueries(queryClient);
+      markSessionAlive();
     },
   });
 }
@@ -95,6 +98,9 @@ export function useLogout() {
       clearToken();
       clearBusinessQueries(queryClient);
       queryClient.setQueryData(AUTH_ME_KEY, null);
+      // The cookie is gone (or about to be): the next page load must
+      // not fire a doomed refresh + /auth/me pair just to find out.
+      markNoSession();
     },
   });
 }

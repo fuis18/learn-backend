@@ -55,12 +55,15 @@ function Router() {
             <Route element={<AdminApp />}>
               {/* Sale reports is the default admin screen (it was the
                   default tab before these became real routes). */}
-              <Route path="/" element={<Navigate to="/sale-reports" replace />} />
+              <Route path="/" element={<Navigate to="/suppliers" replace />} />
               <Route path="/sale-reports" element={<SaleReportsPage />} />
               <Route path="/suppliers" element={<SuppliersPage />} />
               {/* Fallback inside the admin shell: anything else stays on the
                   admin home rather than escaping to the main app. */}
-              <Route path="*" element={<Navigate to="/sale-reports" replace />} />
+              <Route
+                path="*"
+                element={<Navigate to="/sale-reports" replace />}
+              />
             </Route>
           ) : (
             <Route element={<App />}>

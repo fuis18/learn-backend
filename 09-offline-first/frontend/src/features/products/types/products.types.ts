@@ -10,17 +10,18 @@ export interface ProductsTableProps {
 
 /* ---------- Entity ---------- */
 // A product is a bundle (package): a header (code + name) plus a list of
-// items, each pointing to a recipe (a plate) or an inventory presentation
-// (a pack of sodas). Price is derived: the sum of (unitPrice × quantity) of
-// its items. The registry and sales slices keep working because the product
-// still exposes code, name and a (derived) price.
+// items, each pointing to a recipe (a plate) or an ingredient (a sellable
+// unit, like a soda: bought by quantity, sold by the unit). Price is
+// derived: the sum of the line costs of its items. The registry and sales
+// slices keep working because the product still exposes code, name and a
+// (derived) price.
 export interface ProductItem {
   id: number;
-  lineType: "recipe" | "inventory";
+  lineType: "recipe" | "ingredient";
   recipeId: number;
   recipeName?: string;
-  inventoryId: number;
-  inventoryName?: string;
+  ingredientId: number;
+  ingredientName?: string;
   quantity: number;
   unitPrice: number;
   lineTotal: number;
@@ -35,9 +36,9 @@ export interface Product {
 }
 
 export interface ProductItemInput {
-  lineType: "recipe" | "inventory";
+  lineType: "recipe" | "ingredient";
   recipeId: number;
-  inventoryId: number;
+  ingredientId: number;
   quantity: number;
 }
 
@@ -59,9 +60,9 @@ const optionalCode = z.preprocess(
 );
 
 const itemSchema = z.object({
-  lineType: z.enum(["recipe", "inventory"]),
+  lineType: z.enum(["recipe", "ingredient"]),
   recipeId: z.coerce.number().int().nonnegative(),
-  inventoryId: z.coerce.number().int().nonnegative(),
+  ingredientId: z.coerce.number().int().nonnegative(),
   quantity: z.coerce.number().positive("Quantity must be > 0"),
 });
 
@@ -75,10 +76,12 @@ export type ProductFormInput = z.input<typeof productSchema>;
 export type ProductFormValues = z.output<typeof productSchema>;
 
 /* ---------- Combobox option ---------- */
-// A unified search result: a recipe or an inventory presentation the user can
-// pick to add a line to a bundle. price is the unit price the line will use.
+// A unified search result: a recipe (a plate) or an ingredient (a sellable
+// unit) the user can pick to add a line to a bundle. price is the unit
+// price the line will use (the recipe total or the ingredient's current
+// unit cost through the best presentation).
 export interface PackageOption {
-  type: "recipe" | "inventory";
+  type: "recipe" | "ingredient";
   id: number;
   name: string;
   price: number;

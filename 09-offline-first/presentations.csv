@@ -1,0 +1,23 @@
+supplier,ingredient,package_quantity,unit,price
+Molino Andino,Rice,5,kg,7.50
+Molino Andino,Rice,1,lb,0.85
+Molino Andino,Chicken breast,1,lb,2.20
+Molino Andino,Chicken breast,1,kg,4.90
+Molino Andino,Chicken breast,2,kg,8.90
+Molino Andino,Egg,1,dozen,2.85
+Molino Andino,Egg,1,unit,0.28
+Molino Andino,Lime,1,dozen,1.68
+Molino Andino,Lime,1,unit,0.16
+Distribuidora Lima,Red onion,1,kg,1.20
+Distribuidora Lima,Garlic,250,g,1.60
+Distribuidora Lima,Cilantro,100,g,0.60
+Distribuidora Lima,Yellow potato,3,kg,2.70
+Distribuidora Lima,Tomato,1,kg,1.40
+Distribuidora Lima,Salt,1,kg,0.95
+Distribuidora Lima,Black pepper,100,g,3.50
+Distribuidora Lima,Butter,200,g,2.40
+Mercado Mayorista,Fish fillet,1,kg,8.90
+Mercado Mayorista,Beef sirloin,1,kg,9.80
+Mercado Mayorista,Vegetable oil,1,l,3.20
+Mercado Mayorista,Vegetable oil,1,gal,11.90
+Mercado Mayorista,Evaporated milk,400,ml,1.25

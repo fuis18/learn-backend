@@ -6,11 +6,9 @@ const COLUMNS = [
   "name",
   "ingredientId",
   "ingredientName",
-  "packageQuantity",
+  "quantity",
   "unitId",
   "unit",
-  "price",
-  "stock",
 ] as const;
 
 const toExportRow = (item: Awaited<ReturnType<typeof listInventory>>[number]) => ({
@@ -18,11 +16,9 @@ const toExportRow = (item: Awaited<ReturnType<typeof listInventory>>[number]) =>
   name: item.name,
   ingredientId: item.ingredientId,
   ingredientName: item.ingredient.name,
-  packageQuantity: item.packageQuantity,
+  quantity: item.quantity,
   unitId: item.unitId,
   unit: item.unit.abbreviation,
-  price: item.price,
-  stock: item.stock,
 });
 
 export async function exportInventoryCsv(): Promise<string | null> {

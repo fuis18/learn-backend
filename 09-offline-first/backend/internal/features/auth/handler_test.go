@@ -38,6 +38,104 @@ func refreshCookie(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
 	return nil
 }
 
+func hintCookie(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
+	t.Helper()
+	for _, cookie := range rec.Result().Cookies() {
+		if cookie.Name == sessionHintCookieName {
+			return cookie
+		}
+	}
+	t.Fatalf("response did not set the %s cookie", sessionHintCookieName)
+	return nil
+}
+
+// noHintCookie reports whether the response explicitly DELETES the hint.
+func noHintCookie(t *testing.T, rec *httptest.ResponseRecorder) bool {
+	t.Helper()
+	for _, cookie := range rec.Result().Cookies() {
+		if cookie.Name == sessionHintCookieName {
+			return cookie.MaxAge < 0 && cookie.Value == ""
+		}
+	}
+	t.Fatal("response did not touch the session hint cookie")
+	return false
+}
+
+// The hint is what lets the SPA skip the bootstrap entirely when nobody
+// is logged in: it must be JS-readable (NOT HttpOnly), scoped to the
+// whole site (Path=/) and it must live and die with the refresh cookie.
+func TestSessionHintCookieTracksTheSession(t *testing.T) {
+	h := newTestHandler()
+
+	// register → hint set, readable by JS, visible from /login
+	register := postJSON(h.Register, "/api/auth/register",
+		`{"username":"Ada","email":"ada@example.com","password":"password123"}`)
+	if register.Code != http.StatusCreated {
+		t.Fatalf("register status = %d, body = %s", register.Code, register.Body.String())
+	}
+	hint := hintCookie(t, register)
+	if hint.HttpOnly {
+		t.Fatal("session hint must be readable by JS (not HttpOnly)")
+	}
+	if hint.Path != "/" {
+		t.Fatalf("session hint path = %q, want / (document.cookie on /login)", hint.Path)
+	}
+	if hint.SameSite != http.SameSiteLaxMode {
+		t.Fatal("session hint must be SameSite=Lax")
+	}
+	if hint.MaxAge <= 0 || hint.Value == "" {
+		t.Fatalf("unexpected session hint: %+v", hint)
+	}
+	refresh := refreshCookie(t, register)
+
+	// login → hint set again
+	login := postJSON(h.Login, "/api/auth/login",
+		`{"email":"ada@example.com","password":"password123"}`)
+	if login.Code != http.StatusOK {
+		t.Fatalf("login status = %d, body = %s", login.Code, login.Body.String())
+	}
+	if hc := hintCookie(t, login); hc.MaxAge <= 0 {
+		t.Fatalf("login must refresh the session hint: %+v", hc)
+	}
+
+	// refresh OK → hint kept alive with the new expiry
+	refreshReq := httptest.NewRequest(http.MethodPost, "/api/auth/refresh", nil)
+	refreshReq.AddCookie(refresh)
+	refreshRec := httptest.NewRecorder()
+	h.Refresh(refreshRec, refreshReq)
+	if refreshRec.Code != http.StatusOK {
+		t.Fatalf("refresh status = %d, body = %s", refreshRec.Code, refreshRec.Body.String())
+	}
+	if hc := hintCookie(t, refreshRec); hc.MaxAge <= 0 {
+		t.Fatalf("refresh must keep the session hint: %+v", hc)
+	}
+
+	// failed refresh (rotated-away cookie) → hint deleted, so the SPA
+	// knows the session is over without asking again
+	reuseReq := httptest.NewRequest(http.MethodPost, "/api/auth/refresh", nil)
+	reuseReq.AddCookie(refresh)
+	reuseRec := httptest.NewRecorder()
+	h.Refresh(reuseRec, reuseReq)
+	if reuseRec.Code != http.StatusUnauthorized {
+		t.Fatalf("reuse status = %d, want 401", reuseRec.Code)
+	}
+	if !noHintCookie(t, reuseRec) {
+		t.Fatal("a failed refresh must delete the session hint")
+	}
+
+	// logout → hint deleted
+	logoutReq := httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil)
+	logoutReq.AddCookie(refresh)
+	logoutRec := httptest.NewRecorder()
+	h.Logout(logoutRec, logoutReq)
+	if logoutRec.Code != http.StatusNoContent {
+		t.Fatalf("logout status = %d, want 204", logoutRec.Code)
+	}
+	if !noHintCookie(t, logoutRec) {
+		t.Fatal("logout must delete the session hint")
+	}
+}
+
 func TestRegisterSetsRefreshCookieAndMeReturnsUser(t *testing.T) {
 	h := newTestHandler()
 

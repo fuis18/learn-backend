@@ -4,6 +4,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, configureAuth } from "@/lib/api";
+import { isKnownLoggedOut, markNoSession } from "@/lib/session";
 import * as authApi from "../api/auth.api";
 import type { AuthResponse } from "../api/auth.api";
 import { AUTH_ME_KEY, useLogin, useLogout, useMe } from "./useAuth";
@@ -100,6 +101,8 @@ describe("auth mutations", () => {
 
   it("login stores the user and clears business queries", async () => {
     mocked.loginUser.mockResolvedValue(authResp);
+    // Coming from a logged-out page load: the "known dead" flag is set.
+    markNoSession();
     const { queryClient, wrapper } = setup();
     queryClient.setQueryData(["products"], [{ id: 99 }]);
 
@@ -113,6 +116,8 @@ describe("auth mutations", () => {
 
     expect(queryClient.getQueryData(AUTH_ME_KEY)).toEqual(user);
     expect(queryClient.getQueryData(["products"])).toBeUndefined();
+    // A live session again: the next page load may ask the server.
+    expect(isKnownLoggedOut()).toBe(false);
   });
 
   it("logout clears the cached user even when the request fails", async () => {
@@ -126,5 +131,8 @@ describe("auth mutations", () => {
     });
 
     expect(queryClient.getQueryData(AUTH_ME_KEY)).toBeNull();
+    // Even on a failed logout the next bootstrap must stay silent: the
+    // server validates the (possibly gone) cookie and answers anyway.
+    expect(isKnownLoggedOut()).toBe(true);
   });
 });

@@ -110,10 +110,10 @@ func (s *Service) Create(ctx context.Context, in Unit) (Unit, error) {
 
 // Update validates each field present in the patch and applies it.
 //
-// Changing unit_type is only allowed when no inventory item or recipe
-// ingredient uses the unit: existing conversions would silently become
-// invalid. Changing base_multiplier is allowed; the repository recalculates
-// the recipe cost cache after the write.
+// Changing unit_type is only allowed when no presentation, ingredient or
+// recipe ingredient uses the unit: existing conversions would silently
+// become invalid. Changing base_multiplier is allowed; the repository
+// recalculates the recipe cost cache after the write.
 func (s *Service) Update(ctx context.Context, id int, patch UnitPatch) (Unit, error) {
 	if patch.Name != nil {
 		trimmed := strings.TrimSpace(*patch.Name)
@@ -174,8 +174,8 @@ func (s *Service) Update(ctx context.Context, id int, patch UnitPatch) (Unit, er
 	return updated, nil
 }
 
-// Delete removes a unit unless inventory or a recipe ingredient still uses
-// it.
+// Delete removes a unit unless a presentation, ingredient or recipe
+// ingredient still uses it.
 func (s *Service) Delete(ctx context.Context, id int) error {
 	inUse, err := s.repo.InUse(ctx, id)
 	if err != nil {
@@ -189,8 +189,8 @@ func (s *Service) Delete(ctx context.Context, id int) error {
 		return err
 	}
 
-	// InUse already guaranteed that no inventory, ingredient or recipe line
-	// references the unit, so only the unit catalog goes stale.
+	// InUse already guaranteed that no presentation, ingredient or recipe
+	// line references the unit, so only the unit catalog goes stale.
 	s.clear()
 
 	logger.From(ctx).Info("unit deleted", slog.Int("id", id))

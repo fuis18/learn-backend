@@ -101,6 +101,39 @@ func (h *Handler) CreateReport(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusCreated, report)
 }
 
+// GetReport answers GET /api/sales/{id}/report → 200 with the stored
+// report, 404 when the sale has none.
+func (h *Handler) GetReport(w http.ResponseWriter, r *http.Request) {
+	id, err := httpx.PathID(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	report, err := h.svc.GetReport(r.Context(), id)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, report)
+}
+
+// DeleteReport answers DELETE /api/sales/{id}/report → 204, cancelling the
+// report; 404 when there is none to cancel.
+func (h *Handler) DeleteReport(w http.ResponseWriter, r *http.Request) {
+	id, err := httpx.PathID(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	if err := h.svc.DeleteReport(r.Context(), id); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // Delete answers DELETE /api/sales/{id} → 204.
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	id, err := httpx.PathID(r)

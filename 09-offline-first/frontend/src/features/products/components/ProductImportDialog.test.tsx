@@ -3,13 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/utils";
 import type { Recipe } from "@/features/recipes/types/recipes.types";
-import type { Inventory } from "@/features/inventory/types/inventory.types";
+import type { Ingredient } from "@/features/ingredients/types/ingredients.types";
 import type { Unit } from "@/features/units";
 import type { Product } from "../types/products.types";
 import ProductImportDialog from "./ProductImportDialog";
 import * as productsApi from "../api/products.api";
 import * as recipesApi from "@/features/recipes/api/recipes.api";
-import * as inventoryApi from "@/features/inventory/api/inventory.api";
+import * as ingredientsApi from "@/features/ingredients/api/ingredients.api";
 
 vi.mock("../api/products.api", () => ({
   listProducts: vi.fn(),
@@ -31,12 +31,14 @@ vi.mock("@/features/recipes/api/recipes.api", () => ({
   deleteRecipe: vi.fn(),
 }));
 
-vi.mock("@/features/inventory/api/inventory.api", () => ({
-  listInventory: vi.fn(),
-  getInventory: vi.fn(),
-  createInventory: vi.fn(),
-  updateInventory: vi.fn(),
-  deleteInventory: vi.fn(),
+vi.mock("@/features/ingredients/api/ingredients.api", () => ({
+  listIngredients: vi.fn(),
+  getIngredient: vi.fn(),
+  getIngredientByName: vi.fn(),
+  getIngredientByLike: vi.fn(),
+  createIngredient: vi.fn(),
+  updateIngredient: vi.fn(),
+  deleteIngredient: vi.fn(),
 }));
 
 const gram: Unit = {
@@ -62,18 +64,12 @@ const ceviche: Recipe = {
   totalDurationMin: 0,
 };
 
-const riceSack: Inventory = {
+const rice: Ingredient = {
   id: 3,
   name: "Rice sack 5 kg",
-  price: 7.5,
-  stock: 10,
-  ingredientId: 1,
-  ingredient: { id: 1, name: "Rice" },
-  packageQuantity: 5,
   unitId: gram.id,
   unit: gram,
-  supplierId: null,
-  supplier: null,
+  unitCost: 7.5,
 };
 
 const createdProduct: Product = {
@@ -103,7 +99,7 @@ async function renderOpenDialog(currentData: Product[] = []) {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(recipesApi.listRecipes).mockResolvedValue([ceviche]);
-  vi.mocked(inventoryApi.listInventory).mockResolvedValue([riceSack]);
+  vi.mocked(ingredientsApi.listIngredients).mockResolvedValue([rice]);
   vi.mocked(productsApi.createProduct).mockResolvedValue(createdProduct);
 });
 
@@ -125,7 +121,7 @@ describe("ProductImportDialog", () => {
     expect(importButton).toBeEnabled();
   });
 
-  it("imports both csv files resolving recipe and inventory references", async () => {
+  it("imports both csv files resolving recipe and ingredient references", async () => {
     const importButton = await renderOpenDialog();
     await userEvent.click(screen.getByRole("radio", { name: /Two files/ }));
 
@@ -146,7 +142,7 @@ describe("ProductImportDialog", () => {
             [
               "product_code,product_name,line_type,item,quantity,unit_price,line_total",
               "100,Ceviche combo,recipe,Classic Ceviche,2,4.95,9.90",
-              "100,Ceviche combo,inventory,Rice sack 5 kg,1,0,0",
+              "100,Ceviche combo,ingredient,Rice sack 5 kg,1,0,0",
             ].join("\n"),
             "products_items.csv",
           ),
@@ -166,11 +162,11 @@ describe("ProductImportDialog", () => {
       code: "100",
       name: "Ceviche combo",
       items: [
-        { lineType: "recipe", recipeId: ceviche.id, inventoryId: 0, quantity: 2 },
+        { lineType: "recipe", recipeId: ceviche.id, ingredientId: 0, quantity: 2 },
         {
-          lineType: "inventory",
+          lineType: "ingredient",
           recipeId: 0,
-          inventoryId: riceSack.id,
+          ingredientId: rice.id,
           quantity: 1,
         },
       ],

@@ -2,9 +2,11 @@ package sales
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"offline-first/internal/platform/apperr"
@@ -278,6 +280,39 @@ func (r *Repository) CreateReport(ctx context.Context, saleID int, reason string
 	}
 	if err != nil {
 		return SaleReport{}, apperr.Internal("create sale report", err)
+	}
+	return report, nil
+}
+
+// DeleteReport removes the report of a sale (the user cancels their own
+// report, mirroring what the admin queue does). No report is a KindNotFound:
+// there is nothing to cancel.
+func (r *Repository) DeleteReport(ctx context.Context, saleID int) error {
+	tag, err := r.pool.Exec(ctx, `DELETE FROM sale_reports WHERE sale_id = $1`, saleID)
+	if err != nil {
+		return apperr.Internal("delete sale report", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return apperr.NotFound("report not found")
+	}
+	return nil
+}
+
+// GetReport returns the stored report of a sale, or KindNotFound when the
+// sale has none. The sale itself is not checked: "show me the report of X"
+// answers the same whether X exists or not — there is no report either way.
+func (r *Repository) GetReport(ctx context.Context, saleID int) (SaleReport, error) {
+	var report SaleReport
+	err := r.pool.QueryRow(ctx,
+		`SELECT id, sale_id, reason, status,
+			to_char(reported_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')
+		 FROM sale_reports WHERE sale_id = $1`, saleID).
+		Scan(&report.ID, &report.SaleID, &report.Reason, &report.Status, &report.ReportedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return SaleReport{}, apperr.NotFound("report not found")
+	}
+	if err != nil {
+		return SaleReport{}, apperr.Internal("get sale report", err)
 	}
 	return report, nil
 }

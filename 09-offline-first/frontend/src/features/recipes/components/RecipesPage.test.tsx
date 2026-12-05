@@ -88,8 +88,7 @@ const ingredient = (
   name,
   unitId: definition.id,
   unit: definition,
-  pricePerUnit: 0.002,
-  presentationCount: 1,
+  unitCost: 0.002,
 });
 
 const inventoryCatalog = [

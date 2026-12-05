@@ -15,6 +15,9 @@ interface PagTableProps {
 }
 
 const PagTable = ({ page, setPage, totalPages }: PagTableProps) => {
+  // Nothing to navigate when everything fits on a single page.
+  if (totalPages <= 1) return null;
+
   const pages: (number | "dots")[] = [];
 
   // START

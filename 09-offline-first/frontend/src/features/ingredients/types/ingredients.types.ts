@@ -2,13 +2,16 @@ import { z } from "zod";
 import type { Unit } from "@/features/units";
 
 /* ---------- Entity ---------- */
+/** The ingredient carries no price of its own: unitCost is derived from
+ * the supplier presentations (what one unit costs through the best offer)
+ * and is only used by the products combobox; the ingredients page itself
+ * lists name and unit. */
 export interface Ingredient {
   id: number;
   name: string;
   unitId: number;
   unit: Unit;
-  pricePerUnit: number;
-  presentationCount: number;
+  unitCost: number;
 }
 
 export interface CreateIngredient {

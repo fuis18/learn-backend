@@ -137,7 +137,7 @@ const IngredientsEditor = () => {
                     />
                     <p className="text-xs text-muted-foreground">
                       {selected
-                        ? `${selected.pricePerUnit.toFixed(4)} / ${selected.unit.abbreviation}`
+                        ? `${selected.unitCost.toFixed(4)} / ${selected.unit.abbreviation}`
                         : "Create ingredients first"}
                     </p>
                   </div>

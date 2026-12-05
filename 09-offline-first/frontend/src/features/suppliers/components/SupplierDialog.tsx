@@ -15,14 +15,11 @@ const SupplierDialog = ({ supplier }: SupplierDialogProps) => {
       title={isEdit ? "Edit supplier" : "Create supplier"}
       trigger={
         isEdit ? (
-          <button
-            type="button"
-            className="text-success hover:text-success/80"
-          >
+          <button type="button" className="text-success hover:text-success/80">
             Edit
           </button>
         ) : (
-          <Button type="button">Create supplier</Button>
+          <Button type="button">Create</Button>
         )
       }
     >

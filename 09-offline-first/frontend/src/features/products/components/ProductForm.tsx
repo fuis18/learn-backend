@@ -48,7 +48,7 @@ const ProductForm = ({ product }: ProductFormProps) => {
         product?.items.map((item) => ({
           lineType: item.lineType,
           recipeId: item.recipeId,
-          inventoryId: item.inventoryId,
+          ingredientId: item.ingredientId,
           quantity: item.quantity,
         })) ?? [],
     },
@@ -66,12 +66,12 @@ const ProductForm = ({ product }: ProductFormProps) => {
 
   // Parallel to the field array: the PackageOption picked for each line, kept
   // only to show the name and unit price. The form itself stores
-  // recipeId/inventoryId/quantity; this array is display-only state.
+  // recipeId/ingredientId/quantity; this array is display-only state.
   const [lines, setLines] = useState<PackageOption[]>(
     product?.items.map((item) => ({
       type: item.lineType,
-      id: item.lineType === "recipe" ? item.recipeId : item.inventoryId,
-      name: item.recipeName ?? item.inventoryName ?? "—",
+      id: item.lineType === "recipe" ? item.recipeId : item.ingredientId,
+      name: item.recipeName ?? item.ingredientName ?? "—",
       price: item.unitPrice,
     })) ?? [],
   );
@@ -89,7 +89,7 @@ const ProductForm = ({ product }: ProductFormProps) => {
     const input: ProductItemInput = {
       lineType: option.type,
       recipeId: option.type === "recipe" ? option.id : 0,
-      inventoryId: option.type === "inventory" ? option.id : 0,
+      ingredientId: option.type === "ingredient" ? option.id : 0,
       quantity: 1,
     };
     append(input);
@@ -204,7 +204,7 @@ const ProductForm = ({ product }: ProductFormProps) => {
         <div className="space-y-2">
           {fields.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No items yet. Search a plate or a pack to add one.
+              No items yet. Search a plate or an ingredient to add one.
             </p>
           ) : (
             fields.map((field, index) => {

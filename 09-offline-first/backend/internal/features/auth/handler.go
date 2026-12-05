@@ -46,6 +46,7 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.setRefreshCookie(w, refresh)
+	h.setSessionHintCookie(w, refresh)
 	httpx.WriteJSON(w, http.StatusCreated, resp)
 }
 
@@ -65,6 +66,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.setRefreshCookie(w, refresh)
+	h.setSessionHintCookie(w, refresh)
 	httpx.WriteJSON(w, http.StatusOK, resp)
 }
 
@@ -80,14 +82,17 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 
 	resp, refresh, err := h.svc.Refresh(r.Context(), cookie.Value)
 	if err != nil {
-		// Always clear the cookie on a failed refresh so the browser
-		// stops sending an invalid token on every request.
+		// Always clear the cookies on a failed refresh so the browser
+		// stops sending an invalid token on every request and the SPA
+		// knows, without asking again, that the session is over.
 		h.clearRefreshCookie(w)
+		h.clearSessionHintCookie(w)
 		httpx.WriteError(w, r, err)
 		return
 	}
 
 	h.setRefreshCookie(w, refresh)
+	h.setSessionHintCookie(w, refresh)
 	httpx.WriteJSON(w, http.StatusOK, resp)
 }
 
@@ -101,6 +106,7 @@ func (h *Handler) Logout(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.clearRefreshCookie(w)
+	h.clearSessionHintCookie(w)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -188,6 +194,54 @@ func (h *Handler) clearRefreshCookie(w http.ResponseWriter) {
 		Value:    "",
 		Path:     "/api/auth",
 		HttpOnly: true,
+		Secure:   h.cfg.Secure,
+		SameSite: http.SameSiteLaxMode,
+		Expires:  time.Unix(1, 0),
+		MaxAge:   -1,
+	}
+	if h.cfg.RefreshCookieDomain != "" {
+		cookie.Domain = h.cfg.RefreshCookieDomain
+	}
+	http.SetCookie(w, cookie)
+}
+
+// sessionHintCookieName is the JS-readable companion of the refresh
+// cookie. It carries no secret (value "1"): it only tells the SPA
+// whether a bootstrap refresh is worth attempting, so a logged-out page
+// load of /login or /register makes ZERO requests instead of firing a
+// refresh 401 + /auth/me 401 pair that the browser console reports as
+// errors even though nothing is wrong.
+const sessionHintCookieName = "session_hint"
+
+// setSessionHintCookie writes the hint with Path=/ — mandatory, because
+// document.cookie only exposes cookies whose path is a prefix of the
+// current document, and the SPA lives at /login, /register, /... while
+// the refresh cookie is scoped to /api/auth. It mirrors the refresh
+// cookie's lifetime and domain so both die together.
+func (h *Handler) setSessionHintCookie(w http.ResponseWriter, refresh RefreshToken) {
+	cookie := &http.Cookie{
+		Name:     sessionHintCookieName,
+		Value:    "1",
+		Path:     "/",
+		Secure:   h.cfg.Secure,
+		SameSite: http.SameSiteLaxMode,
+		Expires:  refresh.ExpiresAt,
+		MaxAge:   int(h.cfg.RefreshTTL.Seconds()),
+	}
+	if h.cfg.RefreshCookieDomain != "" {
+		cookie.Domain = h.cfg.RefreshCookieDomain
+	}
+	http.SetCookie(w, cookie)
+}
+
+// clearSessionHintCookie removes the hint whenever the refresh cookie
+// goes away (logout, expired/revoked refresh token), so the SPA and the
+// server always agree on the session state.
+func (h *Handler) clearSessionHintCookie(w http.ResponseWriter) {
+	cookie := &http.Cookie{
+		Name:     sessionHintCookieName,
+		Value:    "",
+		Path:     "/",
 		Secure:   h.cfg.Secure,
 		SameSite: http.SameSiteLaxMode,
 		Expires:  time.Unix(1, 0),

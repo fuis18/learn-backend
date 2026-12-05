@@ -48,8 +48,7 @@ async function seedIngredients(): Promise<Ingredient[]> {
         name: row.name.trim(),
         unitId: primary.id,
         unit: primary,
-        pricePerUnit: 0,
-        presentationCount: 0,
+        unitCost: 0,
       };
     });
 }

@@ -28,5 +28,6 @@ export const loginUser = (data: LoginInput) =>
 export const logoutUser = () =>
   apiFetch<void>(`${RESOURCE}/logout`, { method: "POST" });
 
-// GET /api/auth/me → 200 with the current user, 401 without a valid token
-export const getCurrentUser = () => apiFetch<User>(`${RESOURCE}/me`);
+// GET /api/auth/me → 200 with the current user, null when there is no
+// session (the bootstrap answers locally instead of firing a 401)
+export const getCurrentUser = () => apiFetch<User | null>(`${RESOURCE}/me`);
