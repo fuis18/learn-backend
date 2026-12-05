@@ -15,6 +15,8 @@ interface PagTableProps {
 }
 
 const PagTable = ({ page, setPage, totalPages }: PagTableProps) => {
+  if (totalPages <= 1) return null;
+
   const pages: (number | "dots")[] = [];
 
   // START
