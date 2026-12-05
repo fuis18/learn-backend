@@ -15,7 +15,7 @@ import (
 )
 
 // columns is reused by every SELECT/RETURNING to keep scans in sync.
-const columns = "id, name, abbreviation, base_multiplier, unit_type"
+const columns = "id, name, abbreviation, base_multiplier, unit_type, is_primary"
 
 // Repository reads and writes the units table. It is the only file of the
 // slice that knows pgx, SQL and PostgreSQL error codes.
@@ -39,7 +39,7 @@ func (r *Repository) List(ctx context.Context) ([]Unit, error) {
 	units := make([]Unit, 0) // [] instead of null in JSON
 	for rows.Next() {
 		var u Unit
-		if err := rows.Scan(&u.ID, &u.Name, &u.Abbreviation, &u.BaseMultiplier, &u.UnitType); err != nil {
+		if err := rows.Scan(&u.ID, &u.Name, &u.Abbreviation, &u.BaseMultiplier, &u.UnitType, &u.IsPrimary); err != nil {
 			return nil, apperr.Internal("scan unit", err)
 		}
 		units = append(units, u)
@@ -55,7 +55,7 @@ func (r *Repository) Get(ctx context.Context, id int) (Unit, error) {
 	var u Unit
 	err := r.pool.QueryRow(ctx,
 		`SELECT `+columns+` FROM units WHERE id = $1`, id).
-		Scan(&u.ID, &u.Name, &u.Abbreviation, &u.BaseMultiplier, &u.UnitType)
+		Scan(&u.ID, &u.Name, &u.Abbreviation, &u.BaseMultiplier, &u.UnitType, &u.IsPrimary)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Unit{}, apperr.NotFound("unit not found")
 	}
@@ -70,9 +70,9 @@ func (r *Repository) Get(ctx context.Context, id int) (Unit, error) {
 func (r *Repository) InUse(ctx context.Context, id int) (bool, error) {
 	var used bool
 	err := r.pool.QueryRow(ctx, `SELECT
-		EXISTS(SELECT 1 FROM inventory WHERE unit_id = $1)
-		OR EXISTS(SELECT 1 FROM ingredients WHERE unit_id = $1)
-		OR EXISTS(SELECT 1 FROM recipe_ingredients WHERE unit_id = $1)`, id).
+                EXISTS(SELECT 1 FROM inventory WHERE unit_id = $1)
+                OR EXISTS(SELECT 1 FROM ingredients WHERE unit_id = $1)
+                OR EXISTS(SELECT 1 FROM recipe_ingredients WHERE unit_id = $1)`, id).
 		Scan(&used)
 	if err != nil {
 		return false, apperr.Internal("check unit usage", err)
@@ -84,13 +84,18 @@ func (r *Repository) InUse(ctx context.Context, id int) (bool, error) {
 func (r *Repository) Create(ctx context.Context, in Unit) (Unit, error) {
 	var u Unit
 	err := r.pool.QueryRow(ctx,
-		`INSERT INTO units (name, abbreviation, base_multiplier, unit_type)
-		 VALUES ($1, $2, $3, $4)
-		 RETURNING `+columns,
-		in.Name, in.Abbreviation, in.BaseMultiplier, in.UnitType).
-		Scan(&u.ID, &u.Name, &u.Abbreviation, &u.BaseMultiplier, &u.UnitType)
-	if constraint, ok := db.IsUniqueViolation(err); ok && constraint == "units_abbreviation_key" {
-		return Unit{}, apperr.Conflict("abbreviation already exists")
+		`INSERT INTO units (name, abbreviation, base_multiplier, unit_type, is_primary)
+                 VALUES ($1, $2, $3, $4, $5)
+                 RETURNING `+columns,
+		in.Name, in.Abbreviation, in.BaseMultiplier, in.UnitType, in.IsPrimary).
+		Scan(&u.ID, &u.Name, &u.Abbreviation, &u.BaseMultiplier, &u.UnitType, &u.IsPrimary)
+	if constraint, ok := db.IsUniqueViolation(err); ok {
+		switch constraint {
+		case "units_abbreviation_key":
+			return Unit{}, apperr.Conflict("abbreviation already exists")
+		case "units_primary_per_type_key":
+			return Unit{}, apperr.Conflict("a primary unit already exists for this type")
+		}
 	}
 	if err != nil {
 		return Unit{}, apperr.Internal("create unit", err)
@@ -141,7 +146,7 @@ func (r *Repository) Update(ctx context.Context, id int, patch UnitPatch) (Unit,
 
 	var u Unit
 	err = tx.QueryRow(ctx, query, args...).
-		Scan(&u.ID, &u.Name, &u.Abbreviation, &u.BaseMultiplier, &u.UnitType)
+		Scan(&u.ID, &u.Name, &u.Abbreviation, &u.BaseMultiplier, &u.UnitType, &u.IsPrimary)
 	if constraint, ok := db.IsUniqueViolation(err); ok && constraint == "units_abbreviation_key" {
 		return Unit{}, apperr.Conflict("abbreviation already exists")
 	}
@@ -174,10 +179,10 @@ func (r *Repository) Update(ctx context.Context, id int, patch UnitPatch) (Unit,
 func recipeSeedsByUnit(ctx context.Context, tx pgx.Tx, unitID int) ([]int, error) {
 	rows, err := tx.Query(ctx,
 		`SELECT DISTINCT ri.recipe_id
-		 FROM recipe_ingredients ri
-		 JOIN ingredients ing ON ing.id = ri.ingredient_id
-		 JOIN inventory i ON i.ingredient_id = ing.id
-		 WHERE ri.unit_id = $1 OR ing.unit_id = $1 OR i.unit_id = $1`, unitID)
+                 FROM recipe_ingredients ri
+                 JOIN ingredients ing ON ing.id = ri.ingredient_id
+                 JOIN inventory i ON i.ingredient_id = ing.id
+                 WHERE ri.unit_id = $1 OR ing.unit_id = $1 OR i.unit_id = $1`, unitID)
 	if err != nil {
 		return nil, apperr.Internal("find recipes using unit", err)
 	}

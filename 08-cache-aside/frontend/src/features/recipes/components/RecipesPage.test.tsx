@@ -36,6 +36,7 @@ const gram: Unit = {
   abbreviation: "g",
   baseMultiplier: 1,
   unitType: "MASA",
+  isPrimary: true,
 };
 
 const kilogram: Unit = {
@@ -44,6 +45,7 @@ const kilogram: Unit = {
   abbreviation: "kg",
   baseMultiplier: 1000,
   unitType: "MASA",
+  isPrimary: false,
 };
 
 const milliliter: Unit = {
@@ -52,6 +54,7 @@ const milliliter: Unit = {
   abbreviation: "ml",
   baseMultiplier: 1,
   unitType: "VOLUMEN",
+  isPrimary: true,
 };
 
 const tablespoon: Unit = {
@@ -60,6 +63,7 @@ const tablespoon: Unit = {
   abbreviation: "tbsp",
   baseMultiplier: 14.786765,
   unitType: "VOLUMEN",
+  isPrimary: false,
 };
 
 const unit: Unit = {
@@ -68,6 +72,7 @@ const unit: Unit = {
   abbreviation: "u",
   baseMultiplier: 1,
   unitType: "UNIDADES",
+  isPrimary: true,
 };
 
 const units = [gram, kilogram, milliliter, tablespoon, unit];
@@ -110,8 +115,6 @@ const baseRecipes: Recipe[] = [
     name: "Classic Pancakes",
     description: "Fluffy pancakes for a slow weekend breakfast.",
     servingSize: 4,
-    preparationTime: 10,
-    cookingTime: 15,
     level: "Easy",
     tags: ["breakfast", "sweet"],
     ingredients: [
@@ -150,14 +153,13 @@ const baseRecipes: Recipe[] = [
     ],
     totalPrice: 0.9,
     pricePerServing: 0.225,
+    totalDurationMin: 5,
   },
   {
     id: 2,
     name: "Chicken Curry",
     description: "A fragrant weeknight curry built on a homemade paste.",
     servingSize: 4,
-    preparationTime: 20,
-    cookingTime: 35,
     level: "Medium",
     tags: ["dinner", "spicy"],
     ingredients: [
@@ -194,14 +196,13 @@ const baseRecipes: Recipe[] = [
     ],
     totalPrice: 1.2,
     pricePerServing: 0.3,
+    totalDurationMin: 13,
   },
   {
     id: 3,
     name: "Beef Stew",
     description: "A comforting stew that gets better as it simmers.",
     servingSize: 6,
-    preparationTime: 25,
-    cookingTime: 120,
     level: "Hard",
     tags: ["dinner", "comfort"],
     ingredients: [],
@@ -217,14 +218,13 @@ const baseRecipes: Recipe[] = [
     ],
     totalPrice: 4,
     pricePerServing: 0.67,
+    totalDurationMin: 15,
   },
   {
     id: 4,
     name: "Curry Paste",
     description: "A quick aromatic paste for the curry base.",
     servingSize: 4,
-    preparationTime: 10,
-    cookingTime: 0,
     level: "Easy",
     tags: ["component", "spicy"],
     ingredients: [],
@@ -240,6 +240,7 @@ const baseRecipes: Recipe[] = [
     ],
     totalPrice: 1.5,
     pricePerServing: 0.38,
+    totalDurationMin: 5,
   },
 ];
 
@@ -271,6 +272,10 @@ const toRecipe = (id: number, input: RecipeInput): Recipe => ({
   })),
   totalPrice: 0,
   pricePerServing: 0,
+  totalDurationMin: input.steps.reduce(
+    (total, step) => total + (step.durationMin ?? 0),
+    0,
+  ),
 });
 
 let recipes: Recipe[];

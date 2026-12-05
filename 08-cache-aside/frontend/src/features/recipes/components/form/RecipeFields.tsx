@@ -61,57 +61,22 @@ const RecipeFields = () => {
         )}
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="recipe-serving-size">Servings</Label>
-          <Input
-            id="recipe-serving-size"
-            type="number"
-            min={1}
-            step={1}
-            aria-invalid={!!errors.servingSize}
-            {...register("servingSize", { valueAsNumber: true })}
-          />
-          {errors.servingSize && (
-            <p className="text-destructive text-sm">
-              {errors.servingSize.message}
-            </p>
-          )}
-        </div>
-
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="recipe-preparation-time">Preparation (min)</Label>
-          <Input
-            id="recipe-preparation-time"
-            type="number"
-            min={0}
-            step={1}
-            aria-invalid={!!errors.preparationTime}
-            {...register("preparationTime", { valueAsNumber: true })}
-          />
-          {errors.preparationTime && (
-            <p className="text-destructive text-sm">
-              {errors.preparationTime.message}
-            </p>
-          )}
-        </div>
-
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="recipe-cooking-time">Cooking (min)</Label>
-          <Input
-            id="recipe-cooking-time"
-            type="number"
-            min={0}
-            step={1}
-            aria-invalid={!!errors.cookingTime}
-            {...register("cookingTime", { valueAsNumber: true })}
-          />
-          {errors.cookingTime && (
-            <p className="text-destructive text-sm">
-              {errors.cookingTime.message}
-            </p>
-          )}
-        </div>
+      <div className="flex flex-col gap-1">
+        <Label htmlFor="recipe-serving-size">Servings</Label>
+        <Input
+          id="recipe-serving-size"
+          type="number"
+          min={1}
+          step={1}
+          className="sm:max-w-40"
+          aria-invalid={!!errors.servingSize}
+          {...register("servingSize", { valueAsNumber: true })}
+        />
+        {errors.servingSize && (
+          <p className="text-destructive text-sm">
+            {errors.servingSize.message}
+          </p>
+        )}
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">

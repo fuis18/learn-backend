@@ -3,7 +3,7 @@ import IngredientsOptions from "./IngredientsOptions";
 import useIngredients from "../hooks/useIngredients";
 
 const IngredientsPage = () => {
-  const { ingredients, isLoading, isFetching, error, refetch } =
+  const { ingredients, isLoading, isFetching, error, reloadAll, refetch } =
     useIngredients();
 
   return (
@@ -17,7 +17,7 @@ const IngredientsPage = () => {
           onRetry={() => void refetch()}
         />
       </div>
-      <IngredientsOptions />
+      <IngredientsOptions data={ingredients} loadIngredients={reloadAll} />
     </main>
   );
 };

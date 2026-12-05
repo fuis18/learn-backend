@@ -42,10 +42,15 @@ const IngredientForm = ({ ingredient }: IngredientFormProps) => {
     },
   });
 
-  const unitOptions = units.map((unit) => ({
-    value: unit.id,
-    label: `${unit.name} (${unit.abbreviation})`,
-  }));
+  // Ingredients are the canonical items: they are always measured in the
+  // primary unit of their type (g, ml, u...). Presentations and recipe lines
+  // can use any other unit of the same type.
+  const unitOptions = units
+    .filter((unit) => unit.isPrimary)
+    .map((unit) => ({
+      value: unit.id,
+      label: `${unit.name} (${unit.abbreviation})`,
+    }));
 
   const isDisabled =
     isEdit && Object.keys(form.formState.dirtyFields).length === 0;
@@ -156,7 +161,7 @@ const IngredientForm = ({ ingredient }: IngredientFormProps) => {
           </p>
         )}
         <p className="text-xs text-muted-foreground">
-          Recipes and purchase presentations must use a compatible unit type.
+          Inventory presentations can use other units of the same type.
         </p>
       </div>
 

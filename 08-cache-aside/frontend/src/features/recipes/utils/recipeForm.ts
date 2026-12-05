@@ -65,8 +65,6 @@ export const recipeToFormValues = (recipe?: Recipe): RecipeFormValues => ({
   name: recipe?.name ?? "",
   description: recipe?.description ?? "",
   servingSize: recipe?.servingSize ?? 4,
-  preparationTime: recipe?.preparationTime ?? 0,
-  cookingTime: recipe?.cookingTime ?? 0,
   level: recipe?.level ?? "Easy",
   tags: recipe?.tags ?? [],
   ingredients: recipe?.ingredients.map(toFormIngredient) ?? [],
@@ -107,10 +105,13 @@ export const formValuesToRecipe = (
   name: values.name.trim(),
   description: values.description.trim(),
   servingSize: values.servingSize,
-  preparationTime: values.preparationTime,
-  cookingTime: values.cookingTime,
   level: values.level,
   tags: [...new Set(values.tags.map((tag) => tag.trim()).filter(Boolean))],
   ingredients: values.ingredients.map(toIngredient),
   steps: values.steps.map(toStep),
 });
+
+/** The total duration of a recipe is decided by its steps: it is the sum
+ * of the durationMin of every step. */
+export const stepsTotalDuration = (steps: StepFormValue[]): number =>
+  steps.reduce((total, step) => total + (step.durationMin || 0), 0);

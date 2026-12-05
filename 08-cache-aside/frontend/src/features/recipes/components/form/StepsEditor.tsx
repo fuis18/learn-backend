@@ -20,7 +20,7 @@ import type {
   RecipeFormValues,
   StepFormValue,
 } from "../../types/recipes.types";
-import { emptyStep } from "../../utils/recipeForm";
+import { emptyStep, stepsTotalDuration } from "../../utils/recipeForm";
 import { getNestedError } from "./formErrors";
 
 const stepTypeOptions: ReadonlyArray<{
@@ -93,10 +93,20 @@ const StepsEditor = ({ recipes, currentRecipeId }: StepsEditorProps) => {
     });
   }, [recipes, currentRecipeId, steps, setValue]);
 
+  // The total duration is decided by the steps: it is the sum of their
+  // durations, shown live so the form replaces the old preparation/cooking
+  // inputs.
+  const totalDuration = stepsTotalDuration(steps ?? []);
+
   return (
     <section className="space-y-2 border-t pt-4">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">Steps</h3>
+        <div className="flex items-baseline gap-2">
+          <h3 className="text-sm font-semibold">Steps</h3>
+          <span className="text-xs text-muted-foreground">
+            Total {totalDuration} min
+          </span>
+        </div>
         <Button
           type="button"
           variant="outline"

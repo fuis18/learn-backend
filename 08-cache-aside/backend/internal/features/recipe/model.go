@@ -10,20 +10,21 @@ package recipe
 
 // Recipe is the full representation returned by the API. TotalPrice comes
 // from the persisted cache; PricePerServing and the ingredient line totals
-// are derived by the service.
+// are derived by the service. TotalDurationMin is not stored either: a
+// recipe can be much more than preparation plus cooking, so the total
+// duration is the sum of the duration of its steps.
 type Recipe struct {
-	ID              int          `json:"id"`
-	Name            string       `json:"name"`
-	Description     string       `json:"description"`
-	ServingSize     int          `json:"servingSize"`
-	PreparationTime int          `json:"preparationTime"`
-	CookingTime     int          `json:"cookingTime"`
-	Level           string       `json:"level"`
-	Tags            []string     `json:"tags"`
-	Ingredients     []Ingredient `json:"ingredients"`
-	Steps           []Step       `json:"steps"`
-	TotalPrice      float64      `json:"totalPrice"`
-	PricePerServing float64      `json:"pricePerServing"`
+	ID               int          `json:"id"`
+	Name             string       `json:"name"`
+	Description      string       `json:"description"`
+	ServingSize      int          `json:"servingSize"`
+	Level            string       `json:"level"`
+	Tags             []string     `json:"tags"`
+	Ingredients      []Ingredient `json:"ingredients"`
+	Steps            []Step       `json:"steps"`
+	TotalPrice       float64      `json:"totalPrice"`
+	PricePerServing  float64      `json:"pricePerServing"`
+	TotalDurationMin int          `json:"totalDurationMin"`
 }
 
 // Ingredient is one recipe line. Name and Unit are read from the ingredient
@@ -83,15 +84,15 @@ type StepInput struct {
 }
 
 // RecipeInput is the body of POST /api/recipes and PUT /api/recipes/{id}.
-// PUT replaces ingredients and steps wholesale.
+// PUT replaces ingredients and steps wholesale. There is no total duration
+// field: it is derived from the steps, each of which carries its own
+// durationMin.
 type RecipeInput struct {
-	Name            string            `json:"name"`
-	Description     string            `json:"description"`
-	ServingSize     int               `json:"servingSize"`
-	PreparationTime int               `json:"preparationTime"`
-	CookingTime     int               `json:"cookingTime"`
-	Level           string            `json:"level"`
-	Tags            []string          `json:"tags"`
-	Ingredients     []IngredientInput `json:"ingredients"`
-	Steps           []StepInput       `json:"steps"`
+	Name        string            `json:"name"`
+	Description string            `json:"description"`
+	ServingSize int               `json:"servingSize"`
+	Level       string            `json:"level"`
+	Tags        []string          `json:"tags"`
+	Ingredients []IngredientInput `json:"ingredients"`
+	Steps       []StepInput       `json:"steps"`
 }

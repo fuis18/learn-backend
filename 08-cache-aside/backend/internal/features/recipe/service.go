@@ -204,12 +204,6 @@ func validateBasics(in RecipeInput) string {
 	if in.ServingSize <= 0 {
 		return "servingSize must be > 0"
 	}
-	if in.PreparationTime < 0 {
-		return "preparationTime must be >= 0"
-	}
-	if in.CookingTime < 0 {
-		return "cookingTime must be >= 0"
-	}
 	switch in.Level {
 	case "Easy", "Medium", "Hard":
 	default:
@@ -358,8 +352,10 @@ func createsCycle(start int, edges map[int][]int) bool {
 	return dfs(start)
 }
 
-// decorate fills the derived prices of a recipe read from the repository:
-// each ingredient line total and the price per serving.
+// decorate fills the derived values of a recipe read from the repository:
+// each ingredient line total, the price per serving and the total duration
+// (the sum of the step durations, since the steps are what decide the
+// time of a recipe).
 func decorate(recipe *Recipe) {
 	for i := range recipe.Ingredients {
 		recipe.Ingredients[i].LineTotal = ingredientLineTotal(recipe.Ingredients[i])
@@ -367,6 +363,11 @@ func decorate(recipe *Recipe) {
 	if recipe.ServingSize > 0 {
 		recipe.PricePerServing = round2(recipe.TotalPrice / float64(recipe.ServingSize))
 	}
+	total := 0
+	for _, step := range recipe.Steps {
+		total += step.DurationMin
+	}
+	recipe.TotalDurationMin = total
 }
 
 func ingredientLineTotal(ing Ingredient) float64 {

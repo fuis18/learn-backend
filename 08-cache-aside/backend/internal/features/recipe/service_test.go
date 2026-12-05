@@ -111,13 +111,11 @@ func (f *fakeRepo) Delete(_ context.Context, id int) error {
 
 func validInput() RecipeInput {
 	return RecipeInput{
-		Name:            "Test Recipe",
-		Description:     "A description",
-		ServingSize:     2,
-		PreparationTime: 5,
-		CookingTime:     10,
-		Level:           "Easy",
-		Tags:            []string{"dinner"},
+		Name:        "Test Recipe",
+		Description: "A description",
+		ServingSize: 2,
+		Level:       "Easy",
+		Tags:        []string{"dinner"},
 	}
 }
 
@@ -209,7 +207,6 @@ func TestCreateRejectsInvalidBasics(t *testing.T) {
 		{"short name", func(in *RecipeInput) { in.Name = "ab" }},
 		{"empty description", func(in *RecipeInput) { in.Description = "" }},
 		{"zero servings", func(in *RecipeInput) { in.ServingSize = 0 }},
-		{"negative prep", func(in *RecipeInput) { in.PreparationTime = -1 }},
 		{"bad level", func(in *RecipeInput) { in.Level = "Expert" }},
 		{"zero quantity", func(in *RecipeInput) {
 			in.Ingredients = []IngredientInput{{IngredientID: 1, UnitID: 2, Quantity: 0}}
@@ -367,6 +364,22 @@ func TestDecorateComputesLineTotalsAndPricePerServing(t *testing.T) {
 	}
 	if r.PricePerServing != 3 {
 		t.Errorf("price per serving = %v, want 3", r.PricePerServing)
+	}
+}
+
+func TestDecorateSumsStepDurations(t *testing.T) {
+	r := Recipe{
+		Steps: []Step{
+			{ID: 1, StepNumber: 1, Type: "instruction", DurationMin: 5},
+			{ID: 2, StepNumber: 2, Type: "subrecipe", SubRecipeID: 4, DurationMin: 8},
+			{ID: 3, StepNumber: 3, Type: "instruction", DurationMin: 0},
+		},
+	}
+
+	decorate(&r)
+
+	if r.TotalDurationMin != 13 {
+		t.Fatalf("total duration = %d, want 13", r.TotalDurationMin)
 	}
 }
 

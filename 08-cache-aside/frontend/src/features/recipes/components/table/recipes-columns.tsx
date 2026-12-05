@@ -56,10 +56,7 @@ export const getRecipesColumns = ({ onDelete }: RecipeColumnOptions) =>
     columnHelper.display({
       id: "time",
       header: "Time",
-      cell: (info) => {
-        const recipe = info.row.original;
-        return `${recipe.preparationTime + recipe.cookingTime} min`;
-      },
+      cell: (info) => `${info.row.original.totalDurationMin} min`,
     }),
     columnHelper.accessor("totalPrice", {
       header: "Cost",

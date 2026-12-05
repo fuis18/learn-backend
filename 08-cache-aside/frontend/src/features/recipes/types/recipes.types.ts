@@ -41,14 +41,14 @@ export interface Recipe {
   name: string;
   description: string;
   servingSize: number;
-  preparationTime: number;
-  cookingTime: number;
   level: DifficultyLevel;
   tags: string[];
   ingredients: Ingredient[];
   steps: Step[];
   totalPrice: number;
   pricePerServing: number;
+  /** Derived by the API: the sum of the durationMin of every step. */
+  totalDurationMin: number;
 }
 
 export interface IngredientInput {
@@ -77,8 +77,6 @@ export interface RecipeInput {
   name: string;
   description: string;
   servingSize: number;
-  preparationTime: number;
-  cookingTime: number;
   level: DifficultyLevel;
   tags: string[];
   ingredients: IngredientInput[];
@@ -126,8 +124,6 @@ export interface RecipeFormValues {
   name: string;
   description: string;
   servingSize: number;
-  preparationTime: number;
-  cookingTime: number;
   level: DifficultyLevel;
   tags: string[];
   ingredients: IngredientFormValue[];
@@ -175,8 +171,6 @@ export const recipeSchema = z.object({
   name: z.string().trim().min(3, "Invalid name").max(80, "Maximum 80 characters"),
   description: z.string().trim().min(1, "Description is required"),
   servingSize: z.number().int().positive("Servings must be greater than 0"),
-  preparationTime: z.number().int().nonnegative("Time cannot be negative"),
-  cookingTime: z.number().int().nonnegative("Time cannot be negative"),
   level: z.enum(["Easy", "Medium", "Hard"]),
   tags: z.array(z.string().trim().min(1)),
   ingredients: z.array(ingredientSchema),

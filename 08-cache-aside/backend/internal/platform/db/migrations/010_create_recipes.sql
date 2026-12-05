@@ -3,6 +3,9 @@
 -- recipes.total_price is a denormalized cache of the current cost. It is
 -- recalculated in the same transaction as every write that can change it
 -- (recipe changes, inventory price/unit changes and unit multiplier changes).
+--
+-- The total duration of a recipe is not stored: it is the sum of the
+-- duration_min of its steps.
 
 CREATE TABLE
   IF NOT EXISTS recipes (
@@ -10,15 +13,11 @@ CREATE TABLE
     name TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
     serving_size INTEGER NOT NULL,
-    preparation_time INTEGER NOT NULL DEFAULT 0,
-    cooking_time INTEGER NOT NULL DEFAULT 0,
     level TEXT NOT NULL,
     tags TEXT[] NOT NULL DEFAULT '{}',
     total_price NUMERIC(12, 2) NOT NULL DEFAULT 0,
     cost_updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT recipes_serving_size_positive CHECK (serving_size > 0),
-    CONSTRAINT recipes_preparation_time_nonnegative CHECK (preparation_time >= 0),
-    CONSTRAINT recipes_cooking_time_nonnegative CHECK (cooking_time >= 0),
     CONSTRAINT recipes_level_check CHECK (level IN ('Easy', 'Medium', 'Hard')),
     CONSTRAINT recipes_total_price_nonnegative CHECK (total_price >= 0)
   );
@@ -30,7 +29,7 @@ CREATE TABLE
   IF NOT EXISTS recipe_ingredients (
     id SERIAL PRIMARY KEY,
     recipe_id INTEGER NOT NULL,
-    inventory_id INTEGER NOT NULL,
+    ingredient_id INTEGER NOT NULL,
     unit_id INTEGER NOT NULL,
     quantity NUMERIC(12, 4) NOT NULL,
     notes TEXT,
@@ -38,8 +37,8 @@ CREATE TABLE
     position INTEGER NOT NULL,
     CONSTRAINT recipe_ingredients_recipe_id_fkey FOREIGN KEY (recipe_id)
       REFERENCES recipes (id) ON DELETE CASCADE,
-    CONSTRAINT recipe_ingredients_inventory_id_fkey FOREIGN KEY (inventory_id)
-      REFERENCES inventory (id) ON DELETE RESTRICT,
+    CONSTRAINT recipe_ingredients_ingredient_id_fkey FOREIGN KEY (ingredient_id)
+      REFERENCES ingredients (id) ON DELETE RESTRICT,
     CONSTRAINT recipe_ingredients_unit_id_fkey FOREIGN KEY (unit_id)
       REFERENCES units (id) ON DELETE RESTRICT,
     CONSTRAINT recipe_ingredients_quantity_positive CHECK (quantity > 0),
@@ -47,8 +46,8 @@ CREATE TABLE
     CONSTRAINT recipe_ingredients_recipe_position_key UNIQUE (recipe_id, position)
   );
 
-CREATE INDEX IF NOT EXISTS recipe_ingredients_inventory_id_idx
-    ON recipe_ingredients (inventory_id);
+CREATE INDEX IF NOT EXISTS recipe_ingredients_ingredient_id_idx
+    ON recipe_ingredients (ingredient_id);
 
 CREATE INDEX IF NOT EXISTS recipe_ingredients_unit_id_idx
     ON recipe_ingredients (unit_id);
