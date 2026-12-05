@@ -7,6 +7,9 @@ Building a simple server: a single binary that listens for requests and sends re
 Folder: `01-server/`
 
 - Server (Go)
+- Testing:
+  - test.hurl
+  - xh (HTTP client)
 
 ![Stage 01](./assets/01-general.png)
 
@@ -18,6 +21,9 @@ Folder: `02-server-client/`
 
 - Server (Go)
 - Client (views)
+- Testing:
+  - test.hurl
+  - xh (HTTP client)
 
 ![Stage 02](./assets/02-general.png)
 
@@ -34,6 +40,9 @@ Folder: `03-api-json/`
   - **JSON (consumo de APIs)**
   - **Middlewares (Logger, Recover)**
 - Client (views)
+- Testing:
+  - test.hurl
+  - xh (HTTP client)
 
 </details>
 
@@ -55,6 +64,9 @@ Folder: `04-podman-postgres/`
     - JSON (consumo de APIs)
     - Middlewares (Logger, Recover)
     - **Migrations**
+- Testing:
+  - test.hurl
+  - xh (HTTP client)
 
 </details>
 
@@ -79,6 +91,9 @@ Folder: `05-react-compose/`
     - **Client (layer-based)**
       - **React & Vite**
       - **1 api (products)**
+- Testing:
+  - test.hurl
+  - xh (HTTP client)
 - **Observability:**
   - **log/slog**
 
@@ -109,6 +124,10 @@ Folder: `06-https-anubis/`
   - **2 apis (products, sales)**
 - **Security:**
   - **mkcert**
+- Testing:
+  - test.hurl
+  - **go test (server)**
+  - **Vitest (client)**
 - Observability:
   - log/slog
   - **testing code**
@@ -147,6 +166,11 @@ Folder: `07-auth/`
   - **server-side sessions**
     - **opaque token**
     - **session cookie (httpOnly, Secure, absolute expiry)**
+- Testing:
+  - test.hurl
+  - go test (server)
+  - Vitest (client)
+  - **csv or xlsx import/export**
 - Observability:
   - log/slog
   - testing code

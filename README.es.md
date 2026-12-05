@@ -7,6 +7,9 @@ Construcción de un servidor simple: un solo binario que escucha y responde. El 
 Carpeta: `01-server/`
 
 - **Server (Go)**
+- **Testing:**
+  - **test.hurl**
+  - **xh (HTTP client)**
 
 ![Fase 01](./assets/01-general.png)
 
@@ -18,6 +21,9 @@ Carpeta: `02-server-client/`
 
 - Server (Go)
 - **Client (views)**
+- Testing:
+  - test.hurl
+  - xh (HTTP client)
 
 ![Fase 02](./assets/02-general.png)
 
@@ -34,6 +40,9 @@ Carpeta: `03-api-json/`
   - **JSON (consumo de APIs)**
   - **Middlewares (Logger, Recover)**
 - Client (views)
+- Testing:
+  - test.hurl
+  - xh (HTTP client)
 
 </details>
 
@@ -55,6 +64,9 @@ Carpeta: `04-podman-postgres/`
     - JSON (consumo de APIs)
     - Middlewares (Logger, Recover)
     - **Migrations**
+- Testing:
+  - test.hurl
+  - xh (HTTP client)
 
 </details>
 
@@ -79,9 +91,11 @@ Carpeta: `05-react-compose/`
     - **Client (layer-based)**
       - **React & Vite**
       - **1 api (products)**
+- Testing:
+  - test.hurl
+  - xh (HTTP client)
 - **Observability:**
   - **log/slog**
-  - **testing code**
 
 </details>
 
@@ -110,6 +124,10 @@ Carpeta: `06-https-anubis/`
   - **2 apis (products, sales)**
 - **Security:**
   - **mkcert**
+- Testing:
+  - test.hurl
+  - **go test (server)**
+  - **Vitest (client)**
 - Observability:
   - log/slog
 
@@ -147,9 +165,13 @@ Carpeta: `07-auth/`
   - **server-side sessions**
     - **opaque token**
     - **session cookie (httpOnly, Secure, absolute expiry)**
+- Testing:
+  - test.hurl
+  - go test (server)
+  - Vitest (client)
+  - **csv or xlsx import/export**
 - Observability:
   - log/slog
-  - testing code
   - **Prometheus (/metrics)**
 
 </details>
@@ -189,9 +211,13 @@ Carpeta: `08-cache-aside/`
     - opaque token
     - session cookie (httpOnly, Secure, absolute expiry)
       - **signed cookie (HMAC)**
+- Testing:
+  - test.hurl
+  - go test (server)
+  - Vitest (client)
+  - csv or xlsx import/export
 - Observability:
   - log/slog
-  - testing code
   - Prometheus (/metrics)
   - **Grafana**
     - **datasource**
