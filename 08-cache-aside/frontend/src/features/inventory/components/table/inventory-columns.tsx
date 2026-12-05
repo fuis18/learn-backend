@@ -10,9 +10,6 @@ const columnHelper = createColumnHelper<DataTableFeatures, Inventory>();
 const priceFormatter = CURRENCY_FORMATTERS.USD;
 
 export const inventoryColumns = columnHelper.columns([
-  columnHelper.accessor("id", {
-    header: "ID",
-  }),
   columnHelper.accessor("name", {
     header: "Presentation",
   }),
