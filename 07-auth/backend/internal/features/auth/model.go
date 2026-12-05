@@ -2,8 +2,8 @@
 //
 // The slice follows the same three layers as the rest of the project:
 // handler → service → repository. Passwords are hashed with argon2id and
-// never leave the service; the browser only receives an opaque, HMAC-signed
-// session token whose SHA-256 is stored in the sessions table.
+// never leave the service; the browser only receives an opaque session token
+// whose SHA-256 is stored in the sessions table.
 package auth
 
 import "time"
@@ -31,17 +31,18 @@ type LoginInput struct {
 }
 
 // Session is what the service returns after a successful register or login:
-// the signed value that goes into the cookie and its absolute expiry.
+// the opaque token that goes into the cookie and its absolute expiry.
 type Session struct {
 	Token     string
 	ExpiresAt time.Time
 }
 
 // Config carries the session settings shared by the service and the handler.
-// Secret signs the cookie, TTL is the absolute session lifetime, CookieName
-// is the cookie used on the wire and Secure marks it HTTPS-only.
+// TTL is the absolute session lifetime, CookieName is the cookie used on the
+// wire and Secure marks it HTTPS-only. Phase 7 has no signing key: the cookie
+// carries the raw token and the database is the session authority. Phase 8
+// adds Secret to sign the cookie with HMAC.
 type Config struct {
-	Secret     []byte
 	TTL        time.Duration
 	CookieName string
 	Secure     bool

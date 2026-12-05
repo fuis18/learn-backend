@@ -21,9 +21,9 @@ import (
 // NewHandler builds the whole HTTP API over the connection pool and returns
 // the root handler the server should run, middlewares included.
 //
-// The session configuration comes from the environment: a missing or short
-// SESSION_SECRET is an error, because cookies must never be signed with an
-// empty or guessable key. Every other failure of the wiring is reported the
+// The session configuration comes from the environment (TTL, cookie name and
+// Secure flag). Phase 7 stores only the SHA-256 of the opaque token, so no
+// signing key is read here. Every other failure of the wiring is reported the
 // same way, so main can treat "the API could not be built" as a startup
 // error without knowing what is inside.
 func NewHandler(pool *pgxpool.Pool) (http.Handler, error) {

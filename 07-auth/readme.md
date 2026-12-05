@@ -115,11 +115,12 @@ podman-compose  down -v
 - `POST /api/auth/logout` → `204`, deletes the server-side session.
 - `GET /api/auth/me` → `200` with the current user (`401` without a session).
 
-Passwords are stored as argon2id PHC strings. The cookie only contains an
-opaque random token plus an HMAC signature; PostgreSQL stores the SHA-256 of
-that token, so a database dump cannot be replayed as a session. `/api/products`
-and `/api/sales` require the cookie; `/health`, `/api/health`, `/metrics` and
-the auth endpoints are public.
+Passwords are stored as argon2id PHC strings. The cookie carries only the
+opaque random token; PostgreSQL stores the SHA-256 of that token, so a
+database dump cannot be replayed as a session. `/api/products` and `/api/sales`
+require the cookie; `/health`, `/api/health`, `/metrics` and the auth
+endpoints are public. Phase 8 introduces an HMAC signature on the cookie so
+forged values can be rejected before the database lookup.
 
 ## Prometheus
 

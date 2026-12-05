@@ -55,8 +55,8 @@ services:
       DB_USER: *db_user
       DB_PASSWORD: *db_password
       DB_NAME: *db_name
-      # Auth: signed session cookies are HTTPS-only in the production stack.
-      SESSION_SECRET: "${SESSION_SECRET:?SESSION_SECRET is missing: use --env-file .env (prod) or .env.dev (dev)}"
+      # Auth: the session cookie is HTTPS-only in the production stack. Phase 7
+      # carries the raw opaque token (no HMAC yet); phase 8 adds SESSION_SECRET.
       SESSION_TTL: ${SESSION_TTL:-168h}
       SESSION_COOKIE_SECURE: "true"
       # Logger

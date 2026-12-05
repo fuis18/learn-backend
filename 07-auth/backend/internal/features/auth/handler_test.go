@@ -12,7 +12,6 @@ import (
 func newTestHandler() *Handler {
 	svc, _ := newTestService()
 	return NewHandler(svc, Config{
-		Secret:     testSecret,
 		TTL:        time.Hour,
 		CookieName: "session",
 	})
@@ -99,7 +98,7 @@ func TestRequireAuthRejectsMissingAndForgedCookies(t *testing.T) {
 	}
 
 	forgedReq := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
-	forgedReq.AddCookie(&http.Cookie{Name: "session", Value: "forged.token"})
+	forgedReq.AddCookie(&http.Cookie{Name: "session", Value: "forged-opaque-token"})
 	forged := httptest.NewRecorder()
 	protected.ServeHTTP(forged, forgedReq)
 	if forged.Code != http.StatusUnauthorized {

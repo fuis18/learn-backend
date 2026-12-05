@@ -30,7 +30,6 @@ type repository interface {
 // the generic login failure. It never sees an *http.Request or a cookie.
 type Service struct {
 	repo       repository
-	secret     []byte
 	ttl        time.Duration
 	cookieName string
 	secure     bool
@@ -52,7 +51,6 @@ func NewService(repo repository, cfg Config) *Service {
 
 	return &Service{
 		repo:       repo,
-		secret:     cfg.Secret,
 		ttl:        cfg.TTL,
 		cookieName: cfg.CookieName,
 		secure:     cfg.Secure,
@@ -86,7 +84,7 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (User, Session
 		return User{}, Session{}, err
 	}
 
-	session, sessionHash, err := newSession(s.secret, s.ttl)
+	session, sessionHash, err := newSession(s.ttl)
 	if err != nil {
 		return User{}, Session{}, apperr.Internal("create session token", err)
 	}
@@ -125,7 +123,7 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (User, Session, erro
 		return User{}, Session{}, apperr.Unauthorized("invalid email or password")
 	}
 
-	session, sessionHash, err := newSession(s.secret, s.ttl)
+	session, sessionHash, err := newSession(s.ttl)
 	if err != nil {
 		return User{}, Session{}, apperr.Internal("create session token", err)
 	}
@@ -140,27 +138,25 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (User, Session, erro
 	return u, session, nil
 }
 
-// Authenticate validates the signed cookie and resolves its server-side
-// session to a user.
-func (s *Service) Authenticate(ctx context.Context, signedCookie string) (User, error) {
-	raw, err := verifySessionToken(s.secret, signedCookie)
-	if err != nil {
+// Authenticate hashes the opaque cookie token and resolves its server-side
+// session to a user. Phase 7 has no cookie signature, so the database is the
+// only authority on whether a session exists: a forged or expired token
+// simply matches no row and comes back as a 401.
+func (s *Service) Authenticate(ctx context.Context, cookieValue string) (User, error) {
+	if cookieValue == "" {
 		return User{}, apperr.Unauthorized("invalid or expired session")
 	}
-	return s.repo.UserBySession(ctx, hashSessionToken(raw))
+	return s.repo.UserBySession(ctx, hashSessionToken(cookieValue))
 }
 
-// Logout removes the session behind the cookie. An absent, forged or already
-// deleted session is not an error: the browser cookie is cleared anyway.
-func (s *Service) Logout(ctx context.Context, signedCookie string) error {
-	if signedCookie == "" {
+// Logout removes the session behind the cookie. An absent or already deleted
+// session is not an error: the browser cookie is cleared anyway, and a
+// DELETE that matches no row is a no-op at the database level.
+func (s *Service) Logout(ctx context.Context, cookieValue string) error {
+	if cookieValue == "" {
 		return nil
 	}
-	raw, err := verifySessionToken(s.secret, signedCookie)
-	if err != nil {
-		return nil
-	}
-	if err := s.repo.DeleteSession(ctx, hashSessionToken(raw)); err != nil {
+	if err := s.repo.DeleteSession(ctx, hashSessionToken(cookieValue)); err != nil {
 		return err
 	}
 	logger.From(ctx).Info("user logged out")

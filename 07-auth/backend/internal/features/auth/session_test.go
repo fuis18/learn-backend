@@ -7,16 +7,15 @@ import (
 	"time"
 )
 
-var testSecret = []byte("0123456789abcdef0123456789abcdef")
-
-func TestNewSessionSignsAndHashesToken(t *testing.T) {
-	session, hash, err := newSession(testSecret, time.Hour)
+func TestNewSessionReturnsOpaqueTokenAndHash(t *testing.T) {
+	session, hash, err := newSession(time.Hour)
 	if err != nil {
 		t.Fatalf("newSession: %v", err)
 	}
 
-	if strings.Count(session.Token, ".") != 1 {
-		t.Fatalf("cookie must be <token>.<signature>, got %q", session.Token)
+	// Phase 7 cookie is just the opaque token: no dot, no signature.
+	if session.Token == "" || strings.Contains(session.Token, ".") {
+		t.Fatalf("cookie must be a bare opaque token, got %q", session.Token)
 	}
 	if len(hash) != 32 {
 		t.Fatalf("session hash length = %d, want 32", len(hash))
@@ -28,40 +27,27 @@ func TestNewSessionSignsAndHashesToken(t *testing.T) {
 		t.Fatal("session must expire in the future")
 	}
 
-	raw, err := verifySessionToken(testSecret, session.Token)
-	if err != nil {
-		t.Fatalf("verifySessionToken: %v", err)
-	}
-	if !bytes.Equal(hashSessionToken(raw), hash) {
-		t.Fatal("verified token does not match the stored hash")
+	// The stored hash is exactly SHA-256(token): that is what Authenticate and
+	// Logout use to look the session up, so it must round-trip.
+	if !bytes.Equal(hashSessionToken(session.Token), hash) {
+		t.Fatal("hashSessionToken(token) must match the hash returned by newSession")
 	}
 }
 
-func TestVerifySessionTokenRejectsTampering(t *testing.T) {
-	session, _, err := newSession(testSecret, time.Hour)
+func TestNewSessionProducesUniqueTokens(t *testing.T) {
+	first, firstHash, err := newSession(time.Hour)
 	if err != nil {
-		t.Fatalf("newSession: %v", err)
+		t.Fatalf("first newSession: %v", err)
 	}
-
-	dot := strings.LastIndexByte(session.Token, '.')
-	tampered := session.Token[:dot] + "." + strings.Repeat("A", len(session.Token)-dot-1)
-
-	cases := map[string]struct {
-		secret []byte
-		value  string
-	}{
-		"tampered signature": {testSecret, tampered},
-		"wrong secret":       {[]byte("ffffffffffffffffffffffffffffffff"), session.Token},
-		"missing signature":  {testSecret, strings.Split(session.Token, ".")[0]},
-		"empty":              {testSecret, ""},
-		"trailing dot":       {testSecret, "token."},
+	second, secondHash, err := newSession(time.Hour)
+	if err != nil {
+		t.Fatalf("second newSession: %v", err)
 	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			if _, err := verifySessionToken(tc.secret, tc.value); err == nil {
-				t.Fatalf("accepted invalid cookie %q", tc.value)
-			}
-		})
+	if first.Token == second.Token {
+		t.Fatal("two sessions must not share a token")
+	}
+	if bytes.Equal(firstHash, secondHash) {
+		t.Fatal("two sessions must not share a hash")
 	}
 }
 

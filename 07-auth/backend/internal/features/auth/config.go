@@ -14,22 +14,18 @@ const (
 	defaultSessionTTL = 7 * 24 * time.Hour
 	// defaultCookieName is the cookie read by RequireAuth and the handlers.
 	defaultCookieName = "session"
-	// minSecretLen keeps SESSION_SECRET from being a one-word placeholder.
-	minSecretLen = 32
 )
 
 // ConfigFromEnv builds the session configuration from the environment:
 //
-//	SESSION_SECRET          required, at least 32 characters
 //	SESSION_TTL             optional Go duration, default 168h
 //	SESSION_COOKIE_NAME     optional, default "session"
 //	SESSION_COOKIE_SECURE   optional bool, default false (true in production)
+//
+// Phase 7 stores only the SHA-256 of the opaque token in the database, so no
+// signing key is needed. Phase 8 adds an HMAC signature and introduces
+// SESSION_SECRET for it.
 func ConfigFromEnv() (Config, error) {
-	secret := strings.TrimSpace(os.Getenv("SESSION_SECRET"))
-	if len(secret) < minSecretLen {
-		return Config{}, fmt.Errorf("SESSION_SECRET must be at least %d characters", minSecretLen)
-	}
-
 	ttl := defaultSessionTTL
 	if raw := strings.TrimSpace(os.Getenv("SESSION_TTL")); raw != "" {
 		parsed, err := time.ParseDuration(raw)
@@ -57,7 +53,6 @@ func ConfigFromEnv() (Config, error) {
 	}
 
 	return Config{
-		Secret:     []byte(secret),
 		TTL:        ttl,
 		CookieName: name,
 		Secure:     secure,

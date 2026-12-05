@@ -75,8 +75,7 @@ services:
       DB_PASSWORD: "${DB_PASSWORD:?DB_PASSWORD is missing: use --env-file .env.dev}"
       DB_NAME: "${DB_NAME:?DB_NAME is missing: use --env-file .env.dev}"
       # Vite proxies over http://localhost:5173, so the cookie must not be
-      # marked Secure in the dev stack.
-      SESSION_SECRET: "${SESSION_SECRET:?SESSION_SECRET is missing: use --env-file .env.dev}"
+      # marked Secure in the dev stack. Phase 7 has no signing key.
       SESSION_TTL: ${SESSION_TTL:-168h}
       LOG_FORMAT: json
       LOG_LEVEL: debug

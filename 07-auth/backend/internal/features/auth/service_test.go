@@ -100,7 +100,6 @@ func (f *fakeRepo) DeleteExpiredSessions(_ context.Context) error {
 func newTestService() (*Service, *fakeRepo) {
 	repo := newFakeRepo()
 	return NewService(repo, Config{
-		Secret:     testSecret,
 		TTL:        time.Hour,
 		CookieName: "session",
 	}), repo
@@ -173,11 +172,9 @@ func TestLoginLogoutAndSessionExpiry(t *testing.T) {
 		t.Fatalf("Authenticate after login: %v", err)
 	}
 
-	raw, err := verifySessionToken(testSecret, session.Token)
-	if err != nil {
-		t.Fatalf("verifySessionToken: %v", err)
-	}
-	repo.sessions[string(hashSessionToken(raw))] = fakeSession{
+	// Phase 7 has no cookie signature: the database is the session authority,
+	// so expiring the row behind the token is enough to force a 401.
+	repo.sessions[string(hashSessionToken(session.Token))] = fakeSession{
 		userID:    u.ID,
 		expiresAt: time.Now().Add(-time.Minute),
 	}
@@ -211,7 +208,7 @@ func TestLogoutInvalidatesSession(t *testing.T) {
 	if _, err := svc.Authenticate(context.Background(), session.Token); apperr.KindOf(err) != apperr.KindUnauthorized {
 		t.Fatalf("session still valid after logout: %v", err)
 	}
-	if err := svc.Logout(context.Background(), "not-a-signed-token"); err != nil {
+	if err := svc.Logout(context.Background(), "not-a-real-opaque-token"); err != nil {
 		t.Fatalf("logout with forged cookie must be idempotent: %v", err)
 	}
 	if err := svc.Logout(context.Background(), ""); err != nil {
