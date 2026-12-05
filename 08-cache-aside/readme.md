@@ -1,4 +1,4 @@
-# 08-redis
+# 08-cache-aside
 
 ## Start
 
@@ -134,15 +134,15 @@ curl http://localhost:9090/api/v1/targets
 Every metric is declared in one place: `backend/internal/platform/metrics/metrics.go`.
 The scrape target is a single one (`backend:8080`), so all routes are covered.
 
-| Group                   | Metrics                                                                  |
-| ----------------------- | ------------------------------------------------------------------------ |
-| HTTP (RED)              | `http_requests_total`, `http_request_duration_seconds`, `http_requests_in_flight` |
-| Business (products)     | `products_created_total`                                                 |
-| Business (sales)        | `sales_created_total`, `sale_total_amount`                               |
-| Business (catalog)      | `ingredients_created_total`, `inventory_created_total`, `units_created_total`, `recipes_created_total` |
-| Business (auth)         | `auth_registrations_total`, `auth_logins_total`, `auth_failed_logins_total` |
-| Database pool           | `db_pool_connections`, `db_pool_max_connections`                         |
-| Go runtime / process    | `go_*`, `process_*` (registered by the client library)                   |
+| Group                | Metrics                                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------------------------ |
+| HTTP (RED)           | `http_requests_total`, `http_request_duration_seconds`, `http_requests_in_flight`                      |
+| Business (products)  | `products_created_total`                                                                               |
+| Business (sales)     | `sales_created_total`, `sale_total_amount`                                                             |
+| Business (catalog)   | `ingredients_created_total`, `inventory_created_total`, `units_created_total`, `recipes_created_total` |
+| Business (auth)      | `auth_registrations_total`, `auth_logins_total`, `auth_failed_logins_total`                            |
+| Database pool        | `db_pool_connections`, `db_pool_max_connections`                                                       |
+| Go runtime / process | `go_*`, `process_*` (registered by the client library)                                                 |
 
 The HTTP metrics label every series with `route` (`GET /api/products/{id}`),
 never with the raw path, so ids do not multiply the number of series.
