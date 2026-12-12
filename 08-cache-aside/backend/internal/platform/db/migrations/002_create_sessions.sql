@@ -1,7 +1,3 @@
--- Stage 07: server-side sessions.
-
--- One row per active session. Only the SHA-256 of the cookie token is stored:
--- a leaked database dump cannot be replayed as a valid session.
 CREATE TABLE
   IF NOT EXISTS sessions (
     token_hash BYTEA PRIMARY KEY,
