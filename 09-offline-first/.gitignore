@@ -2,8 +2,6 @@
 node_modules/
 dist/
 
-# go
-go.sum
 .agents/
 
 # local overrides (may hold real secrets)
