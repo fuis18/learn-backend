@@ -49,7 +49,7 @@ pnpm dlx shadcn@latest add dialog button-group
 
 pnpm dlx shadcn@latest add checkbox calendar popover
 pnpm dlx shadcn@latest add dropdown-menu combobox
-pnpm dlx shadcn@latest add card field select accordion
+pnpm dlx shadcn@latest add card field select
 
 pnpm add -E papaparse xlsx
 pnpm add -E -D @types/papaparse
