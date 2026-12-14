@@ -2,10 +2,11 @@ import { saveFileAs } from "@/lib/saveFile";
 import { listIngredients } from "../api/ingredients.api";
 
 // The columns mirror what the import dialog understands (unitId / unit /
-// unit_type), so an exported file can be imported back as-is.
+// unit_type / stock), so an exported file can be imported back as-is.
 const COLUMNS = [
   "id",
   "name",
+  "stock",
   "unitId",
   "unit",
   "unit_type",
@@ -16,6 +17,7 @@ const COLUMNS = [
 const toExportRow = (item: Awaited<ReturnType<typeof listIngredients>>[number]) => ({
   id: item.id,
   name: item.name,
+  stock: item.stock,
   unitId: item.unitId,
   unit: item.unit.abbreviation,
   unit_type: item.unit.unitType,

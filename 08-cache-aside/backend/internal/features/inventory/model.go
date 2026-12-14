@@ -24,13 +24,14 @@ type IngredientRef struct {
 }
 
 // Inventory is a purchase presentation of an ingredient. Price is the price
-// of the package, PackageQuantity is how much of the ingredient the package
-// contains (in Unit) and Stock is the number of packages available.
+// of the package and PackageQuantity is how much of the ingredient the
+// package contains (in Unit). Name is not stored: it is derived from the
+// ingredient and the package ("Rice — 5 kg") so the UI and the exports keep
+// a label to show. Stock is not here either, it lives on the ingredient.
 type Inventory struct {
 	ID              int           `json:"id"`
 	Name            string        `json:"name"`
 	Price           float64       `json:"price"`
-	Stock           int           `json:"stock"`
 	IngredientID    int           `json:"ingredientId"`
 	Ingredient      IngredientRef `json:"ingredient"`
 	PackageQuantity float64       `json:"packageQuantity"`
@@ -40,10 +41,10 @@ type Inventory struct {
 
 // InventoryInput is the body of POST /api/inventory. UnitID is optional for
 // backward compatibility: the service falls back to the ingredient's unit.
+// There is no name and no stock: a presentation is identified by its
+// ingredient and its package.
 type InventoryInput struct {
-	Name            string  `json:"name"`
 	Price           float64 `json:"price"`
-	Stock           int     `json:"stock"`
 	IngredientID    int     `json:"ingredientId"`
 	PackageQuantity float64 `json:"packageQuantity"`
 	UnitID          int     `json:"unitId,omitempty"`
@@ -53,9 +54,7 @@ type InventoryInput struct {
 // an absent field can be told apart from a zero value (PATCH sends only
 // what changes).
 type InventoryPatch struct {
-	Name            *string  `json:"name,omitempty"`
 	Price           *float64 `json:"price,omitempty"`
-	Stock           *int     `json:"stock,omitempty"`
 	IngredientID    *int     `json:"ingredientId,omitempty"`
 	PackageQuantity *float64 `json:"packageQuantity,omitempty"`
 	UnitID          *int     `json:"unitId,omitempty"`
@@ -65,7 +64,7 @@ type InventoryPatch struct {
 // straight from the query string, the service passes it through and the
 // repository turns it into SQL:
 //
-//      Like != ""  → name contains "like" (ILIKE, capped at searchLimit rows)
+//      Like != ""  → ingredient name contains "like" (ILIKE, capped at searchLimit rows)
 //
 // With Like empty it returns the whole catalog: the inventory page lists all
 // presentations, while the product bundle combobox uses ?like= to pick a pack.

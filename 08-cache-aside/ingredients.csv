@@ -1,17 +1,17 @@
-id,name,unit_type,primary_unit
-1,Rice,MASS,g
-2,Chicken breast,MASS,g
-3,Fish fillet,MASS,g
-4,Beef sirloin,MASS,g
-5,Yellow potato,MASS,g
-6,Red onion,MASS,g
-7,Garlic,MASS,g
-8,Cilantro,MASS,g
-9,Salt,MASS,g
-10,Black pepper,MASS,g
-11,Butter,MASS,g
-12,Tomato,MASS,g
-13,Vegetable oil,VOLUME,ml
-14,Evaporated milk,VOLUME,ml
-15,Lime,UNITS,unit
-16,Egg,UNITS,unit
+id,name,stock,unit_type,primary_unit
+1,Rice,10000,MASS,g
+2,Chicken breast,5000,MASS,g
+3,Fish fillet,4000,MASS,g
+4,Beef sirloin,3000,MASS,g
+5,Yellow potato,8000,MASS,g
+6,Red onion,6000,MASS,g
+7,Garlic,1500,MASS,g
+8,Cilantro,800,MASS,g
+9,Salt,5000,MASS,g
+10,Black pepper,500,MASS,g
+11,Butter,2500,MASS,g
+12,Tomato,4000,MASS,g
+13,Vegetable oil,7000,VOLUME,ml
+14,Evaporated milk,9000,VOLUME,ml
+15,Lime,150,UNITS,unit
+16,Egg,240,UNITS,unit

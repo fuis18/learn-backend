@@ -30,9 +30,6 @@ export const inventoryColumns = columnHelper.columns([
     header: "Package price",
     cell: (info) => priceFormatter.format(info.getValue()),
   }),
-  columnHelper.accessor("stock", {
-    header: "Packages",
-  }),
   columnHelper.display({
     id: "actions",
     header: "Action",

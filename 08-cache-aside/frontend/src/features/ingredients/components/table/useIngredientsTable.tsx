@@ -11,6 +11,9 @@ const useIngredientsTable = (data: Ingredient[]) => {
     columns: ingredientColumns,
     data,
     getRowId: (row) => String(row.id),
+    // Every ingredient row can expand to show its presentations, even
+    // though ingredients have no sub-rows.
+    getRowCanExpand: () => true,
     initialState: {
       pagination: {
         pageIndex: 0,

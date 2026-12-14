@@ -16,7 +16,7 @@ import (
 // ingredientColumns is reused by every SELECT/RETURNING. The price comes from
 // the ingredient_unit_prices view and is converted from the base unit of the
 // unit type to the ingredient's own unit.
-const ingredientColumns = `ing.id, ing.name, ing.unit_id,
+const ingredientColumns = `ing.id, ing.name, ing.stock, ing.unit_id,
         u.id, u.name, u.abbreviation, u.base_multiplier, u.unit_type, u.is_primary,
         COALESCE(p.price_per_base_unit, 0) * u.base_multiplier,
         (SELECT COUNT(*) FROM inventory i WHERE i.ingredient_id = ing.id)`
@@ -144,7 +144,7 @@ func (r *Repository) Unit(ctx context.Context, id int) (UnitRef, error) {
 }
 
 // IncompatibleUnit reports whether changing the ingredient's unit would break
-// an inventory presentation or a recipe line that uses it.
+// an inventory presentation, a recipe line or a product line that uses it.
 func (r *Repository) IncompatibleUnit(ctx context.Context, ingredientID, unitID int) (bool, error) {
 	var incompatible bool
 	err := r.pool.QueryRow(ctx, `SELECT
@@ -161,6 +161,18 @@ func (r *Repository) IncompatibleUnit(ctx context.Context, ingredientID, unitID 
                         JOIN units u ON u.id = ri.unit_id
                         WHERE ri.ingredient_id = $1
                           AND u.unit_type <> (SELECT unit_type FROM units WHERE id = $2)
+                )
+                OR EXISTS(
+                        -- A product line has no unit of its own: its quantity
+                        -- is the ingredient's base unit, so changing the unit
+                        -- type would silently change what that number means.
+                        SELECT 1
+                        FROM product_items pi
+                        JOIN ingredients ing ON ing.id = pi.ingredient_id
+                        JOIN units u ON u.id = ing.unit_id
+                        WHERE pi.ingredient_id = $1
+                          AND pi.line_type = 'ingredient'
+                          AND u.unit_type <> (SELECT unit_type FROM units WHERE id = $2)
                 )`, ingredientID, unitID).Scan(&incompatible)
 	if err != nil {
 		return false, apperr.Internal("check ingredient unit compatibility", err)
@@ -172,8 +184,8 @@ func (r *Repository) IncompatibleUnit(ctx context.Context, ingredientID, unitID 
 func (r *Repository) Create(ctx context.Context, in IngredientInput) (Ingredient, error) {
 	var id int
 	err := r.pool.QueryRow(ctx,
-		`INSERT INTO ingredients (name, unit_id) VALUES ($1, $2) RETURNING id`,
-		in.Name, in.UnitID).Scan(&id)
+		`INSERT INTO ingredients (name, stock, unit_id) VALUES ($1, $2, $3) RETURNING id`,
+		in.Name, in.Stock, in.UnitID).Scan(&id)
 	if constraint, ok := db.IsUniqueViolation(err); ok {
 		return Ingredient{}, apperr.Conflict(conflictMessage(constraint))
 	}
@@ -189,12 +201,16 @@ func (r *Repository) Create(ctx context.Context, in IngredientInput) (Ingredient
 // Update applies the SET clause built from patch (already validated by the
 // service) and returns the resulting row.
 func (r *Repository) Update(ctx context.Context, id int, patch IngredientPatch) (Ingredient, error) {
-	set := make([]string, 0, 2)
-	args := make([]any, 0, 3)
+	set := make([]string, 0, 3)
+	args := make([]any, 0, 4)
 
 	if v := patch.Name; v != nil {
 		args = append(args, *v)
 		set = append(set, fmt.Sprintf("name = $%d", len(args)))
+	}
+	if v := patch.Stock; v != nil {
+		args = append(args, *v)
+		set = append(set, fmt.Sprintf("stock = $%d", len(args)))
 	}
 	if v := patch.UnitID; v != nil {
 		args = append(args, *v)
@@ -226,11 +242,12 @@ func (r *Repository) Update(ctx context.Context, id int, patch IngredientPatch) 
 	return r.Get(ctx, updatedID)
 }
 
-// Delete removes an ingredient unless inventory or a recipe still uses it.
+// Delete removes an ingredient unless inventory, a recipe or a product still
+// uses it.
 func (r *Repository) Delete(ctx context.Context, id int) error {
 	tag, err := r.pool.Exec(ctx, `DELETE FROM ingredients WHERE id = $1`, id)
 	if db.IsForeignKeyViolation(err) {
-		return apperr.Conflict("ingredient is used by inventory or a recipe")
+		return apperr.Conflict("ingredient is used by inventory, a recipe or a product")
 	}
 	if err != nil {
 		return apperr.Internal("delete ingredient", err)
@@ -244,7 +261,7 @@ func (r *Repository) Delete(ctx context.Context, id int) error {
 func scanIngredient(row rowScanner) (Ingredient, error) {
 	var item Ingredient
 	err := row.Scan(
-		&item.ID, &item.Name, &item.UnitID,
+		&item.ID, &item.Name, &item.Stock, &item.UnitID,
 		&item.Unit.ID, &item.Unit.Name, &item.Unit.Abbreviation,
 		&item.Unit.BaseMultiplier, &item.Unit.UnitType, &item.Unit.IsPrimary,
 		&item.PricePerUnit, &item.PresentationCount,

@@ -1,10 +1,11 @@
 // Package ingredient implements the ingredient catalog end to end: model,
 // repository (pgx/SQL), service (business rules) and handler (HTTP).
 //
-// An ingredient is the canonical item a recipe points to (for example
-// "Harina"). Its price is not stored: it is derived from the inventory
-// presentations that contain the ingredient, taking the cheapest price per
-// base unit of the ingredient's unit type.
+// An ingredient is the canonical item recipes and products point to (for
+// example "Harina"). It carries the stock, measured in its own unit, and its
+// price is not stored: it is derived from the inventory presentations that
+// contain the ingredient, taking the cheapest price per base unit of the
+// ingredient's unit type.
 package ingredient
 
 // UnitRef is the unit embedded in an ingredient response. It is a small copy
@@ -19,22 +20,25 @@ type UnitRef struct {
 	IsPrimary      bool    `json:"isPrimary"`
 }
 
-// Ingredient is one row of the ingredient catalog. PricePerUnit is derived
-// from inventory: the cheapest presentation converted to the ingredient's
-// own unit.
+// Ingredient is one row of the ingredient catalog. Stock is how much of it
+// is on hand, in its own unit; PricePerUnit is derived from inventory: the
+// cheapest presentation converted to the ingredient's own unit.
 type Ingredient struct {
 	ID                int     `json:"id"`
 	Name              string  `json:"name"`
+	Stock             float64 `json:"stock"`
 	UnitID            int     `json:"unitId"`
 	Unit              UnitRef `json:"unit"`
 	PricePerUnit      float64 `json:"pricePerUnit"`
 	PresentationCount int     `json:"presentationCount"`
 }
 
-// IngredientInput is the body of POST /api/ingredients.
+// IngredientInput is the body of POST /api/ingredients. Stock is optional
+// (a new ingredient starts empty when it is not sent).
 type IngredientInput struct {
-	Name   string `json:"name"`
-	UnitID int    `json:"unitId"`
+	Name   string  `json:"name"`
+	Stock  float64 `json:"stock,omitempty"`
+	UnitID int     `json:"unitId"`
 }
 
 // ListFilter is the lookup input of GET /api/ingredients. The handler fills
@@ -54,6 +58,7 @@ type ListFilter struct {
 // IngredientPatch is the body of PATCH /api/ingredients/{id}: a pointer per
 // field so an absent field can be told apart from a zero value.
 type IngredientPatch struct {
-	Name   *string `json:"name,omitempty"`
-	UnitID *int    `json:"unitId,omitempty"`
+	Name   *string  `json:"name,omitempty"`
+	Stock  *float64 `json:"stock,omitempty"`
+	UnitID *int     `json:"unitId,omitempty"`
 }

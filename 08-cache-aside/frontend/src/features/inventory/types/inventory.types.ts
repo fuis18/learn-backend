@@ -7,11 +7,13 @@ export interface IngredientRef {
   name: string;
 }
 
+// A purchase presentation of an ingredient. There is no name and no stock of
+// its own: the label the UI shows ("Rice — 5 kg") is derived server-side from
+// the ingredient and the package, and the stock lives on the ingredient.
 export interface Inventory {
   id: number;
   name: string;
   price: number;
-  stock: number;
   ingredientId: number;
   ingredient: IngredientRef;
   packageQuantity: number;
@@ -20,9 +22,7 @@ export interface Inventory {
 }
 
 export interface CreateInventory {
-  name: string;
   price: number;
-  stock: number;
   ingredientId: number;
   packageQuantity: number;
   unitId: number;
@@ -38,9 +38,7 @@ export interface InventoryTableProps {
 
 /* ---------- Validation ---------- */
 export const inventorySchema = z.object({
-  name: z.string().trim().min(1, "Invalid name").max(80, "Maximum 80 characters"),
   price: z.coerce.number().nonnegative("Invalid price"),
-  stock: z.coerce.number().int("Invalid stock").nonnegative("Invalid stock"),
   ingredientId: z.coerce.number().int("Select an ingredient").positive("Select an ingredient"),
   packageQuantity: z.coerce.number().positive("Package quantity must be > 0"),
   unitId: z.coerce.number().int("Select a unit").positive("Select a unit"),

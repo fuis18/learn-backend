@@ -98,7 +98,10 @@ const InventoryImportDialog = ({
       ]);
 
       const seen = new Set(
-        currentData.map((item) => item.name.trim().toLowerCase()),
+        currentData.map(
+          (item) =>
+            `${item.ingredientId}-${item.packageQuantity}-${item.unitId}`,
+        ),
       );
       const pending: CreateInventory[] = [];
       let skipped = 0;
@@ -122,10 +125,7 @@ const InventoryImportDialog = ({
             );
 
         if (!ingredient) {
-          throw rowError(
-            label,
-            `unknown ingredient "${ingredientValue}" for ${pick(row, "name") || "this row"}`,
-          );
+          throw rowError(label, `unknown ingredient "${ingredientValue}"`);
         }
 
         const unitValue = pick(row, "unitId", "unit");
@@ -138,9 +138,7 @@ const InventoryImportDialog = ({
             );
 
         const parsed = inventorySchema.safeParse({
-          name: pick(row, "name"),
           price: pick(row, "price"),
-          stock: pick(row, "stock"),
           ingredientId: ingredient.id,
           packageQuantity: pick(row, "packageQuantity", "quantity") || 1,
           unitId: unit?.id ?? ingredient.unitId,
@@ -149,7 +147,9 @@ const InventoryImportDialog = ({
           throw rowError(label, formatImportError(parsed.error, "invalid row"));
         }
 
-        const key = parsed.data.name.trim().toLowerCase();
+        // A presentation has no name of its own: rows of the same ingredient,
+        // package and unit are the same presentation.
+        const key = `${parsed.data.ingredientId}-${parsed.data.packageQuantity}-${parsed.data.unitId}`;
         if (seen.has(key)) {
           skipped++;
           return;
@@ -169,10 +169,13 @@ const InventoryImportDialog = ({
       void queryClient.invalidateQueries({ queryKey: ["inventory"] });
       void queryClient.invalidateQueries({ queryKey: ["ingredients"] });
       void queryClient.invalidateQueries({ queryKey: ["recipes"] });
+      // The new presentation may become the cheapest one, which reprices the
+      // recipes and the products that use the ingredient.
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
       show({
         variant: "success",
         title: "Import completed",
-        description: `${created} presentation(s) imported, ${skipped} skipped (duplicate names).`,
+        description: `${created} presentation(s) imported, ${skipped} skipped (duplicate presentations).`,
       });
       onImportSuccess?.();
     } catch (err) {

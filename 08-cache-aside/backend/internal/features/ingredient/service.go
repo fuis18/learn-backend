@@ -24,9 +24,9 @@ type repository interface {
 	Delete(ctx context.Context, id int) error
 }
 
-// Service owns the ingredient rules: normalization, unit validation and the
-// guard that prevents changing the unit type of an ingredient already used by
-// inventory or a recipe.
+// Service owns the ingredient rules: normalization, stock validation, unit
+// validation and the guard that prevents changing the unit type of an
+// ingredient already used by inventory, a recipe or a product.
 type Service struct {
 	repo repository
 }
@@ -53,6 +53,9 @@ func (s *Service) Create(ctx context.Context, in IngredientInput) (Ingredient, e
 	if msg := validateBasics(in.Name, in.UnitID); msg != "" {
 		return Ingredient{}, apperr.Invalid(msg)
 	}
+	if in.Stock < 0 {
+		return Ingredient{}, apperr.Invalid("stock must be >= 0")
+	}
 	if err := s.ensurePrimaryUnit(ctx, in.UnitID); err != nil {
 		return Ingredient{}, err
 	}
@@ -73,6 +76,7 @@ func (s *Service) Create(ctx context.Context, in IngredientInput) (Ingredient, e
 	logger.From(ctx).Info("ingredient created",
 		slog.Int("id", created.ID),
 		slog.String("name", created.Name),
+		slog.Float64("stock", created.Stock),
 		slog.Int("unit_id", created.UnitID),
 	)
 	metrics.IngredientsCreated.Inc()
@@ -111,8 +115,11 @@ func (s *Service) Update(ctx context.Context, id int, patch IngredientPatch) (In
 			return Ingredient{}, apperr.Conflict("unit type is incompatible with inventory or recipes that use this ingredient")
 		}
 	}
-	if patch.Name == nil && patch.UnitID == nil {
-		return Ingredient{}, apperr.Invalid("no fields to update (send name and/or unitId)")
+	if patch.Stock != nil && *patch.Stock < 0 {
+		return Ingredient{}, apperr.Invalid("stock must be >= 0")
+	}
+	if patch.Name == nil && patch.Stock == nil && patch.UnitID == nil {
+		return Ingredient{}, apperr.Invalid("no fields to update (send name, stock and/or unitId)")
 	}
 
 	updated, err := s.repo.Update(ctx, id, patch)
@@ -123,6 +130,7 @@ func (s *Service) Update(ctx context.Context, id int, patch IngredientPatch) (In
 	logger.From(ctx).Info("ingredient updated",
 		slog.Int("id", updated.ID),
 		slog.String("name", updated.Name),
+		slog.Float64("stock", updated.Stock),
 		slog.Int("unit_id", updated.UnitID),
 	)
 	return updated, nil

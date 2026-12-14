@@ -12,6 +12,7 @@ import (
 	"cache-aside/internal/platform/apperr"
 	"cache-aside/internal/platform/cost"
 	"cache-aside/internal/platform/db"
+	"cache-aside/internal/platform/price"
 )
 
 // columns is reused by every SELECT/RETURNING to keep scans in sync.
@@ -165,6 +166,13 @@ func (r *Repository) Update(ctx context.Context, id int, patch UnitPatch) (Unit,
 		if err := cost.RecalculateFromSeeds(ctx, tx, seeds); err != nil {
 			return Unit{}, apperr.Internal("recalculate recipe totals", err)
 		}
+		ingredients, err := ingredientSeedsByUnit(ctx, tx, id)
+		if err != nil {
+			return Unit{}, err
+		}
+		if err := price.Recalculate(ctx, tx, ingredients, seeds); err != nil {
+			return Unit{}, apperr.Internal("recalculate product prices", err)
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -180,8 +188,8 @@ func recipeSeedsByUnit(ctx context.Context, tx pgx.Tx, unitID int) ([]int, error
 	rows, err := tx.Query(ctx,
 		`SELECT DISTINCT ri.recipe_id
                  FROM recipe_ingredients ri
-                 JOIN ingredients ing ON ing.id = ri.ingredient_id
-                 JOIN inventory i ON i.ingredient_id = ing.id
+                 LEFT JOIN ingredients ing ON ing.id = ri.ingredient_id
+                 LEFT JOIN inventory i ON i.ingredient_id = ing.id
                  WHERE ri.unit_id = $1 OR ing.unit_id = $1 OR i.unit_id = $1`, unitID)
 	if err != nil {
 		return nil, apperr.Internal("find recipes using unit", err)
@@ -198,6 +206,33 @@ func recipeSeedsByUnit(ctx context.Context, tx pgx.Tx, unitID int) ([]int, error
 	}
 	if err := rows.Err(); err != nil {
 		return nil, apperr.Internal("iterate recipes using unit", err)
+	}
+	return ids, nil
+}
+
+// ingredientSeedsByUnit returns the ingredients whose price depends on the
+// given unit: the ones measured in it and the ones with a presentation
+// packaged in it.
+func ingredientSeedsByUnit(ctx context.Context, tx pgx.Tx, unitID int) ([]int, error) {
+	rows, err := tx.Query(ctx,
+		`SELECT id FROM ingredients WHERE unit_id = $1
+                 UNION
+                 SELECT DISTINCT ingredient_id FROM inventory WHERE unit_id = $1`, unitID)
+	if err != nil {
+		return nil, apperr.Internal("find ingredients using unit", err)
+	}
+	defer rows.Close()
+
+	ids := make([]int, 0)
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			return nil, apperr.Internal("scan ingredient using unit", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, apperr.Internal("iterate ingredients using unit", err)
 	}
 	return ids, nil
 }

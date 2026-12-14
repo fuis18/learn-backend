@@ -12,6 +12,7 @@ import (
 	"cache-aside/internal/platform/apperr"
 	"cache-aside/internal/platform/cost"
 	"cache-aside/internal/platform/db"
+	"cache-aside/internal/platform/price"
 )
 
 // recipeColumns is reused by every SELECT/RETURNING of the recipes table.
@@ -265,6 +266,9 @@ func (r *Repository) Create(ctx context.Context, in RecipeInput) (Recipe, error)
 	if err := cost.RecalculateFromSeeds(ctx, tx, []int{id}); err != nil {
 		return Recipe{}, apperr.Internal("recalculate recipe totals", err)
 	}
+	if err := price.Recalculate(ctx, tx, []int{}, []int{id}); err != nil {
+		return Recipe{}, apperr.Internal("recalculate product prices", err)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return Recipe{}, apperr.Internal("commit recipe create", err)
 	}
@@ -313,6 +317,9 @@ func (r *Repository) Update(ctx context.Context, id int, in RecipeInput) (Recipe
 	if err := cost.RecalculateFromSeeds(ctx, tx, []int{id}); err != nil {
 		return Recipe{}, apperr.Internal("recalculate recipe totals", err)
 	}
+	if err := price.Recalculate(ctx, tx, []int{}, []int{id}); err != nil {
+		return Recipe{}, apperr.Internal("recalculate product prices", err)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return Recipe{}, apperr.Internal("commit recipe update", err)
 	}
@@ -322,6 +329,8 @@ func (r *Repository) Update(ctx context.Context, id int, in RecipeInput) (Recipe
 // Delete removes a recipe. Steps of other recipes that used it as a
 // subrecipe become null through the foreign key, and the cost cache is
 // recalculated for those parents and their ancestors in the same transaction.
+// Products that pointed at the deleted recipe lose a line, so their price is
+// refreshed from the product ids read before the cascade.
 func (r *Repository) Delete(ctx context.Context, id int) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -330,6 +339,10 @@ func (r *Repository) Delete(ctx context.Context, id int) error {
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	parents, err := subRecipeParentIDs(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	bundles, err := productIDsUsingRecipe(ctx, tx, id)
 	if err != nil {
 		return err
 	}
@@ -345,10 +358,42 @@ func (r *Repository) Delete(ctx context.Context, id int) error {
 	if err := cost.RecalculateFromSeeds(ctx, tx, parents); err != nil {
 		return apperr.Internal("recalculate recipe totals", err)
 	}
+	if err := price.Recalculate(ctx, tx, []int{}, parents); err != nil {
+		return apperr.Internal("recalculate product prices", err)
+	}
+	// The cascade already removed the lines of the deleted recipe, so these
+	// products can no longer be found through their items.
+	if err := price.RecalculateProducts(ctx, tx, bundles); err != nil {
+		return apperr.Internal("recalculate product prices", err)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return apperr.Internal("commit recipe delete", err)
 	}
 	return nil
+}
+
+// productIDsUsingRecipe returns the products with a line pointing at recipeID.
+// It must run before the delete: the foreign key cascades those lines away.
+func productIDsUsingRecipe(ctx context.Context, tx pgx.Tx, recipeID int) ([]int, error) {
+	rows, err := tx.Query(ctx,
+		`SELECT DISTINCT product_id FROM product_items WHERE recipe_id = $1`, recipeID)
+	if err != nil {
+		return nil, apperr.Internal("find products using recipe", err)
+	}
+	defer rows.Close()
+
+	ids := make([]int, 0)
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			return nil, apperr.Internal("scan product using recipe", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, apperr.Internal("iterate products using recipe", err)
+	}
+	return ids, nil
 }
 
 // subRecipeParentIDs returns the recipes that use recipeID as a subrecipe.

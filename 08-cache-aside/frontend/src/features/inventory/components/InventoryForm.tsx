@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -32,9 +33,12 @@ import {
 
 interface InventoryFormProps {
   inventory?: Inventory;
+  /** Pre-selects the ingredient on create (ignored when editing): the
+   *  accordion panel of an ingredient adds presentations for it. */
+  defaultIngredientId?: number;
 }
 
-const InventoryForm = ({ inventory }: InventoryFormProps) => {
+const InventoryForm = ({ inventory, defaultIngredientId }: InventoryFormProps) => {
   const { close, show } = useFormDialog();
   const queryClient = useQueryClient();
   const { ingredients } = useIngredients();
@@ -44,10 +48,8 @@ const InventoryForm = ({ inventory }: InventoryFormProps) => {
   const form = useForm<InventoryFormInput, unknown, InventoryFormValues>({
     resolver: zodResolver(inventorySchema),
     defaultValues: {
-      name: inventory?.name ?? "",
       price: inventory?.price ?? 0,
-      stock: inventory?.stock ?? 0,
-      ingredientId: inventory?.ingredientId ?? 0,
+      ingredientId: inventory?.ingredientId ?? defaultIngredientId ?? 0,
       packageQuantity: inventory?.packageQuantity ?? 1,
       unitId: inventory?.unitId ?? 0,
     },
@@ -58,9 +60,26 @@ const InventoryForm = ({ inventory }: InventoryFormProps) => {
     name: "ingredientId",
   });
 
+  const unitId = useWatch({
+    control: form.control,
+    name: "unitId",
+  });
+
   const selectedIngredient = ingredients.find(
     (ingredient) => ingredient.id === Number(ingredientId),
   );
+
+  // A pre-selected ingredient also picks its base unit, the same way the
+  // combobox does when the user chooses one. It only fills an empty unit:
+  // a unit the user picked is never overwritten. (The watched value is
+  // unknown because the schema coerces the input.)
+  useEffect(() => {
+    if (isEdit || !selectedIngredient) return;
+    if (Number(unitId ?? 0) > 0) return;
+    form.setValue("unitId", selectedIngredient.unitId, {
+      shouldValidate: true,
+    });
+  }, [isEdit, selectedIngredient, unitId, form]);
 
   const unitOptions = units
     .filter(
@@ -77,6 +96,9 @@ const InventoryForm = ({ inventory }: InventoryFormProps) => {
     void queryClient.invalidateQueries({ queryKey: ["inventory"] });
     void queryClient.invalidateQueries({ queryKey: ["ingredients"] });
     void queryClient.invalidateQueries({ queryKey: ["recipes"] });
+    // A presentation write can change the cheapest price per base unit, which
+    // both caches (recipe totals and product prices) summarize.
+    void queryClient.invalidateQueries({ queryKey: ["products"] });
   };
 
   const isDisabled =
@@ -91,9 +113,7 @@ const InventoryForm = ({ inventory }: InventoryFormProps) => {
 
         const changes: Partial<CreateInventory> = {};
 
-        if (dirtyFields.name) changes.name = parsed.name;
         if (dirtyFields.price) changes.price = parsed.price;
-        if (dirtyFields.stock) changes.stock = parsed.stock;
         if (dirtyFields.ingredientId) changes.ingredientId = parsed.ingredientId;
         if (dirtyFields.packageQuantity)
           changes.packageQuantity = parsed.packageQuantity;
@@ -134,19 +154,12 @@ const InventoryForm = ({ inventory }: InventoryFormProps) => {
 
   return (
     <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 mt-2">
-      <div className="flex gap-1 flex-col">
-        <Label htmlFor="inventory-name">Presentation name</Label>
-        <Input
-          id="inventory-name"
-          placeholder="e.g. Bag of flour 1 kg"
-          {...form.register("name")}
-        />
-        {form.formState.errors.name && (
-          <p className="text-destructive text-sm">
-            {form.formState.errors.name.message}
-          </p>
-        )}
-      </div>
+      {isEdit && inventory && (
+        <p className="text-sm text-muted-foreground">
+          {inventory.name}
+          <span className="text-xs"> (derived from the ingredient)</span>
+        </p>
+      )}
 
       <div className="flex gap-1 flex-col">
         <Label htmlFor="inventory-ingredient">Ingredient</Label>
@@ -258,16 +271,6 @@ const InventoryForm = ({ inventory }: InventoryFormProps) => {
         {form.formState.errors.price && (
           <p className="text-destructive text-sm">
             {form.formState.errors.price.message}
-          </p>
-        )}
-      </div>
-
-      <div className="flex gap-1 flex-col">
-        <Label htmlFor="inventory-stock">Packages in stock</Label>
-        <Input id="inventory-stock" type="text" {...form.register("stock")} />
-        {form.formState.errors.stock && (
-          <p className="text-destructive text-sm">
-            {form.formState.errors.stock.message}
           </p>
         )}
       </div>

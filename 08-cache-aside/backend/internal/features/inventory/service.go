@@ -3,7 +3,6 @@ package inventory
 import (
 	"context"
 	"log/slog"
-	"strings"
 
 	"cache-aside/internal/platform/apperr"
 	"cache-aside/internal/platform/logger"
@@ -36,8 +35,7 @@ func (s *Service) Get(ctx context.Context, id int) (Inventory, error) {
 // Create validates the payload, resolves the default unit when none was sent
 // and persists the presentation.
 func (s *Service) Create(ctx context.Context, in InventoryInput) (Inventory, error) {
-	in.Name = strings.TrimSpace(in.Name)
-	if msg := validateBasics(in.Name, in.Price, in.Stock, in.IngredientID, in.PackageQuantity); msg != "" {
+	if msg := validateBasics(in.Price, in.IngredientID, in.PackageQuantity); msg != "" {
 		return Inventory{}, apperr.Invalid(msg)
 	}
 
@@ -51,14 +49,6 @@ func (s *Service) Create(ctx context.Context, in InventoryInput) (Inventory, err
 		return Inventory{}, err
 	}
 
-	taken, err := s.repo.NameTaken(ctx, in.Name, nil)
-	if err != nil {
-		return Inventory{}, err
-	}
-	if taken {
-		return Inventory{}, apperr.Conflict("name already exists")
-	}
-
 	item, err := s.repo.Create(ctx, in)
 	if err != nil {
 		return Inventory{}, err
@@ -68,7 +58,6 @@ func (s *Service) Create(ctx context.Context, in InventoryInput) (Inventory, err
 		slog.Int("id", item.ID),
 		slog.String("name", item.Name),
 		slog.Float64("price", item.Price),
-		slog.Int("stock", item.Stock),
 		slog.Int("ingredient_id", item.IngredientID),
 		slog.Float64("package_quantity", item.PackageQuantity),
 		slog.Int("unit_id", item.UnitID),
@@ -80,25 +69,8 @@ func (s *Service) Create(ctx context.Context, in InventoryInput) (Inventory, err
 // Update validates the patch (each field present is checked on its own,
 // and at least one field must be sent) and applies it.
 func (s *Service) Update(ctx context.Context, id int, patch InventoryPatch) (Inventory, error) {
-	if v := patch.Name; v != nil {
-		trimmed := strings.TrimSpace(*v)
-		if trimmed == "" {
-			return Inventory{}, apperr.Invalid("name is required")
-		}
-		patch.Name = &trimmed
-		taken, err := s.repo.NameTaken(ctx, trimmed, &id)
-		if err != nil {
-			return Inventory{}, err
-		}
-		if taken {
-			return Inventory{}, apperr.Conflict("name already exists")
-		}
-	}
 	if v := patch.Price; v != nil && *v < 0 {
 		return Inventory{}, apperr.Invalid("price must be >= 0")
-	}
-	if v := patch.Stock; v != nil && *v < 0 {
-		return Inventory{}, apperr.Invalid("stock must be >= 0")
 	}
 	if v := patch.PackageQuantity; v != nil && *v <= 0 {
 		return Inventory{}, apperr.Invalid("packageQuantity must be > 0")
@@ -109,9 +81,9 @@ func (s *Service) Update(ctx context.Context, id int, patch InventoryPatch) (Inv
 	if v := patch.UnitID; v != nil && *v <= 0 {
 		return Inventory{}, apperr.Invalid("unitId must be a positive integer")
 	}
-	if patch.Name == nil && patch.Price == nil && patch.Stock == nil &&
-		patch.IngredientID == nil && patch.PackageQuantity == nil && patch.UnitID == nil {
-		return Inventory{}, apperr.Invalid("no fields to update (send name, price, stock, ingredientId, packageQuantity and/or unitId)")
+	if patch.Price == nil && patch.IngredientID == nil &&
+		patch.PackageQuantity == nil && patch.UnitID == nil {
+		return Inventory{}, apperr.Invalid("no fields to update (send price, ingredientId, packageQuantity and/or unitId)")
 	}
 
 	current, err := s.repo.Get(ctx, id)
@@ -145,7 +117,6 @@ func (s *Service) Update(ctx context.Context, id int, patch InventoryPatch) (Inv
 		slog.Int("id", item.ID),
 		slog.String("name", item.Name),
 		slog.Float64("price", item.Price),
-		slog.Int("stock", item.Stock),
 		slog.Int("ingredient_id", item.IngredientID),
 		slog.Float64("package_quantity", item.PackageQuantity),
 		slog.Int("unit_id", item.UnitID),
@@ -193,15 +164,9 @@ func (s *Service) ensureUnitCompatible(ctx context.Context, unitID int, ingredie
 }
 
 // validateBasics returns an error message when the payload is not valid.
-func validateBasics(name string, price float64, stock, ingredientID int, packageQuantity float64) string {
-	if name == "" {
-		return "name is required"
-	}
+func validateBasics(price float64, ingredientID int, packageQuantity float64) string {
 	if price < 0 {
 		return "price must be >= 0"
-	}
-	if stock < 0 {
-		return "stock must be >= 0"
 	}
 	if ingredientID <= 0 {
 		return "ingredientId must be a positive integer"

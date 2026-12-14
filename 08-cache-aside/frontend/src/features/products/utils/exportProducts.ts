@@ -6,7 +6,8 @@ type Product = Awaited<ReturnType<typeof listProducts>>[number];
 const PRODUCT_COLUMNS = ["id", "code", "name", "price"] as const;
 
 // One row per bundle line: the import reads these two tables back, resolves
-// `item` by name inside `line_type` and rebuilds the bundle.
+// `item` by name inside `line_type` and rebuilds the bundle. An ingredient
+// line carries its quantity in the ingredient's base unit.
 const ITEM_COLUMNS = [
   "product_code",
   "product_name",
@@ -29,7 +30,7 @@ const toItemRows = (product: Product) =>
     product_code: product.code,
     product_name: product.name,
     line_type: item.lineType,
-    item: item.recipeName ?? item.inventoryName ?? "",
+    item: item.recipeName ?? item.ingredientName ?? "",
     quantity: item.quantity,
     unit_price: item.unitPrice,
     line_total: item.lineTotal,

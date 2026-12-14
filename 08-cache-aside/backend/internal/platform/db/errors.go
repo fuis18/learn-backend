@@ -22,10 +22,14 @@ func IsUniqueViolation(err error) (constraint string, ok bool) {
 	return "", false
 }
 
-// IsForeignKeyViolation reports whether err is a PostgreSQL
-// foreign_key_violation (23503), used to answer 409 when a product still has
-// sale items referencing it.
+// IsForeignKeyViolation reports whether err is a PostgreSQL referential
+// integrity error raised by a foreign key: foreign_key_violation (23503)
+// from an ON DELETE NO ACTION rule, or restrict_violation (23001) from an
+// ON DELETE RESTRICT rule. Both mean "rows still reference this one", so
+// callers answer 409 (a product still has sale items, an ingredient is
+// still used, a unit is in use).
 func IsForeignKeyViolation(err error) bool {
 	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23503"
+	return errors.As(err, &pgErr) &&
+		(pgErr.Code == "23503" || pgErr.Code == "23001")
 }

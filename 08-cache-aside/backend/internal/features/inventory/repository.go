@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -12,12 +13,14 @@ import (
 	"cache-aside/internal/platform/apperr"
 	"cache-aside/internal/platform/cost"
 	"cache-aside/internal/platform/db"
+	"cache-aside/internal/platform/price"
 )
 
 // itemColumns and itemFrom are reused by every SELECT/RETURNING to keep
 // scans in sync. Reads always join ingredients and units so the response
-// carries the labels the frontend needs.
-const itemColumns = `i.id, i.name, i.price, i.stock,
+// carries the labels the frontend needs. Name is derived in scanItem (a
+// presentation has no name of its own) and stock lives on the ingredient.
+const itemColumns = `i.id, i.price,
 	i.ingredient_id, ing.id, ing.name, i.package_quantity,
 	i.unit_id, u.id, u.name, u.abbreviation, u.unit_type, u.base_multiplier`
 
@@ -50,8 +53,8 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 }
 
 // List returns the inventory presentations matching f, ordered by id. When
-// f.Like is set it returns only the presentations whose name contains it
-// (case-insensitive), capped at searchLimit rows.
+// f.Like is set it returns only the presentations of an ingredient whose
+// name contains it (case-insensitive), capped at searchLimit rows.
 func (r *Repository) List(ctx context.Context, f ListFilter) ([]Inventory, error) {
 	query := `SELECT ` + itemColumns + itemFrom
 	args := make([]any, 0, 1)
@@ -61,7 +64,7 @@ func (r *Repository) List(ctx context.Context, f ListFilter) ([]Inventory, error
 		// Escape LIKE wildcards so user input matches literally.
 		escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(f.Like)
 		args = append(args, "%"+escaped+"%")
-		query += fmt.Sprintf(" WHERE i.name ILIKE $%d", len(args))
+		query += fmt.Sprintf(" WHERE ing.name ILIKE $%d", len(args))
 		limit = fmt.Sprintf(" LIMIT %d", searchLimit)
 	}
 	query += ` ORDER BY i.id` + limit
@@ -99,28 +102,9 @@ func (r *Repository) Get(ctx context.Context, id int) (Inventory, error) {
 	return item, nil
 }
 
-// NameTaken reports whether another inventory item already uses this name
-// (case-insensitive), so the service can answer 409. excludeID skips the
-// item being updated (a PATCH may keep its own name).
-func (r *Repository) NameTaken(ctx context.Context, name string, excludeID *int) (bool, error) {
-	query := `SELECT EXISTS(SELECT 1 FROM inventory WHERE lower(name) = lower($1)`
-	args := []any{name}
-	if excludeID != nil {
-		query += ` AND id <> $2`
-		args = append(args, *excludeID)
-	}
-	query += `)`
-
-	var taken bool
-	if err := r.pool.QueryRow(ctx, query, args...).Scan(&taken); err != nil {
-		return false, apperr.Internal("check inventory name", err)
-	}
-	return taken, nil
-}
-
 // Create inserts an inventory presentation and returns the persisted row.
 // Adding a presentation can change the ingredient's cheapest price, so the
-// recipe cache is refreshed in the same transaction.
+// recipe and product caches are refreshed in the same transaction.
 func (r *Repository) Create(ctx context.Context, in InventoryInput) (Inventory, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -131,14 +115,11 @@ func (r *Repository) Create(ctx context.Context, in InventoryInput) (Inventory, 
 	var id int
 	err = tx.QueryRow(ctx,
 		`INSERT INTO inventory
-			(name, price, stock, ingredient_id, package_quantity, unit_id)
-		 VALUES ($1, $2, $3, $4, $5, $6)
+			(price, ingredient_id, package_quantity, unit_id)
+		 VALUES ($1, $2, $3, $4)
 		 RETURNING id`,
-		in.Name, in.Price, in.Stock, in.IngredientID, in.PackageQuantity, in.UnitID).
+		in.Price, in.IngredientID, in.PackageQuantity, in.UnitID).
 		Scan(&id)
-	if constraint, ok := db.IsUniqueViolation(err); ok {
-		return Inventory{}, apperr.Conflict(conflictMessage(constraint))
-	}
 	if db.IsForeignKeyViolation(err) {
 		return Inventory{}, apperr.Invalid("ingredient or unit not found")
 	}
@@ -166,23 +147,15 @@ func (r *Repository) Create(ctx context.Context, in InventoryInput) (Inventory, 
 // service) and returns the resulting row.
 //
 // It runs in a transaction because a price, package or unit change alters the
-// ingredient price and therefore every recipe that uses it: the cached recipe
-// totals are recalculated before the commit.
+// ingredient price and therefore every recipe and product that uses it: the
+// cached totals are recalculated before the commit.
 func (r *Repository) Update(ctx context.Context, id int, patch InventoryPatch) (Inventory, error) {
-	set := make([]string, 0, 6)
-	args := make([]any, 0, 7)
+	set := make([]string, 0, 4)
+	args := make([]any, 0, 5)
 
-	if v := patch.Name; v != nil {
-		args = append(args, *v)
-		set = append(set, fmt.Sprintf("name = $%d", len(args)))
-	}
 	if v := patch.Price; v != nil {
 		args = append(args, *v)
 		set = append(set, fmt.Sprintf("price = $%d", len(args)))
-	}
-	if v := patch.Stock; v != nil {
-		args = append(args, *v)
-		set = append(set, fmt.Sprintf("stock = $%d", len(args)))
 	}
 	if v := patch.IngredientID; v != nil {
 		args = append(args, *v)
@@ -225,9 +198,6 @@ func (r *Repository) Update(ctx context.Context, id int, patch InventoryPatch) (
 
 	var updatedID, ingredientID int
 	err = tx.QueryRow(ctx, query, args...).Scan(&updatedID, &ingredientID)
-	if constraint, ok := db.IsUniqueViolation(err); ok {
-		return Inventory{}, apperr.Conflict(conflictMessage(constraint))
-	}
 	if db.IsForeignKeyViolation(err) {
 		return Inventory{}, apperr.Invalid("ingredient or unit not found")
 	}
@@ -262,8 +232,8 @@ func (r *Repository) Update(ctx context.Context, id int, patch InventoryPatch) (
 }
 
 // Delete removes an inventory presentation. Removing the cheapest
-// presentation can change the ingredient price, so affected recipes are
-// recalculated before the commit.
+// presentation can change the ingredient price, so affected recipes and
+// products are recalculated before the commit.
 func (r *Repository) Delete(ctx context.Context, id int) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -328,8 +298,10 @@ func (r *Repository) IngredientUnit(ctx context.Context, id int) (int, string, e
 	return unitID, unitType, nil
 }
 
-// recalculateForIngredients refreshes the recipes that use any of the given
-// ingredients. cost.RecalculateFromSeeds expands them to their ancestors.
+// recalculateForIngredients refreshes the recipes and the products whose
+// cached cost depends on any of the given ingredients. cost and price expand
+// the recipe seeds to their ancestors on their own, so a product that points
+// at a parent recipe is refreshed too.
 func recalculateForIngredients(ctx context.Context, tx pgx.Tx, ingredientIDs []int) error {
 	seeds, err := recipeSeedsByIngredients(ctx, tx, ingredientIDs)
 	if err != nil {
@@ -337,6 +309,9 @@ func recalculateForIngredients(ctx context.Context, tx pgx.Tx, ingredientIDs []i
 	}
 	if err := cost.RecalculateFromSeeds(ctx, tx, seeds); err != nil {
 		return apperr.Internal("recalculate recipe totals", err)
+	}
+	if err := price.Recalculate(ctx, tx, ingredientIDs, seeds); err != nil {
+		return apperr.Internal("recalculate product prices", err)
 	}
 	return nil
 }
@@ -370,20 +345,25 @@ func recipeSeedsByIngredients(ctx context.Context, tx pgx.Tx, ingredientIDs []in
 func scanItem(row rowScanner) (Inventory, error) {
 	var item Inventory
 	err := row.Scan(
-		&item.ID, &item.Name, &item.Price, &item.Stock,
+		&item.ID, &item.Price,
 		&item.IngredientID, &item.Ingredient.ID, &item.Ingredient.Name,
 		&item.PackageQuantity,
 		&item.UnitID, &item.Unit.ID, &item.Unit.Name, &item.Unit.Abbreviation,
 		&item.Unit.UnitType, &item.Unit.BaseMultiplier,
 	)
-	return item, err
+	if err != nil {
+		return Inventory{}, err
+	}
+	// The presentation has no name of its own: the label the UI and the
+	// exports show is derived from the ingredient and the package.
+	item.Name = presentationName(item.Ingredient.Name, item.PackageQuantity, item.Unit.Abbreviation)
+	return item, nil
 }
 
-// conflictMessage translates a violated unique constraint into the message
-// of the 409 answer.
-func conflictMessage(constraint string) string {
-	if constraint == "inventory_name_lower_key" {
-		return "name already exists"
-	}
-	return "inventory item already exists"
+// presentationName renders "Rice — 5 kg" from the ingredient, the package
+// amount and the package unit. The amount drops the trailing zeros the
+// storage scale adds, so 5.0000 reads as 5.
+func presentationName(ingredient string, quantity float64, abbreviation string) string {
+	amount := strconv.FormatFloat(quantity, 'f', -1, 64)
+	return ingredient + " — " + amount + " " + abbreviation
 }

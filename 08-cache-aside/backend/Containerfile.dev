@@ -9,7 +9,7 @@ FROM docker.io/library/golang:1.27-alpine
 # Pinned: hadolint DL3062 rejects @latest. v1.67.4 is the current upstream
 # release and the version already baked into the dev image; bump it
 # explicitly (and rebuild backend-dev) when upgrading.
-RUN go install github.com/air-verse/air@v1.67.
+RUN go install github.com/air-verse/air@v1.67.4
 
 WORKDIR /app
 

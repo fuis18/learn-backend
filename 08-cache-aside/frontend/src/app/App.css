@@ -27,7 +27,7 @@ main {
 .registry-table,
 .products-table,
 .inventory-table,
-.ingredients-table,
+.inventory-panel-table,
 .sales-table,
 .recipes-table {
   thead th,
@@ -35,7 +35,6 @@ main {
     justify-items: start;
     text-align: start;
     align-content: center;
-    padding-inline: 0.5rem;
   }
 
   tr {
@@ -51,12 +50,12 @@ main {
   grid-template-columns: 1fr 2fr 1fr 1fr;
 }
 
-.inventory-table tr {
-  grid-template-columns: 1fr 2fr 1fr 1fr 1fr 1fr 1fr;
+.inventory-panel-table tr {
+  grid-template-columns: 1fr 1fr 1fr 1fr;
 }
 
-.ingredients-table tr {
-  grid-template-columns: 1fr 2fr 1fr 1fr 1fr 1fr;
+.inventory-table tr {
+  grid-template-columns: 1fr 2fr 1fr 1fr 1fr;
 }
 
 .sales-table tr {
@@ -65,4 +64,10 @@ main {
 
 .recipes-table tr {
   grid-template-columns: 2fr 1fr 1fr 1fr 1fr 1fr 1fr;
+}
+
+.ingredients-table {
+  thead th {
+    text-align: start;
+  }
 }

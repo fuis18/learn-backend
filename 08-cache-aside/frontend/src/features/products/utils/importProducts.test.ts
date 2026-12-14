@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Recipe } from "@/features/recipes/types/recipes.types";
-import type { Inventory } from "@/features/inventory/types/inventory.types";
+import type { Ingredient } from "@/features/ingredients/types/ingredients.types";
 import type { Unit } from "@/features/units";
 import type { Product } from "../types/products.types";
 import { buildProductImports, type ProductImportContext } from "./importProducts";
@@ -29,16 +29,14 @@ const ceviche: Recipe = {
   totalDurationMin: 0,
 };
 
-const riceSack: Inventory = {
+const rice: Ingredient = {
   id: 3,
-  name: "Rice sack 5 kg",
-  price: 7.5,
-  stock: 10,
-  ingredientId: 1,
-  ingredient: { id: 1, name: "Rice" },
-  packageQuantity: 5,
+  name: "Rice",
+  stock: 10000,
   unitId: gram.id,
   unit: gram,
+  pricePerUnit: 0.0015,
+  presentationCount: 2,
 };
 
 const rows = (overrides: Partial<ProductImportRows> = {}): ProductImportRows => ({
@@ -52,7 +50,7 @@ const ctx = (
 ): ProductImportContext => ({
   currentData: [],
   recipes: [ceviche],
-  inventory: [riceSack],
+  ingredients: [rice],
   labels: { products: "products.csv", items: "products_items.csv" },
   ...overrides,
 });
@@ -77,11 +75,11 @@ describe("buildProductImports", () => {
           {
             product_code: "100",
             product_name: "Ceviche combo",
-            line_type: "inventory",
-            item: "Rice sack 5 kg",
-            quantity: "1",
-            unit_price: "0",
-            line_total: "0",
+            line_type: "ingredient",
+            item: "Rice",
+            quantity: "5000",
+            unit_price: "0.0015",
+            line_total: "7.50",
           },
         ],
       }),
@@ -97,14 +95,14 @@ describe("buildProductImports", () => {
           {
             lineType: "recipe",
             recipeId: ceviche.id,
-            inventoryId: 0,
+            ingredientId: 0,
             quantity: 2,
           },
           {
-            lineType: "inventory",
+            lineType: "ingredient",
             recipeId: 0,
-            inventoryId: riceSack.id,
-            quantity: 1,
+            ingredientId: rice.id,
+            quantity: 5000,
           },
         ],
       },

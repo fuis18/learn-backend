@@ -21,18 +21,16 @@ type Querier interface {
 	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
 }
 
-// recalculateFromSeedsSQL recomputes recipes.total_price for the seed recipes
-// and every recipe that uses one of them as a subrecipe, directly or
-// transitively.
+// AffectedCTE expands the seed recipe ids ($1) into every recipe whose cost
+// depends on them: the seeds plus every recipe that uses one of them as a
+// subrecipe, directly or transitively (the reverse subrecipe graph, child →
+// parents).
 //
-// The affected set walks the reverse subrecipe graph (child → parents). The
-// occurrences CTE then walks downward from every affected recipe, following
-// the path array to stop a cycle and to count a repeated subrecipe once per
-// step. Costs are calculated from raw ingredients rather than from cached
-// child totals, so the order in which rows are updated cannot leave a parent
-// with a stale child cost.
-const recalculateFromSeedsSQL = `
-WITH RECURSIVE
+// It is exported as a CTE body — the caller prefixes "WITH RECURSIVE" — so
+// the price cache can compose the same walk into its own UPDATE: both caches
+// must agree on which recipes a write touches, and neither may walk the graph
+// on its own.
+const AffectedCTE = `
 seeds AS (
 	SELECT DISTINCT id FROM unnest($1::int[]) AS s(id)
 ),
@@ -46,7 +44,17 @@ affected AS (
 	JOIN affected child ON child.id = parent.sub_recipe_id
 	WHERE parent.type = 'subrecipe'
 	  AND parent.sub_recipe_id IS NOT NULL
-),
+)`
+
+// recalculateFromSeedsSQL recomputes recipes.total_price for the seed recipes
+// and every recipe in cost.AffectedCTE.
+//
+// The occurrences CTE walks downward from every affected recipe, following
+// the path array to stop a cycle and to count a repeated subrecipe once per
+// step. Costs are calculated from raw ingredients rather than from cached
+// child totals, so the order in which rows are updated cannot leave a parent
+// with a stale child cost.
+const recalculateFromSeedsSQL = `WITH RECURSIVE ` + AffectedCTE + `,
 occurrences AS (
 	SELECT affected.id AS root_id, affected.id AS id, ARRAY[affected.id] AS path
 	FROM affected

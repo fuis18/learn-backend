@@ -12,11 +12,12 @@ import (
 
 	"cache-aside/internal/platform/apperr"
 	"cache-aside/internal/platform/db"
+	"cache-aside/internal/platform/price"
 )
 
-// columns is the product header. Price is not stored: it is derived by the
-// aggregation in List/Get.
-const columns = "id, code, name"
+// columns is the product header. Price is part of it: it is the cached cost
+// of the items, refreshed by package price on every write that can change it.
+const columns = "id, code, name, price"
 
 // searchLimit caps the rows a name search ("like") may return: a substring
 // match can hit many rows, so the result stays bounded. It is interpolated
@@ -41,21 +42,7 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 	return &Repository{pool: pool}
 }
 
-// priceSelect returns the derived price of a product as a SQL expression that
-// joins product_items to the recipe/inventory price columns. It is a scalar
-// subquery so List and Get can embed it without a GROUP BY.
-const priceSelect = `(SELECT COALESCE(SUM(
-		CASE
-			WHEN pi.line_type = 'recipe'    THEN COALESCE(r.total_price, 0) * pi.quantity
-			WHEN pi.line_type = 'inventory' THEN COALESCE(inv.price, 0)      * pi.quantity
-		END
-	), 0)
-	FROM product_items pi
-	LEFT JOIN recipes r    ON r.id  = pi.recipe_id
-	LEFT JOIN inventory inv ON inv.id = pi.inventory_id
-	WHERE pi.product_id = p.id)`
-
-// List returns the products matching f, ordered by id, each with its derived
+// List returns the products matching f, ordered by id, each with its cached
 // price and its items.
 func (r *Repository) List(ctx context.Context, f ListFilter) ([]Product, error) {
 	where := make([]string, 0, 3)
@@ -78,8 +65,7 @@ func (r *Repository) List(ctx context.Context, f ListFilter) ([]Product, error) 
 		limit = fmt.Sprintf(" LIMIT %d", searchLimit)
 	}
 
-	query := fmt.Sprintf(`SELECT %s, %s AS price FROM products p`,
-		columns, priceSelect)
+	query := fmt.Sprintf(`SELECT %s FROM products p`, columns)
 	if len(where) > 0 {
 		query += " WHERE " + strings.Join(where, " AND ")
 	}
@@ -123,7 +109,7 @@ func (r *Repository) List(ctx context.Context, f ListFilter) ([]Product, error) 
 func (r *Repository) Get(ctx context.Context, id int) (Product, error) {
 	var p Product
 	err := r.pool.QueryRow(ctx,
-		fmt.Sprintf(`SELECT %s, %s AS price FROM products p WHERE p.id = $1`, columns, priceSelect), id).
+		fmt.Sprintf(`SELECT %s FROM products p WHERE p.id = $1`, columns), id).
 		Scan(&p.ID, &p.Code, &p.Name, &p.Price)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Product{}, apperr.NotFound("product not found")
@@ -165,9 +151,9 @@ func (r *Repository) ExistingRecipeIDs(ctx context.Context, ids []int) (map[int]
 	return r.existingIDs(ctx, "recipes", ids)
 }
 
-// ExistingInventoryIDs returns which of the given inventory ids are stored.
-func (r *Repository) ExistingInventoryIDs(ctx context.Context, ids []int) (map[int]bool, error) {
-	return r.existingIDs(ctx, "inventory", ids)
+// ExistingIngredientIDs returns which of the given ingredient ids are stored.
+func (r *Repository) ExistingIngredientIDs(ctx context.Context, ids []int) (map[int]bool, error) {
+	return r.existingIDs(ctx, "ingredients", ids)
 }
 
 func (r *Repository) existingIDs(ctx context.Context, table string, ids []int) (map[int]bool, error) {
@@ -211,6 +197,11 @@ func (r *Repository) Create(ctx context.Context, in ProductInput) (Product, erro
 	if err := insertItems(ctx, tx, id, in.Items); err != nil {
 		return Product{}, err
 	}
+	// The price cache is filled in the same transaction as the rows it
+	// summarizes: no read ever aggregates the items.
+	if err := price.RecalculateProducts(ctx, tx, []int{id}); err != nil {
+		return Product{}, apperr.Internal("recalculate product price", err)
+	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return Product{}, apperr.Internal("commit product create", err)
@@ -248,6 +239,9 @@ func (r *Repository) Update(ctx context.Context, id int, in ProductUpdate) (Prod
 	if err := insertItems(ctx, tx, id, in.Items); err != nil {
 		return Product{}, err
 	}
+	if err := price.RecalculateProducts(ctx, tx, []int{id}); err != nil {
+		return Product{}, apperr.Internal("recalculate product price", err)
+	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return Product{}, apperr.Internal("commit product update", err)
@@ -279,19 +273,22 @@ func (r *Repository) itemsByProduct(ctx context.Context, productIDs []int) (map[
 		`SELECT
 			pi.product_id, pi.id, pi.line_type,
 			COALESCE(pi.recipe_id, 0), COALESCE(r.name, ''),
-			COALESCE(pi.inventory_id, 0), COALESCE(inv.name, ''),
+			COALESCE(pi.ingredient_id, 0), COALESCE(ing.name, ''),
 			pi.quantity,
 			CASE
-				WHEN pi.line_type = 'recipe'    THEN COALESCE(r.total_price, 0)
-				WHEN pi.line_type = 'inventory' THEN COALESCE(inv.price, 0)
+				WHEN pi.line_type = 'recipe'     THEN COALESCE(r.total_price, 0)
+				WHEN pi.line_type = 'ingredient' THEN COALESCE(iup.price_per_base_unit, 0)
 			END AS unit_price,
 			CASE
-				WHEN pi.line_type = 'recipe'    THEN COALESCE(r.total_price, 0) * pi.quantity
-				WHEN pi.line_type = 'inventory' THEN COALESCE(inv.price, 0)      * pi.quantity
+				WHEN pi.line_type = 'recipe'     THEN COALESCE(r.total_price, 0) * pi.quantity
+				WHEN pi.line_type = 'ingredient' THEN COALESCE(iup.price_per_base_unit, 0) * pi.quantity
 			END AS line_total
 		 FROM product_items pi
-		 LEFT JOIN recipes r    ON r.id  = pi.recipe_id
-		 LEFT JOIN inventory inv ON inv.id = pi.inventory_id
+		 LEFT JOIN recipes r ON r.id = pi.recipe_id
+		 LEFT JOIN ingredients ing ON ing.id = pi.ingredient_id
+		 LEFT JOIN units u ON u.id = ing.unit_id
+		 LEFT JOIN ingredient_unit_prices iup
+		   ON iup.ingredient_id = ing.id AND iup.unit_type = u.unit_type
 		 WHERE pi.product_id = ANY($1::int[])
 		 ORDER BY pi.product_id, pi.position`, productIDs)
 	if err != nil {
@@ -306,7 +303,7 @@ func (r *Repository) itemsByProduct(ctx context.Context, productIDs []int) (map[
 		if err := rows.Scan(
 			&productID, &item.ID, &item.LineType,
 			&item.RecipeID, &item.RecipeName,
-			&item.InventoryID, &item.InventoryName,
+			&item.IngredientID, &item.IngredientName,
 			&item.Quantity, &item.UnitPrice, &item.LineTotal,
 		); err != nil {
 			return nil, apperr.Internal("scan product item", err)
@@ -351,20 +348,20 @@ func insertProduct(ctx context.Context, tx pgx.Tx, in ProductInput) (int, error)
 // defense).
 func insertItems(ctx context.Context, tx pgx.Tx, productID int, items []ProductItemInput) error {
 	for position, item := range items {
-		var recipeID, inventoryID any
+		var recipeID, ingredientID any
 		if item.LineType == "recipe" {
 			recipeID = item.RecipeID
 		} else {
-			inventoryID = item.InventoryID
+			ingredientID = item.IngredientID
 		}
 
 		_, err := tx.Exec(ctx,
 			`INSERT INTO product_items
-				(product_id, line_type, recipe_id, inventory_id, quantity, position)
+				(product_id, line_type, recipe_id, ingredient_id, quantity, position)
 			 VALUES ($1, $2, $3, $4, $5, $6)`,
-			productID, item.LineType, recipeID, inventoryID, item.Quantity, position)
+			productID, item.LineType, recipeID, ingredientID, item.Quantity, position)
 		if db.IsForeignKeyViolation(err) {
-			return apperr.Invalid("item references a missing recipe or inventory")
+			return apperr.Invalid("item references a missing recipe or ingredient")
 		}
 		if err != nil {
 			return apperr.Internal("insert product item", err)

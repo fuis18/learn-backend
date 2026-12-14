@@ -43,7 +43,7 @@ func (s *Service) Get(ctx context.Context, id int) (Product, error) {
 }
 
 // Create validates the payload, refuses a name another product already uses,
-// checks that every item references an existing recipe or inventory row and
+// checks that every item references an existing recipe or ingredient and
 // persists the bundle.
 func (s *Service) Create(ctx context.Context, in ProductInput) (Product, error) {
 	if msg := validateInput(in); msg != "" {
@@ -120,18 +120,18 @@ func (s *Service) Delete(ctx context.Context, id int) error {
 	return nil
 }
 
-// validateRefs checks that every recipe/inventory id referenced by the items
+// validateRefs checks that every recipe/ingredient id referenced by the items
 // exists, turning a missing reference into a 400 instead of letting the
 // foreign key answer with an opaque internal error.
 func (s *Service) validateRefs(ctx context.Context, items []ProductItemInput) error {
 	recipeIDs := make([]int, 0, len(items))
-	inventoryIDs := make([]int, 0, len(items))
+	ingredientIDs := make([]int, 0, len(items))
 	for _, item := range items {
 		if item.LineType == "recipe" && item.RecipeID > 0 {
 			recipeIDs = appendUnique(recipeIDs, item.RecipeID)
 		}
-		if item.LineType == "inventory" && item.InventoryID > 0 {
-			inventoryIDs = appendUnique(inventoryIDs, item.InventoryID)
+		if item.LineType == "ingredient" && item.IngredientID > 0 {
+			ingredientIDs = appendUnique(ingredientIDs, item.IngredientID)
 		}
 	}
 
@@ -146,14 +146,14 @@ func (s *Service) validateRefs(ctx context.Context, items []ProductItemInput) er
 			}
 		}
 	}
-	if len(inventoryIDs) > 0 {
-		existing, err := s.repo.ExistingInventoryIDs(ctx, inventoryIDs)
+	if len(ingredientIDs) > 0 {
+		existing, err := s.repo.ExistingIngredientIDs(ctx, ingredientIDs)
 		if err != nil {
 			return err
 		}
-		for _, id := range inventoryIDs {
+		for _, id := range ingredientIDs {
 			if !existing[id] {
-				return apperr.Invalid("inventory item not found")
+				return apperr.Invalid("ingredient not found")
 			}
 		}
 	}
@@ -194,18 +194,18 @@ func validateItems(items []ProductItemInput) string {
 			if item.RecipeID <= 0 {
 				return "recipe item requires a recipeId"
 			}
-			if item.InventoryID != 0 {
-				return "recipe item must not set inventoryId"
+			if item.IngredientID != 0 {
+				return "recipe item must not set ingredientId"
 			}
-		case "inventory":
-			if item.InventoryID <= 0 {
-				return "inventory item requires an inventoryId"
+		case "ingredient":
+			if item.IngredientID <= 0 {
+				return "ingredient item requires an ingredientId"
 			}
 			if item.RecipeID != 0 {
-				return "inventory item must not set recipeId"
+				return "ingredient item must not set recipeId"
 			}
 		default:
-			return "item lineType must be recipe or inventory"
+			return "item lineType must be recipe or ingredient"
 		}
 		if item.Quantity <= 0 {
 			return "item quantity must be > 0"

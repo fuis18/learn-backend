@@ -1,5 +1,5 @@
 import type { Recipe } from "@/features/recipes/types/recipes.types";
-import type { Inventory } from "@/features/inventory/types/inventory.types";
+import type { Ingredient } from "@/features/ingredients/types/ingredients.types";
 import {
   formatImportError,
   isBlankRow,
@@ -23,7 +23,7 @@ export interface ProductImportLabels {
 export interface ProductImportContext {
   currentData: Product[];
   recipes: Recipe[];
-  inventory: Inventory[];
+  ingredients: Ingredient[];
   labels: ProductImportLabels;
 }
 
@@ -40,6 +40,10 @@ const lower = (value: string) => value.trim().toLowerCase();
  * resolved and validated before a single POST happens, so a bad row can never
  * leave a half-imported catalog behind. Failures carry the row number and the
  * table they came from.
+ *
+ * Item rows are resolved by name: a recipe row against the recipe catalog, an
+ * ingredient row against the ingredient catalog. The quantity of an
+ * ingredient line is in the ingredient's base unit.
  */
 export function buildProductImports(
   rows: ProductImportRows,
@@ -48,8 +52,8 @@ export function buildProductImports(
   const recipesByName = new Map(
     ctx.recipes.map((recipe) => [lower(recipe.name), recipe]),
   );
-  const inventoryByName = new Map(
-    ctx.inventory.map((item) => [lower(item.name), item]),
+  const ingredientsByName = new Map(
+    ctx.ingredients.map((item) => [lower(item.name), item]),
   );
 
   interface Draft {
@@ -107,7 +111,7 @@ export function buildProductImports(
       "item_name",
       "name",
       "recipe",
-      "inventory",
+      "ingredient",
     );
     if (!itemValue) throw rowError(label, "item is required");
 
@@ -122,11 +126,11 @@ export function buildProductImports(
     let referenceId: number;
 
     const recipe = recipesByName.get(lower(itemValue));
-    const inventory = inventoryByName.get(lower(itemValue));
+    const ingredient = ingredientsByName.get(lower(itemValue));
 
-    if (wanted === "recipe" || wanted === "inventory") {
+    if (wanted === "recipe" || wanted === "ingredient") {
       lineType = wanted;
-      const reference = lineType === "recipe" ? recipe : inventory;
+      const reference = lineType === "recipe" ? recipe : ingredient;
       if (!reference) {
         throw rowError(label, `unknown ${lineType} "${itemValue}"`);
       }
@@ -134,14 +138,14 @@ export function buildProductImports(
     } else if (wanted) {
       throw rowError(
         label,
-        `unknown line type "${lineTypeValue}" (expected recipe or inventory)`,
+        `unknown line type "${lineTypeValue}" (expected recipe or ingredient)`,
       );
     } else if (recipe) {
       lineType = "recipe";
       referenceId = recipe.id;
-    } else if (inventory) {
-      lineType = "inventory";
-      referenceId = inventory.id;
+    } else if (ingredient) {
+      lineType = "ingredient";
+      referenceId = ingredient.id;
     } else {
       throw rowError(label, `unknown item "${itemValue}"`);
     }
@@ -149,7 +153,7 @@ export function buildProductImports(
     draft.items.push({
       lineType,
       recipeId: lineType === "recipe" ? referenceId : 0,
-      inventoryId: lineType === "inventory" ? referenceId : 0,
+      ingredientId: lineType === "ingredient" ? referenceId : 0,
       quantity,
     });
   });

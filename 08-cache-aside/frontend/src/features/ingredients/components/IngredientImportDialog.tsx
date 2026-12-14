@@ -151,6 +151,8 @@ const IngredientImportDialog = ({
 
         const parsed = ingredientSchema.safeParse({
           name,
+          // An absent or empty stock column means "starts empty".
+          stock: pick(row, "stock") || 0,
           unitId: unit.id,
         });
         if (!parsed.success) {

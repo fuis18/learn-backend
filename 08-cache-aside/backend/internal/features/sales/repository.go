@@ -10,6 +10,7 @@ import (
 
 	"cache-aside/internal/platform/apperr"
 	"cache-aside/internal/platform/db"
+	"cache-aside/internal/platform/stock"
 )
 
 // saleColumns keeps every SELECT of the sales list/export in sync.
@@ -231,7 +232,9 @@ func (r *Repository) ExistingProductIDs(ctx context.Context, ids []int32) (map[i
 }
 
 // Create writes the sale header and its lines in a single transaction: a
-// partial sale must never be visible.
+// partial sale must never be visible. The same transaction spends the
+// ingredients the bundles consume, so a sale that cannot be paid for in
+// stock is rejected as a whole.
 func (r *Repository) Create(ctx context.Context, total float64, items []CreateSaleItem) (Sale, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -255,6 +258,10 @@ func (r *Repository) Create(ctx context.Context, total float64, items []CreateSa
 			sale.ID, it.ProductID, it.Quantity, it.Price); err != nil {
 			return Sale{}, apperr.Internal("insert sale item", err)
 		}
+	}
+
+	if err := stock.Reserve(ctx, tx, stockLines(items)); err != nil {
+		return Sale{}, err
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -314,16 +321,70 @@ func (r *Repository) CancelReport(ctx context.Context, saleID int) error {
 }
 
 // Delete removes a sale. Its items and report go away with it (both foreign
-// keys cascade).
+// keys cascade) and the ingredients it consumed come back: the movement is
+// recomputed from the catalog as it is now, inside the same transaction.
 func (r *Repository) Delete(ctx context.Context, saleID int) error {
-	tag, err := r.pool.Exec(ctx, `DELETE FROM sales WHERE id = $1`, saleID)
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return apperr.Internal("begin sale delete", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	lines, err := saleStockLines(ctx, tx, saleID)
+	if err != nil {
+		return err
+	}
+	if err := stock.Release(ctx, tx, lines); err != nil {
+		return err
+	}
+
+	tag, err := tx.Exec(ctx, `DELETE FROM sales WHERE id = $1`, saleID)
 	if err != nil {
 		return apperr.Internal("delete sale", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return apperr.NotFound("sale not found")
 	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return apperr.Internal("commit sale delete", err)
+	}
 	return nil
+}
+
+// saleStockLines reads the product lines of a sale before it is deleted
+// (the cascade removes them with the sale). An unknown sale has no lines, so
+// the delete can still answer KindNotFound.
+func saleStockLines(ctx context.Context, tx pgx.Tx, saleID int) ([]stock.Line, error) {
+	rows, err := tx.Query(ctx,
+		`SELECT product_id, quantity FROM sales_items WHERE sale_id = $1`, saleID)
+	if err != nil {
+		return nil, apperr.Internal("read sale items", err)
+	}
+	defer rows.Close()
+
+	lines := make([]stock.Line, 0)
+	for rows.Next() {
+		var line stock.Line
+		if err := rows.Scan(&line.ProductID, &line.Quantity); err != nil {
+			return nil, apperr.Internal("scan sale item", err)
+		}
+		lines = append(lines, line)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, apperr.Internal("iterate sale items", err)
+	}
+	return lines, nil
+}
+
+// stockLines maps the validated sale lines onto the movement the stock
+// package expects: one product and how many bundles of it were sold.
+func stockLines(items []CreateSaleItem) []stock.Line {
+	lines := make([]stock.Line, 0, len(items))
+	for _, it := range items {
+		lines = append(lines, stock.Line{ProductID: it.ProductID, Quantity: it.Quantity})
+	}
+	return lines
 }
 
 // conditions builds the WHERE conditions for sales queries (every sales

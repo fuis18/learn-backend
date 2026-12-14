@@ -2,16 +2,17 @@
 // repository (pgx/SQL), service (business rules) and handler (HTTP).
 //
 // A product is a bundle (package): a header (code + name) plus a list of
-// items, each pointing to a recipe (a plate) or an inventory presentation
-// (a pack of sodas). The product price is not stored: it is derived as the
-// sum of (unit price × quantity) of its items, computed in SQL on every read.
-// The registry and sales slices keep working unchanged because the product
-// still exposes code, name and a (now derived) price.
+// items, each pointing to a recipe (a plate) or to an ingredient (a raw item
+// sold as is). The product price is stored: it is a denormalized cache of the
+// sum of (unit price × quantity) of its items, refreshed in the same
+// transaction as every write that can change it (see platform/price). The
+// registry and sales slices keep working unchanged because the product still
+// exposes code, name and price.
 package product
 
-// Product is a sellable bundle. Price is derived from its items: each recipe
-// line contributes recipe.total_price × quantity and each inventory line
-// contributes inventory.price × quantity.
+// Product is a sellable bundle. Price is the cached cost of its items: each
+// recipe line contributes recipe.total_price × quantity and each ingredient
+// line contributes the cheapest price per base unit × quantity.
 type Product struct {
 	ID    int           `json:"id"`
 	Code  string        `json:"code"`
@@ -20,30 +21,31 @@ type Product struct {
 	Price float64       `json:"price"`
 }
 
-// ProductItem is one line of a bundle. Exactly one of RecipeID / InventoryID
-// is set, decided by LineType. UnitPrice is recipe.total_price or
-// inventory.price; LineTotal is UnitPrice × Quantity. Both are computed by
-// the repository so the service never recomputes them.
+// ProductItem is one line of a bundle. Exactly one of RecipeID /
+// IngredientID is set, decided by LineType. UnitPrice is
+// recipe.total_price or the ingredient price per base unit; LineTotal is
+// UnitPrice × Quantity. Both are computed by the repository so the service
+// never recomputes them.
 type ProductItem struct {
-	ID            int     `json:"id"`
-	LineType      string  `json:"lineType"`
-	RecipeID      int     `json:"recipeId"`
-	RecipeName    string  `json:"recipeName,omitempty"`
-	InventoryID   int     `json:"inventoryId"`
-	InventoryName string  `json:"inventoryName,omitempty"`
-	Quantity      float64 `json:"quantity"`
-	UnitPrice     float64 `json:"unitPrice"`
-	LineTotal     float64 `json:"lineTotal"`
+	ID             int     `json:"id"`
+	LineType       string  `json:"lineType"`
+	RecipeID       int     `json:"recipeId"`
+	RecipeName     string  `json:"recipeName,omitempty"`
+	IngredientID   int     `json:"ingredientId"`
+	IngredientName string  `json:"ingredientName,omitempty"`
+	Quantity       float64 `json:"quantity"`
+	UnitPrice      float64 `json:"unitPrice"`
+	LineTotal      float64 `json:"lineTotal"`
 }
 
 // ProductItemInput is one line of a create/update body. The service validates
-// that LineType is recipe or inventory and that the matching id is set and
+// that LineType is recipe or ingredient and that the matching id is set and
 // points to an existing row.
 type ProductItemInput struct {
-	LineType    string  `json:"lineType"`
-	RecipeID    int     `json:"recipeId"`
-	InventoryID int     `json:"inventoryId"`
-	Quantity    float64 `json:"quantity"`
+	LineType     string  `json:"lineType"`
+	RecipeID     int     `json:"recipeId"`
+	IngredientID int     `json:"ingredientId"`
+	Quantity     float64 `json:"quantity"`
 }
 
 // ProductInput is the body of POST /api/products.

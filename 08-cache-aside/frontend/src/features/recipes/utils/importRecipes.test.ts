@@ -42,6 +42,7 @@ const units = [gram, kilogram, unit];
 const rice: Ingredient = {
   id: 1,
   name: "Rice",
+  stock: 0,
   unitId: gram.id,
   unit: gram,
   pricePerUnit: 0.002,
@@ -51,6 +52,7 @@ const rice: Ingredient = {
 const egg: Ingredient = {
   id: 2,
   name: "Egg",
+  stock: 0,
   unitId: unit.id,
   unit,
   pricePerUnit: 0.15,

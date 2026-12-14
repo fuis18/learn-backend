@@ -19,6 +19,9 @@ const DeleteRow = ({ inventory }: DeleteRowProps) => {
       void queryClient.invalidateQueries({ queryKey: ["inventory"] });
       void queryClient.invalidateQueries({ queryKey: ["ingredients"] });
       void queryClient.invalidateQueries({ queryKey: ["recipes"] });
+      // Dropping a presentation can change the cheapest price per base
+      // unit, which both caches (recipe totals and product prices) store.
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
       show({
         variant: "success",
         title: "Inventory item removed",

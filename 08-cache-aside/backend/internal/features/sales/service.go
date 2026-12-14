@@ -71,7 +71,7 @@ func (s *Service) Items(ctx context.Context, id int) ([]SaleItem, error) {
 
 // Create validates the lines, recomputes the total from them (the client
 // total is advisory only), checks every referenced product exists and writes
-// sale + items in one transaction.
+// sale + items + the ingredient stock movement in one transaction.
 func (s *Service) Create(ctx context.Context, in CreateSale) (Sale, error) {
 	if len(in.Items) == 0 {
 		return Sale{}, apperr.Invalid("items must not be empty")

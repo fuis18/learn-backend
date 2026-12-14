@@ -86,6 +86,7 @@ const ingredient = (
 ): Ingredient => ({
   id,
   name,
+  stock: 0,
   unitId: definition.id,
   unit: definition,
   pricePerUnit: 0.002,

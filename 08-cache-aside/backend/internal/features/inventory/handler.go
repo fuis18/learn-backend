@@ -21,8 +21,8 @@ func NewHandler(svc *Service) *Handler {
 }
 
 // List answers GET /api/inventory. With no query it returns the whole
-// catalog; with ?like= it returns the presentations whose name contains it
-// (capped at 20).
+// catalog; with ?like= it returns the presentations of an ingredient whose
+// name contains it (capped at 20).
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	f := ListFilter{
 		Like: r.URL.Query().Get("like"),
