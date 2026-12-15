@@ -7,32 +7,31 @@ interface InventoryDialogProps {
   inventory?: Inventory;
   /** Pre-selects the ingredient on create (ignored when editing). */
   defaultIngredientId?: number;
-  /** Stretches the create trigger to the container's full width. */
-  fullWidth?: boolean;
+  /** Name of that ingredient, used in the dialog title on create. */
+  defaultIngredientName?: string;
 }
 
 const InventoryDialog = ({
   inventory,
   defaultIngredientId,
-  fullWidth = false,
+  defaultIngredientName,
 }: InventoryDialogProps) => {
   const isEdit = !!inventory;
+  const ingredientName = inventory?.ingredient.name ?? defaultIngredientName;
+
+  const title = `${isEdit ? "Edit" : "Item"} ${ingredientName}`;
 
   return (
     <FormDialog
-      title={isEdit ? "Edit inventory item" : "Create inventory item"}
+      title={title}
       trigger={
         isEdit ? (
           <button type="button" className="text-success hover:text-success/80">
             Edit
           </button>
         ) : (
-          <Button
-            type="button"
-            variant={fullWidth ? "outline" : "default"}
-            className={fullWidth ? "w-full" : undefined}
-          >
-            {fullWidth ? "+ Add presentation" : "Create"}
+          <Button type="button" variant="outline">
+            + Add
           </Button>
         )
       }

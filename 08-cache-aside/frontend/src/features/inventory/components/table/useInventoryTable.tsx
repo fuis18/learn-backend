@@ -5,6 +5,9 @@ import type { Inventory } from "../../types/inventory.types";
 import { features } from "./inventory-features";
 import { inventoryColumns } from "./inventory-columns";
 
+/** Table hook for the headerless presentations list that renders inside
+ *  the ingredient accordion panel (no sorting UI, so the columns carry no
+ *  headers and the sorted row model never runs). */
 const useInventoryTable = (data: Inventory[]) => {
   const table = useTable({
     features,

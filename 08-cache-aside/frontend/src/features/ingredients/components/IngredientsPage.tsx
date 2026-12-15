@@ -30,7 +30,11 @@ const IngredientsPage = () => {
           onInventoryRetry={() => void inventoryRefetch()}
         />
       </div>
-      <IngredientsOptions data={ingredients} loadIngredients={reloadAll} />
+      <IngredientsOptions
+        data={ingredients}
+        inventory={inventory}
+        loadIngredients={reloadAll}
+      />
     </main>
   );
 };

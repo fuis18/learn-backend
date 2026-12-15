@@ -1,10 +1,7 @@
-import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import {
   Table,
   TableBody,
   TableCell,
-  TableHead,
-  TableHeader,
   TableRow,
 } from "@/components/ui/table";
 import PagTable from "@/components/PaginationTable";
@@ -13,6 +10,9 @@ import { getErrorMessage } from "@/lib/errors";
 import type { InventoryTableProps } from "../types/inventory.types";
 import useInventoryTable from "./table/useInventoryTable";
 
+/** Headerless presentations list — it renders inside the ingredient
+ *  accordion panel, where a repeating table header and the ingredient
+ *  column (every row shares it) would only add noise. */
 const InventoryTable = ({
   data,
   isLoading,
@@ -26,42 +26,6 @@ const InventoryTable = ({
   return (
     <div>
       <Table className="inventory-table">
-        <TableHeader>
-          {table.getHeaderGroups().map((headerGroup) => (
-            <TableRow key={headerGroup.id}>
-              {headerGroup.headers.map((header) => {
-                const isSorted = header.column.getIsSorted();
-
-                return (
-                  <TableHead
-                    key={header.id}
-                    onClick={header.column.getToggleSortingHandler()}
-                    className={
-                      header.column.getCanSort()
-                        ? "cursor-pointer select-none"
-                        : undefined
-                    }
-                  >
-                    <span className="inline-flex items-center gap-1">
-                      {header.isPlaceholder ? null : (
-                        <table.FlexRender header={header} />
-                      )}
-                      {header.column.getCanSort() &&
-                        (isSorted === "asc" ? (
-                          <ArrowUp className="h-3 w-3" />
-                        ) : isSorted === "desc" ? (
-                          <ArrowDown className="h-3 w-3" />
-                        ) : (
-                          <ChevronsUpDown className="h-3 w-3 opacity-50" />
-                        ))}
-                    </span>
-                  </TableHead>
-                );
-              })}
-            </TableRow>
-          ))}
-        </TableHeader>
-
         <TableBody>
           {isLoading ? (
             <TableRow>
@@ -69,7 +33,7 @@ const InventoryTable = ({
                 colSpan={table.getAllLeafColumns().length}
                 className="h-24 text-center text-muted-foreground"
               >
-                Loading inventory…
+                Loading presentations…
               </TableCell>
             </TableRow>
           ) : error ? (
@@ -80,8 +44,11 @@ const InventoryTable = ({
               >
                 <ErrorState
                   variant="inline"
-                  title="Couldn't load inventory"
-                  description={getErrorMessage(error, "Error loading inventory")}
+                  title="Couldn't load presentations"
+                  description={getErrorMessage(
+                    error,
+                    "Error loading presentations",
+                  )}
                   onRetry={onRetry}
                   retrying={isFetching}
                 />
@@ -103,7 +70,7 @@ const InventoryTable = ({
                 colSpan={table.getAllLeafColumns().length}
                 className="h-24 text-center text-muted-foreground"
               >
-                No inventory
+                No presentations yet — add the first one.
               </TableCell>
             </TableRow>
           )}

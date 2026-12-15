@@ -27,7 +27,6 @@ main {
 .registry-table,
 .products-table,
 .inventory-table,
-.inventory-panel-table,
 .sales-table,
 .recipes-table {
   thead th,
@@ -50,12 +49,8 @@ main {
   grid-template-columns: 1fr 2fr 1fr 1fr;
 }
 
-.inventory-panel-table tr {
-  grid-template-columns: 1fr 1fr 1fr 1fr;
-}
-
 .inventory-table tr {
-  grid-template-columns: 1fr 2fr 1fr 1fr 1fr;
+  grid-template-columns: 1fr 1fr 1fr 1fr;
 }
 
 .sales-table tr {

@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/select";
 import { useFormDialog } from "@/components/FormDialog";
 import { getErrorMessage } from "@/lib/errors";
-import { IngredientCombobox, useIngredients } from "@/features/ingredients";
+import { useIngredients } from "@/features/ingredients";
 import { useUnits } from "@/features/units";
 
 import {
@@ -26,23 +26,24 @@ import {
   type InventoryFormValues,
 } from "../types/inventory.types";
 
-import {
-  createInventory,
-  updateInventory,
-} from "../api/inventory.api";
+import { createInventory, updateInventory } from "../api/inventory.api";
 
 interface InventoryFormProps {
   inventory?: Inventory;
-  /** Pre-selects the ingredient on create (ignored when editing): the
-   *  accordion panel of an ingredient adds presentations for it. */
+  /** The ingredient of the presentation on create (ignored when editing):
+   *  the accordion panel of an ingredient adds presentations for it, so the
+   *  form has no ingredient field to fill. */
   defaultIngredientId?: number;
 }
 
-const InventoryForm = ({ inventory, defaultIngredientId }: InventoryFormProps) => {
+const InventoryForm = ({
+  inventory,
+  defaultIngredientId,
+}: InventoryFormProps) => {
   const { close, show } = useFormDialog();
   const queryClient = useQueryClient();
   const { ingredients } = useIngredients();
-  const { units } = useUnits();
+  const { units, isLoading: unitsLoading } = useUnits();
   const isEdit = !!inventory;
 
   const form = useForm<InventoryFormInput, unknown, InventoryFormValues>({
@@ -69,9 +70,9 @@ const InventoryForm = ({ inventory, defaultIngredientId }: InventoryFormProps) =
     (ingredient) => ingredient.id === Number(ingredientId),
   );
 
-  // A pre-selected ingredient also picks its base unit, the same way the
-  // combobox does when the user chooses one. It only fills an empty unit:
-  // a unit the user picked is never overwritten. (The watched value is
+  // The package unit defaults to the ingredient's base unit, the unit the
+  // presentations of that ingredient are measured in. It only fills an empty
+  // unit: a unit the user picked is never overwritten. (The watched value is
   // unknown because the schema coerces the input.)
   useEffect(() => {
     if (isEdit || !selectedIngredient) return;
@@ -114,7 +115,6 @@ const InventoryForm = ({ inventory, defaultIngredientId }: InventoryFormProps) =
         const changes: Partial<CreateInventory> = {};
 
         if (dirtyFields.price) changes.price = parsed.price;
-        if (dirtyFields.ingredientId) changes.ingredientId = parsed.ingredientId;
         if (dirtyFields.packageQuantity)
           changes.packageQuantity = parsed.packageQuantity;
         if (dirtyFields.unitId) changes.unitId = parsed.unitId;
@@ -155,53 +155,8 @@ const InventoryForm = ({ inventory, defaultIngredientId }: InventoryFormProps) =
   return (
     <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 mt-2">
       {isEdit && inventory && (
-        <p className="text-sm text-muted-foreground">
-          {inventory.name}
-          <span className="text-xs"> (derived from the ingredient)</span>
-        </p>
+        <p className="text-sm text-muted-foreground">{inventory.name}</p>
       )}
-
-      <div className="flex gap-1 flex-col">
-        <Label htmlFor="inventory-ingredient">Ingredient</Label>
-        <Controller
-          control={form.control}
-          name="ingredientId"
-          render={({ field }) => (
-            <IngredientCombobox
-              value={
-                typeof field.value === "number" && field.value > 0
-                  ? field.value
-                  : 0
-              }
-              selectedName={selectedIngredient?.name}
-              ariaLabel="Inventory ingredient"
-              ariaInvalid={!!form.formState.errors.ingredientId}
-              onChange={(ingredient) => {
-                field.onChange(ingredient.id);
-                form.setValue("unitId", ingredient.unitId, {
-                  shouldDirty: true,
-                  shouldValidate: true,
-                });
-              }}
-              onError={(err) =>
-                show({
-                  variant: "error",
-                  title: "Search failed",
-                  description: getErrorMessage(
-                    err,
-                    "The ingredient search could not be performed",
-                  ),
-                })
-              }
-            />
-          )}
-        />
-        {form.formState.errors.ingredientId && (
-          <p className="text-destructive text-sm">
-            {form.formState.errors.ingredientId.message}
-          </p>
-        )}
-      </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="flex gap-1 flex-col">
@@ -244,7 +199,7 @@ const InventoryForm = ({ inventory, defaultIngredientId }: InventoryFormProps) =
                 <SelectContent>
                   {unitOptions.length === 0 ? (
                     <SelectItem value={-1} disabled>
-                      Select an ingredient first
+                      {unitsLoading ? "Loading units…" : "No units available"}
                     </SelectItem>
                   ) : (
                     unitOptions.map((option) => (

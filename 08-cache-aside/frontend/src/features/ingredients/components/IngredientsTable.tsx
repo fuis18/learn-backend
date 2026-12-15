@@ -11,7 +11,7 @@ import {
 import PagTable from "@/components/PaginationTable";
 import ErrorState from "@/components/ErrorState";
 import { getErrorMessage } from "@/lib/errors";
-import InventoryPanelTable from "@/features/inventory/components/InventoryPanelTable";
+import InventoryTable from "@/features/inventory/components/InventoryTable";
 import InventoryDialog from "@/features/inventory/components/InventoryDialog";
 import type { IngredientsTableProps } from "../types/ingredients.types";
 import useIngredientsTable from "./table/useIngredientsTable";
@@ -105,7 +105,10 @@ const IngredientsTable = ({
                 <ErrorState
                   variant="inline"
                   title="Couldn't load ingredients"
-                  description={getErrorMessage(error, "Error loading ingredients")}
+                  description={getErrorMessage(
+                    error,
+                    "Error loading ingredients",
+                  )}
                   onRetry={onRetry}
                   retrying={isFetching}
                 />
@@ -136,9 +139,9 @@ const IngredientsTable = ({
                     >
                       <div
                         id={`ingredient-presentations-${row.id}`}
-                        className="px-4 py-3 animate-in fade-in-0 duration-200"
+                        className="px-4 py-3 animate-in fade-in-0 duration-200 grid grid-cols-[1fr_min-content] gap-4"
                       >
-                        <InventoryPanelTable
+                        <InventoryTable
                           data={inventory.filter(
                             (item) => item.ingredientId === Number(row.id),
                           )}
@@ -148,8 +151,8 @@ const IngredientsTable = ({
                           onRetry={onInventoryRetry}
                         />
                         <InventoryDialog
-                          fullWidth
                           defaultIngredientId={Number(row.id)}
+                          defaultIngredientName={row.original.name}
                         />
                       </div>
                     </TableCell>

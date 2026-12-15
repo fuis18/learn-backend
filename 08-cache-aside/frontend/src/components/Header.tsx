@@ -28,9 +28,6 @@ const Header = () => {
           <Link to="/recipes">Recipes</Link>
         </Button>
         <Button variant="outline" className="px-0">
-          <Link to="/inventory">Inventory</Link>
-        </Button>
-        <Button variant="outline" className="px-0">
           <Link to="/ingredients">Ingredients</Link>
         </Button>
         <Button variant="outline" className="px-0">

@@ -6,5 +6,5 @@ export { default as IngredientImportDialog } from "./components/IngredientImport
 export { default as IngredientsExportDialog } from "./components/IngredientsExportDialog";
 export * from "./api/ingredients.api";
 export * from "./types/ingredients.types";
-export * from "./utils/exportIngredients";
+export * from "./utils/exportCatalog";
 export { default as useIngredients } from "./hooks/useIngredients";

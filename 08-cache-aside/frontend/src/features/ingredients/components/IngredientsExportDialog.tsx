@@ -2,9 +2,9 @@ import type { ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import ExportDialog from "@/components/ExportDialog";
 import {
-  exportIngredientsCsv,
-  exportIngredientsExcel,
-} from "../utils/exportIngredients";
+  exportCatalogCsv,
+  exportCatalogExcel,
+} from "../utils/exportCatalog";
 
 interface IngredientsExportDialogProps {
   trigger?: ReactElement;
@@ -14,18 +14,20 @@ const FORMAT_OPTIONS = [
   {
     value: "csv",
     label: "CSV",
-    description: "Comma separated file (.csv)",
+    description: "Two files: ingredients.csv + inventory.csv",
   },
   {
     value: "excel",
     label: "Excel",
-    description: "Excel workbook (.xlsx)",
+    description: "One workbook with Ingredients and Inventory sheets",
   },
 ];
 
-const IngredientsExportDialog = ({ trigger }: IngredientsExportDialogProps) => {
+const IngredientsExportDialog = ({
+  trigger,
+}: IngredientsExportDialogProps) => {
   const handleExport = async (format: string) =>
-    format === "csv" ? exportIngredientsCsv() : exportIngredientsExcel();
+    format === "csv" ? exportCatalogCsv() : exportCatalogExcel();
 
   return (
     <ExportDialog
@@ -36,7 +38,7 @@ const IngredientsExportDialog = ({ trigger }: IngredientsExportDialogProps) => {
           </Button>
         )
       }
-      title="Export ingredients"
+      title="Export ingredients and presentations"
       options={FORMAT_OPTIONS}
       defaultValue="csv"
       onExport={handleExport}

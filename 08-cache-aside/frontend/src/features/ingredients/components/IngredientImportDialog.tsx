@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { cn } from "cn";
 import {
   Dialog,
   DialogContent,
@@ -14,52 +15,90 @@ import { Label } from "@/components/ui/label";
 import AlertDialog from "@/components/AlertDialog";
 import { useAlert } from "@/hooks/useAlert";
 import { listUnits } from "@/features/units";
-import type { CreateIngredient, Ingredient } from "../types/ingredients.types";
-import { ingredientSchema } from "../types/ingredients.types";
+import { createInventory } from "@/features/inventory/api/inventory.api";
+import type { Inventory } from "@/features/inventory/types/inventory.types";
+import type { Ingredient } from "../types/ingredients.types";
 import { createIngredient } from "../api/ingredients.api";
-import { parseIngredientsFile } from "../utils/parseIngredientsFile";
+import {
+  parseCatalogCsvFiles,
+  parseCatalogWorkbook,
+} from "../utils/parseCatalogFile";
+import { buildCatalogImports } from "../utils/importCatalog";
 import {
   formatImportError,
-  isAcceptedFile,
-  isBlankRow,
-  pick,
-  rowError,
+  getFileExtension,
 } from "@/lib/importFile";
 
 interface IngredientImportDialogProps {
   trigger?: ReactElement;
   currentData: Ingredient[];
+  /** The presentations catalog, so a presentation already there is skipped. */
+  inventory?: Inventory[];
   onImportSuccess?: () => void;
 }
 
-const FALLBACK_ERROR = "Error importing ingredients. Check your file.";
+type ImportMode = "excel" | "csv";
+
+const FALLBACK_ERROR = "Error importing the catalog. Check your file.";
+
+const FORMAT_OPTIONS: { value: ImportMode; label: string; description: string }[] =
+  [
+    {
+      value: "excel",
+      label: "Excel",
+      description: "One workbook (.xlsx): Ingredients + Inventory sheets",
+    },
+    {
+      value: "csv",
+      label: "CSV",
+      description: "Two files: ingredients.csv + inventory.csv",
+    },
+  ];
 
 const IngredientImportDialog = ({
   trigger,
   currentData,
+  inventory = [],
   onImportSuccess,
 }: IngredientImportDialogProps) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [file, setFile] = useState<File | null>(null);
+  const [mode, setMode] = useState<ImportMode>("excel");
+  const [excelFile, setExcelFile] = useState<File | null>(null);
+  const [ingredientsFile, setIngredientsFile] = useState<File | null>(null);
+  const [inventoryFile, setInventoryFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const { alert, show, hide } = useAlert();
 
-  const selectFile = (f: File) => {
-    if (!isAcceptedFile(f)) {
-      setError("Unsupported format. Use .csv, .xlsx or .xls");
+  const reset = () => {
+    setExcelFile(null);
+    setIngredientsFile(null);
+    setInventoryFile(null);
+    setError(null);
+  };
+
+  const selectExcelFile = (f: File) => {
+    if (![".xlsx", ".xls"].includes(getFileExtension(f.name))) {
+      setError("Unsupported format. Use .xlsx or .xls");
       return;
     }
     setError(null);
-    setFile(f);
+    setExcelFile(f);
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const selected = e.target.files?.[0];
-    if (selected) selectFile(selected);
+  const selectCsvFile = (
+    f: File,
+    setter: React.Dispatch<React.SetStateAction<File | null>>,
+  ) => {
+    if (getFileExtension(f.name) !== ".csv") {
+      setError("Unsupported format. Use .csv");
+      return;
+    }
+    setError(null);
+    setter(f);
   };
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -76,124 +115,105 @@ const IngredientImportDialog = ({
     e.preventDefault();
     setDragging(false);
     const dropped = e.dataTransfer.files[0];
-    if (dropped) selectFile(dropped);
+    if (dropped) selectExcelFile(dropped);
   };
 
+  const ready =
+    mode === "excel" ? excelFile !== null : ingredientsFile && inventoryFile;
+
   const handleImport = async () => {
-    if (!file) return;
+    if (!ready || loading) return;
 
     setLoading(true);
     setError(null);
 
-    // Rows are validated and resolved first, then created: a bad row must not
-    // leave a half-imported catalog behind in the database.
-    let created = 0;
+    // Everything is parsed, resolved and validated before the first POST so a
+    // bad row never leaves a half-imported catalog behind.
+    let createdIngredients = 0;
+    let createdPresentations = 0;
 
     try {
-      const [rows, units] = await Promise.all([
-        parseIngredientsFile(file),
-        listUnits(),
-      ]);
+      const rows =
+        mode === "excel"
+          ? await parseCatalogWorkbook(excelFile as File)
+          : await parseCatalogCsvFiles({
+              ingredients: ingredientsFile as File,
+              inventory: inventoryFile as File,
+            });
 
-      const seen = new Set(
-        currentData.map((item) => item.name.trim().toLowerCase()),
-      );
-      const pending: CreateIngredient[] = [];
-      let skipped = 0;
+      const units = await listUnits();
 
-      rows.forEach((row, index) => {
-        if (isBlankRow(row)) return;
-        const label = `Row ${index + 1} (${file.name})`;
-        const name = pick(row, "name");
-
-        // The unit can arrive as an id (unitId), as an abbreviation or name
-        // (g, ml, Gram...), or as a unit type (MASS, VOLUME, UNITS), in
-        // which case the primary unit of that type is used.
-        const unitValue = pick(
-          row,
-          "unitId",
-          "unit",
-          "primaryUnit",
-          "primary_unit",
-          "baseUnit",
-          "base_unit",
-        );
-        const typeValue = pick(row, "unitType", "unit_type", "type");
-
-        const unit = /^\d+$/.test(unitValue)
-          ? units.find((item) => item.id === Number(unitValue))
-          : units.find(
-                (item) =>
-                  item.abbreviation.toLowerCase() ===
-                    unitValue.toLowerCase() ||
-                  item.name.toLowerCase() === unitValue.toLowerCase(),
-              ) ??
-              units.find(
-                (item) => item.unitType === typeValue && item.isPrimary,
-              );
-
-        if (!unit) {
-          throw rowError(
-            label,
-            `unknown unit "${unitValue || typeValue}" for ${name || "this row"}`,
-          );
-        }
-
-        // Ingredients are always defined in the primary unit of their type:
-        // every other unit of the type (kg, lb, cup...) is for inventory
-        // presentations and recipe lines.
-        if (!unit.isPrimary) {
-          throw rowError(
-            label,
-            `"${unit.abbreviation}" is not a primary unit. Ingredients are created in the base unit of their type (g, ml, unit).`,
-          );
-        }
-
-        const parsed = ingredientSchema.safeParse({
-          name,
-          // An absent or empty stock column means "starts empty".
-          stock: pick(row, "stock") || 0,
-          unitId: unit.id,
-        });
-        if (!parsed.success) {
-          throw rowError(
-            label,
-            formatImportError(parsed.error, "invalid row"),
-          );
-        }
-
-        const key = parsed.data.name.trim().toLowerCase();
-        if (seen.has(key)) {
-          skipped++;
-          return;
-        }
-
-        seen.add(key);
-        pending.push(parsed.data);
+      const {
+        pendingIngredients,
+        pendingPresentations,
+        skippedIngredients,
+        skippedPresentations,
+      } = buildCatalogImports(rows, {
+        currentIngredients: currentData,
+        currentInventory: inventory,
+        units,
+        labels:
+          mode === "excel"
+            ? { ingredients: "Ingredients sheet", inventory: "Inventory sheet" }
+            : {
+                ingredients: (ingredientsFile as File).name,
+                inventory: (inventoryFile as File).name,
+              },
       });
 
-      for (const ingredient of pending) {
-        await createIngredient(ingredient);
-        created++;
+      // Ingredients first: a presentation may point at one this import is
+      // creating, and only the POST below gives it an id.
+      const createdIds = new Map<string, number>();
+      for (const ingredient of pendingIngredients) {
+        const created = await createIngredient(ingredient);
+        createdIngredients++;
+        createdIds.set(ingredient.name.trim().toLowerCase(), created.id);
       }
 
+      for (const presentation of pendingPresentations) {
+        const { target } = presentation;
+        const ingredientId =
+          target.kind === "existing"
+            ? target.id
+            : createdIds.get(target.name);
+        if (ingredientId === undefined) {
+          throw new Error(
+            `unknown ingredient "${target.kind === "new" ? target.name : target.id}"`,
+          );
+        }
+
+        await createInventory({
+          price: presentation.price,
+          packageQuantity: presentation.packageQuantity,
+          unitId: presentation.unitId,
+          ingredientId,
+        });
+        createdPresentations++;
+      }
+
+      const skipped = skippedIngredients + skippedPresentations;
+
       setOpen(false);
-      setFile(null);
+      reset();
       void queryClient.invalidateQueries({ queryKey: ["ingredients"] });
       void queryClient.invalidateQueries({ queryKey: ["inventory"] });
       void queryClient.invalidateQueries({ queryKey: ["recipes"] });
+      // A new presentation may become the cheapest one, which reprices the
+      // recipes and the products that use the ingredient.
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
       show({
         variant: "success",
         title: "Import completed",
-        description: `${created} ingredient(s) imported, ${skipped} skipped (duplicate names).`,
+        description: `${createdIngredients} ingredient(s) and ${createdPresentations} presentation(s) imported, ${skipped} skipped (duplicates).`,
       });
       onImportSuccess?.();
     } catch (err) {
       console.error(err);
       const message = formatImportError(err, FALLBACK_ERROR);
+      const created = createdIngredients + createdPresentations;
       setError(
         created > 0
-          ? `${message} ${created} ingredient(s) were already created; import again to add the rest (duplicates are skipped).`
+          ? `${message} ${created} item(s) were already created; import again to add the rest (duplicates are skipped).`
           : message,
       );
     } finally {
@@ -203,7 +223,13 @@ const IngredientImportDialog = ({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) reset();
+        }}
+      >
         <DialogTrigger
           render={
             trigger ?? (
@@ -219,43 +245,135 @@ const IngredientImportDialog = ({
             <DialogTitle>Import ingredients</DialogTitle>
           </DialogHeader>
 
-          <Label
-            htmlFor="ingredient-file-input"
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
-            className={`flex flex-col gap-2 items-center justify-center border-2 border-dashed p-8 rounded cursor-pointer transition-colors ${
-              dragging ? "border-primary bg-primary/5" : "border-border"
-            }`}
+          <div
+            className="flex flex-col gap-2"
+            role="radiogroup"
+            aria-label="Import ingredients format"
           >
-            <span className="text-sm text-muted-foreground pointer-events-none">
-              Drag a CSV or Excel file here
-            </span>
-          </Label>
+            {FORMAT_OPTIONS.map((option) => {
+              const selected = option.value === mode;
+              return (
+                <Label
+                  key={option.value}
+                  className={cn(
+                    "flex items-center gap-3 rounded-md border p-3 cursor-pointer transition-colors",
+                    selected ? "border-primary bg-primary/5" : "border-border",
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="ingredients-import-format"
+                    value={option.value}
+                    checked={selected}
+                    onChange={() => {
+                      setMode(option.value);
+                      setError(null);
+                    }}
+                    className="accent-primary"
+                  />
+                  <div>
+                    <p className="text-sm font-medium">{option.label}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {option.description}
+                    </p>
+                  </div>
+                </Label>
+              );
+            })}
+          </div>
 
-          <Input
-            ref={inputRef}
-            id="ingredient-file-input"
-            type="file"
-            accept=".csv,.xlsx,.xls"
-            className="hidden"
-            onChange={handleFileChange}
-          />
-          <Button
-            variant="outline"
-            className="w-full"
-            onClick={() => inputRef.current?.click()}
-          >
-            Search the device
-          </Button>
+          {mode === "excel" ? (
+            <>
+              <Label
+                htmlFor="ingredient-file-input"
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                className={`flex flex-col gap-2 items-center justify-center border-2 border-dashed p-8 rounded cursor-pointer transition-colors ${
+                  dragging ? "border-primary bg-primary/5" : "border-border"
+                }`}
+              >
+                <span className="text-sm text-muted-foreground pointer-events-none">
+                  Drag an Excel file here
+                </span>
+              </Label>
 
-          {file && (
-            <p className="text-sm text-success">Selected file: {file.name}</p>
+              <Input
+                ref={inputRef}
+                id="ingredient-file-input"
+                type="file"
+                accept=".xlsx,.xls"
+                className="hidden"
+                onChange={(e) => {
+                  const selected = e.target.files?.[0];
+                  if (selected) selectExcelFile(selected);
+                }}
+              />
+              <Button
+                variant="outline"
+                className="w-full"
+                onClick={() => inputRef.current?.click()}
+              >
+                Search the device
+              </Button>
+
+              {excelFile && (
+                <p className="text-sm text-success">
+                  Selected file: {excelFile.name}
+                </p>
+              )}
+            </>
+          ) : (
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="catalog-ingredients-input">
+                  Ingredients file
+                </Label>
+                <Input
+                  id="catalog-ingredients-input"
+                  type="file"
+                  accept=".csv"
+                  onChange={(e) => {
+                    const selected = e.target.files?.[0];
+                    if (selected) selectCsvFile(selected, setIngredientsFile);
+                  }}
+                />
+                {ingredientsFile && (
+                  <p className="text-xs text-success">
+                    {ingredientsFile.name}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="catalog-inventory-input">
+                  Inventory file
+                </Label>
+                <Input
+                  id="catalog-inventory-input"
+                  type="file"
+                  accept=".csv"
+                  onChange={(e) => {
+                    const selected = e.target.files?.[0];
+                    if (selected) selectCsvFile(selected, setInventoryFile);
+                  }}
+                />
+                {inventoryFile && (
+                  <p className="text-xs text-success">{inventoryFile.name}</p>
+                )}
+              </div>
+
+              <p className="text-xs text-muted-foreground">
+                Both files come from the same export. Import is enabled once
+                the two are selected.
+              </p>
+            </div>
           )}
+
           {error && <p className="text-sm text-destructive">{error}</p>}
 
           <Button
-            disabled={!file || loading}
+            disabled={!ready || loading}
             onClick={handleImport}
             className="w-full"
           >

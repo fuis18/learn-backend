@@ -178,9 +178,24 @@ describe("IngredientsPage", () => {
     // …and the presentations of the other ingredient are not.
     expect(within(panel).queryByText("1000 ml")).not.toBeInTheDocument();
 
+    expect(within(panel).getByRole("button", { name: "+ Add" })).toBeInTheDocument();
+  });
+
+  it("names the ingredient in the create-presentation dialog", async () => {
+    const browser = userEvent.setup();
+    renderPage();
+
+    await screen.findByText("All-purpose flour");
+    await browser.click(screen.getByText("All-purpose flour"));
+
+    const panel = screen.getByTestId("ingredient-presentations-row");
+    await browser.click(within(panel).getByRole("button", { name: "+ Add" }));
+
+    // The form has no ingredient field: the row that opened it is the one.
     expect(
-      within(panel).getByRole("button", { name: "+ Add presentation" }),
+      await screen.findByRole("dialog", { name: "Item All-purpose flour" }),
     ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Ingredient")).not.toBeInTheDocument();
   });
 
   it("toggles the panel from the chevron in the stock cell", async () => {
