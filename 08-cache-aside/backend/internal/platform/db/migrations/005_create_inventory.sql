@@ -1,13 +1,3 @@
--- Inventory rows are purchase presentations of an ingredient: a price, the
--- amount contained in the package (package_quantity) and the unit of that
--- amount. Any unit of the ingredient's unit_type can be used; the cheapest
--- price per base unit wins.
---
--- A presentation has no name and no stock: the display name is derived from
--- the ingredient and the package ("Rice — 5 kg") and the stock lives on the
--- ingredient (in its base unit), so buying two packages of the same
--- presentation only bumps ingredients.stock.
-
 CREATE TABLE IF NOT EXISTS inventory (
     id    SERIAL PRIMARY KEY,
     ingredient_id INTEGER NOT NULL,
@@ -27,9 +17,6 @@ CREATE INDEX IF NOT EXISTS inventory_ingredient_id_idx
 
 CREATE INDEX IF NOT EXISTS inventory_unit_id_idx ON inventory (unit_id);
 
--- Cheapest price per base unit (gram, millilitre, unit...) for each
--- ingredient and unit type. Recipes and products convert their quantity to
--- the base unit and multiply by this value.
 CREATE OR REPLACE VIEW ingredient_unit_prices AS
 SELECT
   i.ingredient_id,

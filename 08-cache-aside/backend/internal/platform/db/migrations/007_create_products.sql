@@ -1,13 +1,3 @@
--- products: sellable bundles (packages). A product is a header (code + name)
--- plus a list of product_items (created in 008), each pointing to a recipe or
--- to an ingredient.
---
--- products.price is a denormalized cache of the bundle cost: the sum of
--- (unit price × quantity) of its items. It is recalculated in the same
--- transaction as every write that can change it (product changes, inventory
--- price changes, recipe cost changes and unit multiplier changes), so reads
--- never aggregate. 009_create_sales references this table, so it must exist
--- before 009 runs.
 CREATE SEQUENCE IF NOT EXISTS products_code_seq;
 
 CREATE TABLE IF NOT EXISTS products (

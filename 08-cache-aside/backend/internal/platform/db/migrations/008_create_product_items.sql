@@ -1,16 +1,3 @@
--- product_items: one line of a product bundle. Each line points to a recipe
--- (a plate) or to an ingredient (a raw item sold as is); exactly one of
--- recipe_id / ingredient_id is set, decided by line_type, and the CHECK
--- enforces the pairing.
---
--- quantity is expressed in the ingredient's base unit for ingredient lines
--- (a product line has no unit of its own) and in bundles for recipe lines.
--- The product price is the cached sum of (unit price × quantity) of its
--- lines, stored in products.price.
---
--- Idempotent: CREATE TABLE IF NOT EXISTS makes it safe to re-run on databases
--- where it was already applied, and a no-op on fresh databases that run every
--- migration in order.
 CREATE TABLE IF NOT EXISTS product_items (
     id           SERIAL PRIMARY KEY,
     product_id   INTEGER NOT NULL,
