@@ -17,6 +17,11 @@ type fakeRepo struct {
 	created *IngredientInput
 	updated *IngredientPatch
 	deleted int
+
+	// ingredient is what Get returns when set; stock records what AddStock
+	// was asked to add.
+	ingredient *Ingredient
+	stock      float64
 }
 
 func newFakeRepo() *fakeRepo {
@@ -25,7 +30,10 @@ func newFakeRepo() *fakeRepo {
 
 func (f *fakeRepo) List(context.Context, ListFilter) ([]Ingredient, error) { return nil, nil }
 
-func (f *fakeRepo) Get(context.Context, int) (Ingredient, error) {
+func (f *fakeRepo) Get(_ context.Context, id int) (Ingredient, error) {
+	if f.ingredient != nil {
+		return *f.ingredient, nil
+	}
 	return Ingredient{}, apperr.NotFound("ingredient not found")
 }
 
@@ -53,6 +61,16 @@ func (f *fakeRepo) Create(_ context.Context, in IngredientInput) (Ingredient, er
 func (f *fakeRepo) Update(_ context.Context, id int, patch IngredientPatch) (Ingredient, error) {
 	f.updated = &patch
 	return Ingredient{ID: id}, nil
+}
+
+func (f *fakeRepo) AddStock(_ context.Context, id int, amount float64) (Ingredient, error) {
+	f.stock = amount
+	ing := Ingredient{ID: id, Stock: amount}
+	if f.ingredient != nil {
+		ing = *f.ingredient
+		ing.Stock += amount
+	}
+	return ing, nil
 }
 
 func (f *fakeRepo) Delete(_ context.Context, id int) error {
@@ -119,5 +137,50 @@ func TestUpdateAcceptsPrimaryUnit(t *testing.T) {
 	}
 	if repo.updated == nil || repo.updated.UnitID == nil || *repo.updated.UnitID != 3 {
 		t.Fatal("repository Update was not called with unit 3")
+	}
+}
+
+func TestAddStockRejectsNonPositiveQuantity(t *testing.T) {
+	svc := NewService(newFakeRepo())
+
+	if _, err := svc.AddStock(context.Background(), 1, StockInput{Quantity: 0}); apperr.KindOf(err) != apperr.KindInvalid {
+		t.Fatalf("err = %v, want KindInvalid", err)
+	}
+}
+
+func TestAddStockConvertsToIngredientUnit(t *testing.T) {
+	repo := newFakeRepo()
+	repo.ingredient = &Ingredient{
+		ID:     1,
+		Unit:   UnitRef{ID: 3, UnitType: "MASS", BaseMultiplier: 1}, // grams
+		Stock:  100,
+	}
+	repo.units[2] = UnitRef{ID: 2, UnitType: "MASS", BaseMultiplier: 1000} // kilograms
+
+	svc := NewService(repo)
+	updated, err := svc.AddStock(context.Background(), 1, StockInput{Quantity: 2, UnitID: 2})
+	if err != nil {
+		t.Fatalf("AddStock returned error: %v", err)
+	}
+	// 2 kg on a gram ingredient = +2000.
+	if repo.stock != 2000 {
+		t.Fatalf("added = %v, want 2000", repo.stock)
+	}
+	if updated.Stock != 2100 {
+		t.Fatalf("stock = %v, want 2100", updated.Stock)
+	}
+}
+
+func TestAddStockRejectsIncompatibleUnit(t *testing.T) {
+	repo := newFakeRepo()
+	repo.ingredient = &Ingredient{ID: 1, Unit: UnitRef{ID: 3, UnitType: "MASS", BaseMultiplier: 1}}
+	repo.units[5] = UnitRef{ID: 5, UnitType: "VOLUME", BaseMultiplier: 1}
+
+	svc := NewService(repo)
+	if _, err := svc.AddStock(context.Background(), 1, StockInput{Quantity: 1, UnitID: 5}); apperr.KindOf(err) != apperr.KindInvalid {
+		t.Fatalf("err = %v, want KindInvalid", err)
+	}
+	if repo.stock != 0 {
+		t.Fatal("repository AddStock should not be called")
 	}
 }

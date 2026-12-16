@@ -63,6 +63,7 @@ const unit: Unit = {
 const rice: Ingredient = {
   id: 1,
   name: "Rice",
+  stock: 10000,
   unitId: gram.id,
   unit: gram,
   unitCost: 0.002,

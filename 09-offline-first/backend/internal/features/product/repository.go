@@ -12,11 +12,13 @@ import (
 
         "offline-first/internal/platform/apperr"
         "offline-first/internal/platform/db"
+        "offline-first/internal/platform/price"
 )
 
-// columns is the product header. Price is not stored: it is derived by the
-// aggregation in List/Get.
-const columns = "id, code, name"
+// columns is the product header. Price is part of it: it is the cached cost
+// of the items, refreshed by platform/price on every write that can change
+// it.
+const columns = "id, code, name, price"
 
 // searchLimit caps the rows a name search ("like") may return: a substring
 // match can hit many rows, so the result stays bounded. It is interpolated
@@ -41,28 +43,7 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
         return &Repository{pool: pool}
 }
 
-// priceSelect returns the derived price of a product as a SQL expression
-// that joins product_items to the recipe totals and the ingredient line
-// costs. It is a scalar subquery so List and Get can embed it without a
-// GROUP BY.
-const priceSelect = `(SELECT COALESCE(SUM(
-                CASE
-                        WHEN pi.line_type = 'recipe'    THEN COALESCE(r.total_price, 0) * pi.quantity
-                        WHEN pi.line_type = 'ingredient' THEN COALESCE(sel.line_cost, 0)
-                END
-        ), 0)
-        FROM product_items pi
-        LEFT JOIN recipes r ON r.id = pi.recipe_id
-        LEFT JOIN ingredients ing ON ing.id = pi.ingredient_id
-        LEFT JOIN units ingredient_unit ON ingredient_unit.id = ing.unit_id
-        LEFT JOIN LATERAL best_presentation_line_cost(
-                pi.ingredient_id,
-                ingredient_unit.unit_type,
-                pi.quantity * ingredient_unit.base_multiplier
-        ) sel ON true
-        WHERE pi.product_id = p.id)`
-
-// List returns the products matching f, ordered by id, each with its derived
+// List returns the products matching f, ordered by id, each with its cached
 // price and its items.
 func (r *Repository) List(ctx context.Context, f ListFilter) ([]Product, error) {
         where := make([]string, 0, 3)
@@ -85,8 +66,7 @@ func (r *Repository) List(ctx context.Context, f ListFilter) ([]Product, error) 
                 limit = fmt.Sprintf(" LIMIT %d", searchLimit)
         }
 
-        query := fmt.Sprintf(`SELECT %s, %s AS price FROM products p`,
-                columns, priceSelect)
+        query := fmt.Sprintf(`SELECT %s FROM products p`, columns)
         if len(where) > 0 {
                 query += " WHERE " + strings.Join(where, " AND ")
         }
@@ -130,7 +110,7 @@ func (r *Repository) List(ctx context.Context, f ListFilter) ([]Product, error) 
 func (r *Repository) Get(ctx context.Context, id int) (Product, error) {
         var p Product
         err := r.pool.QueryRow(ctx,
-                fmt.Sprintf(`SELECT %s, %s AS price FROM products p WHERE p.id = $1`, columns, priceSelect), id).
+                fmt.Sprintf(`SELECT %s FROM products p WHERE p.id = $1`, columns), id).
                 Scan(&p.ID, &p.Code, &p.Name, &p.Price)
         if errors.Is(err, pgx.ErrNoRows) {
                 return Product{}, apperr.NotFound("product not found")
@@ -220,6 +200,12 @@ func (r *Repository) Create(ctx context.Context, in ProductInput) (Product, erro
                 return Product{}, err
         }
 
+        // The price cache is filled in the same transaction as the rows it
+        // summarizes: no read ever aggregates the items.
+        if err := price.RecalculateProducts(ctx, tx, []int{id}); err != nil {
+                return Product{}, apperr.Internal("recalculate product price", err)
+        }
+
         if err := tx.Commit(ctx); err != nil {
                 return Product{}, apperr.Internal("commit product create", err)
         }
@@ -257,6 +243,10 @@ func (r *Repository) Update(ctx context.Context, id int, in ProductUpdate) (Prod
                 return Product{}, err
         }
 
+        if err := price.RecalculateProducts(ctx, tx, []int{id}); err != nil {
+                return Product{}, apperr.Internal("recalculate product price", err)
+        }
+
         if err := tx.Commit(ctx); err != nil {
                 return Product{}, apperr.Internal("commit product update", err)
         }
@@ -280,9 +270,9 @@ func (r *Repository) Delete(ctx context.Context, id int) error {
 }
 
 // itemsByProduct loads every item of the given products in one query and
-// groups them by product id. UnitPrice and LineTotal are computed in SQL
-// (the ingredient line cost comes from best_presentation_line_cost, the
-// same rule recipes use) so the service never recomputes them.
+// groups them by product id. UnitPrice and LineTotal are computed in SQL (the
+// ingredient line price comes from the ingredient_unit_prices view, the same
+// rule recipes use) so the service never recomputes them.
 func (r *Repository) itemsByProduct(ctx context.Context, productIDs []int) (map[int][]ProductItem, error) {
         rows, err := r.pool.Query(ctx,
                 `SELECT
@@ -292,21 +282,19 @@ func (r *Repository) itemsByProduct(ctx context.Context, productIDs []int) (map[
                         pi.quantity,
                         CASE
                                 WHEN pi.line_type = 'recipe'    THEN COALESCE(r.total_price, 0)
-                                WHEN pi.line_type = 'ingredient' THEN COALESCE(sel.line_cost, 0) / pi.quantity
+                                WHEN pi.line_type = 'ingredient' THEN COALESCE(iup.price_per_base_unit, 0)
                         END AS unit_price,
                         CASE
                                 WHEN pi.line_type = 'recipe'    THEN COALESCE(r.total_price, 0) * pi.quantity
-                                WHEN pi.line_type = 'ingredient' THEN COALESCE(sel.line_cost, 0)
+                                WHEN pi.line_type = 'ingredient' THEN COALESCE(iup.price_per_base_unit, 0) * pi.quantity
                         END AS line_total
                  FROM product_items pi
                  LEFT JOIN recipes r ON r.id = pi.recipe_id
                  LEFT JOIN ingredients ing ON ing.id = pi.ingredient_id
                  LEFT JOIN units ingredient_unit ON ingredient_unit.id = ing.unit_id
-                 LEFT JOIN LATERAL best_presentation_line_cost(
-                        pi.ingredient_id,
-                        ingredient_unit.unit_type,
-                        pi.quantity * ingredient_unit.base_multiplier
-                 ) sel ON true
+                 LEFT JOIN ingredient_unit_prices iup
+                   ON iup.ingredient_id = ing.id
+                  AND iup.unit_type = ingredient_unit.unit_type
                  WHERE pi.product_id = ANY($1::int[])
                  ORDER BY pi.product_id, pi.position`, productIDs)
         if err != nil {

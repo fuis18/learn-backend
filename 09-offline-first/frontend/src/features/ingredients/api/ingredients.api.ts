@@ -2,6 +2,7 @@ import { apiFetch } from "@/lib/api";
 import type {
   CreateIngredient,
   Ingredient,
+  StockInput,
   UpdateIngredient,
 } from "../types/ingredients.types";
 
@@ -48,3 +49,13 @@ export const updateIngredient = (id: number, data: UpdateIngredient) =>
 // DELETE /api/ingredients/{id} → 204
 export const deleteIngredient = (id: number) =>
   apiFetch<void>(`${RESOURCE}/${id}`, { method: "DELETE" });
+
+// POST /api/ingredients/{id}/stock → 200 with the ingredient after the
+// addition. The quantity is measured in unitId (the ingredient's own unit
+// when absent) and converted to it before being summed, so 2 kg on a
+// gram-measured ingredient becomes +2000.
+export const addIngredientStock = (id: number, data: StockInput) =>
+  apiFetch<Ingredient>(`${RESOURCE}/${id}/stock`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });

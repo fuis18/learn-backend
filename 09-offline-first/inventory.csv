@@ -1,23 +1,23 @@
-name,ingredient,quantity
-Rice sack 5 kg,Rice,50000
-Rice bag 1 lb,Rice,11339.8
-Chicken breast 1 lb,Chicken breast,9071.85
-Chicken breast 1 kg,Chicken breast,12000
-Whole chicken 2 kg,Chicken breast,12000
-Fish fillet 1 kg,Fish fillet,8000
-Beef sirloin 1 kg,Beef sirloin,5000
-Yellow potato 3 kg bag,Yellow potato,45000
-Red onion 1 kg,Red onion,15000
-Garlic pack 250 g,Garlic,3000
-Cilantro pack 100 g,Cilantro,2000
-Salt shaker 1 kg,Salt,30000
-Black pepper jar 100 g,Black pepper,900
-Butter bar 200 g,Butter,2200
-Tomato 1 kg,Tomato,18000
-Vegetable oil 1 L,Vegetable oil,14000
-Vegetable oil 1 gal jug,Vegetable oil,15141.6
-Evaporated milk can 400 ml,Evaporated milk,16000
-Lime dozen,Lime,264
-Lime single,Lime,60
-Egg carton (dozen),Egg,192
-Egg single,Egg,48
+id,supplier,ingredient,unit_type,package_quantity,unit,price,price_per_primary_unit
+1,Molino Andino,Rice,MASS,5,kg,7.50,0.0015
+2,Molino Andino,Rice,MASS,1,lb,0.85,0.0015
+3,Molino Andino,Chicken breast,MASS,1,lb,2.20,0.00445
+4,Molino Andino,Chicken breast,MASS,1,kg,4.90,0.00445
+5,Molino Andino,Chicken breast,MASS,2,kg,8.90,0.00445
+6,Mercado Mayorista,Fish fillet,MASS,1,kg,8.90,0.0089
+7,Mercado Mayorista,Beef sirloin,MASS,1,kg,9.80,0.0098
+8,Distribuidora Lima,Yellow potato,MASS,3,kg,2.70,0.0009
+9,Distribuidora Lima,Red onion,MASS,1,kg,1.20,0.0012
+10,Distribuidora Lima,Garlic,MASS,250,g,1.60,0.0064
+11,Distribuidora Lima,Cilantro,MASS,100,g,0.60,0.006
+12,Distribuidora Lima,Salt,MASS,1,kg,0.95,0.00095
+13,Distribuidora Lima,Black pepper,MASS,100,g,3.50,0.035
+14,Distribuidora Lima,Butter,MASS,200,g,2.40,0.012
+15,Distribuidora Lima,Tomato,MASS,1,kg,1.40,0.0014
+16,Mercado Mayorista,Vegetable oil,VOLUME,1,l,3.20,0.00314365
+17,Mercado Mayorista,Vegetable oil,VOLUME,1,gal,11.90,0.00314365
+18,Mercado Mayorista,Evaporated milk,VOLUME,400,ml,1.25,0.003125
+19,Molino Andino,Lime,UNITS,1,dozen,1.68,0.14
+20,Molino Andino,Lime,UNITS,1,unit,0.16,0.14
+21,Molino Andino,Egg,UNITS,1,dozen,2.85,0.2375
+22,Molino Andino,Egg,UNITS,1,unit,0.28,0.2375

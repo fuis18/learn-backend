@@ -1,14 +1,17 @@
 import { z } from "zod";
 import type { Unit } from "@/features/units";
+import type { Inventory } from "@/features/inventory";
 
 /* ---------- Entity ---------- */
-/** The ingredient carries no price of its own: unitCost is derived from
- * the supplier presentations (what one unit costs through the best offer)
- * and is only used by the products combobox; the ingredients page itself
- * lists name and unit. */
+/** The ingredient is the canonical item recipes and products point to. It
+ * carries the on-hand stock, measured in its own base unit, and its price
+ * is not stored: unitCost is derived from the inventory offers that
+ * contain the ingredient, taking the cheapest price per base unit of the
+ * ingredient's unit type. */
 export interface Ingredient {
   id: number;
   name: string;
+  stock: number;
   unitId: number;
   unit: Unit;
   unitCost: number;
@@ -16,10 +19,18 @@ export interface Ingredient {
 
 export interface CreateIngredient {
   name: string;
+  stock: number;
   unitId: number;
 }
 
 export type UpdateIngredient = Partial<CreateIngredient>;
+
+/** POST /api/ingredients/{id}/stock: how much to add, measured in unitId
+ * (the ingredient's own unit when absent). */
+export interface StockInput {
+  quantity: number;
+  unitId?: number;
+}
 
 export interface IngredientsTableProps {
   data: Ingredient[];
@@ -27,13 +38,29 @@ export interface IngredientsTableProps {
   isFetching?: boolean;
   error?: Error | null;
   onRetry?: () => void;
+  /** The purchase offers catalog; each expanded row shows the slice of the
+   *  ingredient it belongs to. */
+  inventory?: Inventory[];
+  inventoryLoading?: boolean;
+  inventoryFetching?: boolean;
+  inventoryError?: Error | null;
+  onInventoryRetry?: () => void;
 }
 
 /* ---------- Validation ---------- */
 export const ingredientSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(80, "Maximum 80 characters"),
+  stock: z.coerce.number().nonnegative("Invalid stock"),
   unitId: z.coerce.number().int("Invalid unit").positive("Select a unit"),
 });
 
 export type IngredientFormInput = z.input<typeof ingredientSchema>;
 export type IngredientFormValues = z.output<typeof ingredientSchema>;
+
+export const stockSchema = z.object({
+  quantity: z.coerce.number().positive("Quantity must be > 0"),
+  unitId: z.coerce.number().int().nonnegative(),
+});
+
+export type StockFormInput = z.input<typeof stockSchema>;
+export type StockFormValues = z.output<typeof stockSchema>;

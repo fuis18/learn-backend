@@ -175,19 +175,11 @@ var (
                 Help: "Total ingredients created.",
         })
 
-        // InventoryCreated counts inventory stock rows successfully created
+        // InventoryCreated counts inventory packages successfully created
         // (POST /api/inventory -> 201). Incremented by the inventory service.
         InventoryCreated = promauto.NewCounter(prometheus.CounterOpts{
                 Name: "inventory_created_total",
                 Help: "Total inventory items created.",
-        })
-
-        // PresentationsCreated counts supplier presentations successfully
-        // created (POST /api/admin/presentations -> 201). Incremented by the
-        // presentation service.
-        PresentationsCreated = promauto.NewCounter(prometheus.CounterOpts{
-                Name: "presentations_created_total",
-                Help: "Total supplier presentations created.",
         })
 
         // UnitsCreated counts catalog units successfully created

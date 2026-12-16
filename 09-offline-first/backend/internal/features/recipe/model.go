@@ -30,10 +30,10 @@ type Recipe struct {
 // Ingredient is one recipe line. Name and Unit are read from the ingredient
 // catalog and the unit catalog so the client never has to resolve ids itself.
 //
-// The unexported lineCost carries the raw cost computed in SQL — the best
-// presentation covering the needed quantity, paid proportionally to what is
-// used (see best_presentation_line_cost in migration 004) — which the
-// service rounds into LineTotal; it is never serialized.
+// The unexported lineCost carries the raw cost computed in SQL from the
+// ingredient_unit_prices view (the cheapest price per base unit of the
+// line's unit type × the quantity), which the service rounds into
+// LineTotal; it is never serialized.
 type Ingredient struct {
         ID           int     `json:"id"`
         Name         string  `json:"name"`

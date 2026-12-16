@@ -1,15 +1,12 @@
 -- product_items: one line of a product bundle. Each line points to a recipe
--- (a plate) or an ingredient (a sellable unit, like a soda); exactly one of
+-- (a plate) or an ingredient (a raw item sold as is); exactly one of
 -- recipe_id / ingredient_id is set, decided by line_type, and the CHECK
--- enforces the pairing. The product price is derived as the sum of the
--- line costs of its items, computed in SQL on every read.
+-- enforces the pairing.
 --
--- An ingredient line is priced with the same rule recipes use
--- (best_presentation_line_cost): the presentation that best covers the
--- line quantity, paid proportionally to what is used. A soda is the classic
--- case — it is bought by quantity (a case is one presentation) and sold by
--- the unit, so the bundle references the ingredient, never the
--- presentation.
+-- quantity is expressed in the ingredient's base unit for ingredient lines
+-- (a product line has no unit of its own) and in bundles for recipe lines.
+-- The product price is the cached sum of (unit price × quantity) of its
+-- lines, stored in products.price and refreshed by platform/price.
 --
 -- Idempotent: CREATE TABLE IF NOT EXISTS makes it safe to re-run on databases
 -- where it was already applied, and a no-op on fresh databases that run every

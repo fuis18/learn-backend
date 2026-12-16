@@ -32,6 +32,7 @@ const ceviche: Recipe = {
 const rice: Ingredient = {
   id: 3,
   name: "Rice sack 5 kg",
+  stock: 10000,
   unitId: gram.id,
   unit: gram,
   unitCost: 7.5,

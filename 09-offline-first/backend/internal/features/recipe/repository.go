@@ -12,6 +12,7 @@ import (
         "offline-first/internal/platform/apperr"
         "offline-first/internal/platform/cost"
         "offline-first/internal/platform/db"
+        "offline-first/internal/platform/price"
 )
 
 // recipeColumns is reused by every SELECT/RETURNING of the recipes table.
@@ -265,6 +266,9 @@ func (r *Repository) Create(ctx context.Context, in RecipeInput) (Recipe, error)
         if err := cost.RecalculateFromSeeds(ctx, tx, []int{id}); err != nil {
                 return Recipe{}, apperr.Internal("recalculate recipe totals", err)
         }
+        if err := price.Recalculate(ctx, tx, []int{}, []int{id}); err != nil {
+                return Recipe{}, apperr.Internal("recalculate product prices", err)
+        }
         if err := tx.Commit(ctx); err != nil {
                 return Recipe{}, apperr.Internal("commit recipe create", err)
         }
@@ -313,6 +317,9 @@ func (r *Repository) Update(ctx context.Context, id int, in RecipeInput) (Recipe
         if err := cost.RecalculateFromSeeds(ctx, tx, []int{id}); err != nil {
                 return Recipe{}, apperr.Internal("recalculate recipe totals", err)
         }
+        if err := price.Recalculate(ctx, tx, []int{}, []int{id}); err != nil {
+                return Recipe{}, apperr.Internal("recalculate product prices", err)
+        }
         if err := tx.Commit(ctx); err != nil {
                 return Recipe{}, apperr.Internal("commit recipe update", err)
         }
@@ -334,6 +341,13 @@ func (r *Repository) Delete(ctx context.Context, id int) error {
                 return err
         }
 
+        // Products that pointed at the deleted recipe lose a line, so their
+        // price is refreshed from the product ids read before the cascade.
+        bundles, err := productIDsUsingRecipe(ctx, tx, id)
+        if err != nil {
+                return err
+        }
+
         tag, err := tx.Exec(ctx, `DELETE FROM recipes WHERE id = $1`, id)
         if err != nil {
                 return apperr.Internal("delete recipe", err)
@@ -345,10 +359,41 @@ func (r *Repository) Delete(ctx context.Context, id int) error {
         if err := cost.RecalculateFromSeeds(ctx, tx, parents); err != nil {
                 return apperr.Internal("recalculate recipe totals", err)
         }
+        if err := price.Recalculate(ctx, tx, []int{}, parents); err != nil {
+                return apperr.Internal("recalculate product prices", err)
+        }
+        // The cascade already removed the lines of the deleted recipe, so
+        // these products can no longer be found through their items.
+        if err := price.RecalculateProducts(ctx, tx, bundles); err != nil {
+                return apperr.Internal("recalculate product prices", err)
+        }
         if err := tx.Commit(ctx); err != nil {
                 return apperr.Internal("commit recipe delete", err)
         }
         return nil
+}
+
+// productIDsUsingRecipe returns the products with a line pointing at recipeID.
+// It must run before the delete: the foreign key cascades those lines away.
+func productIDsUsingRecipe(ctx context.Context, tx pgx.Tx, recipeID int) ([]int, error) {
+        rows, err := tx.Query(ctx,
+                `SELECT DISTINCT product_id FROM product_items WHERE recipe_id = $1`, recipeID)
+        if err != nil {
+                return nil, apperr.Internal("find products using recipe", err)
+        }
+        defer rows.Close()
+        ids := make([]int, 0)
+        for rows.Next() {
+                var id int
+                if err := rows.Scan(&id); err != nil {
+                        return nil, apperr.Internal("scan product using recipe", err)
+                }
+                ids = append(ids, id)
+        }
+        if err := rows.Err(); err != nil {
+                return nil, apperr.Internal("iterate products using recipe", err)
+        }
+        return ids, nil
 }
 
 // subRecipeParentIDs returns the recipes that use recipeID as a subrecipe.
@@ -429,26 +474,25 @@ func insertChildren(ctx context.Context, tx pgx.Tx, recipeID int, in RecipeInput
 }
 
 // ingredientsByRecipe loads every ingredient of the given recipes in one
-// query and groups them by recipe id. The line cost is computed in SQL by
-// best_presentation_line_cost (the best presentation covering the needed
-// quantity, paid proportionally to what is used) and stays in the
-// unexported lineCost field for the service to round into LineTotal.
+// query and groups them by recipe id. The line cost is computed in SQL from
+// the ingredient_unit_prices view (the cheapest price per base unit of the
+// line's unit type) and stays in the unexported lineCost field for the
+// service to round into LineTotal.
 func (r *Repository) ingredientsByRecipe(ctx context.Context, recipeIDs []int) (map[int][]Ingredient, error) {
         rows, err := r.pool.Query(ctx,
                 `SELECT
                         ri.recipe_id, ri.id, ing.name, ri.ingredient_id, ri.quantity,
                         ri.unit_id, u.abbreviation, u.unit_type, u.base_multiplier,
-                        iu.unit_type, COALESCE(sel.line_cost, 0),
+                        iu.unit_type,
+                        COALESCE(iup.price_per_base_unit, 0) * ri.quantity * u.base_multiplier,
                         COALESCE(ri.notes, ''), ri.optional
                  FROM recipe_ingredients ri
                  JOIN ingredients ing ON ing.id = ri.ingredient_id
                  JOIN units u ON u.id = ri.unit_id
                  JOIN units iu ON iu.id = ing.unit_id
-                 LEFT JOIN LATERAL best_presentation_line_cost(
-                         ri.ingredient_id,
-                         iu.unit_type,
-                         ri.quantity * u.base_multiplier
-                 ) sel ON true
+                 LEFT JOIN ingredient_unit_prices iup
+                   ON iup.ingredient_id = ri.ingredient_id
+                  AND iup.unit_type = iu.unit_type
                  WHERE ri.recipe_id = ANY($1::int[])
                  ORDER BY ri.recipe_id, ri.position`, recipeIDs)
         if err != nil {

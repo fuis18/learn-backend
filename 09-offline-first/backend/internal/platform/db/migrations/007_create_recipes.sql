@@ -1,12 +1,3 @@
--- Recipes with nested ingredients and steps.
---
--- recipes.total_price is a denormalized cache of the current cost. It is
--- recalculated in the same transaction as every write that can change it
--- (recipe changes, inventory price/unit changes and unit multiplier changes).
---
--- The total duration of a recipe is not stored: it is the sum of the
--- duration_min of its steps.
-
 CREATE TABLE
   IF NOT EXISTS recipes (
     id SERIAL PRIMARY KEY,

@@ -140,8 +140,8 @@ const IngredientImportDialog = ({
         }
 
         // Ingredients are always defined in the primary unit of their type:
-        // every other unit of the type (kg, lb, cup...) is for inventory
-        // presentations and recipe lines.
+        // every other unit of the type (kg, lb, cup...) is for purchase
+        // offers and recipe lines.
         if (!unit.isPrimary) {
           throw rowError(
             label,
@@ -149,8 +149,13 @@ const IngredientImportDialog = ({
           );
         }
 
+        // An absent or empty stock column means "starts empty": the stock
+        // of an imported ingredient is a starting point, not a total.
+        const stock = Number(pick(row, "stock")) || 0;
+
         const parsed = ingredientSchema.safeParse({
           name,
+          stock,
           unitId: unit.id,
         });
         if (!parsed.success) {

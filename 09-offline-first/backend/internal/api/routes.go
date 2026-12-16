@@ -8,7 +8,6 @@ import (
         "offline-first/internal/features/health"
         "offline-first/internal/features/ingredient"
         "offline-first/internal/features/inventory"
-        "offline-first/internal/features/presentation"
         "offline-first/internal/features/product"
         "offline-first/internal/features/recipe"
         "offline-first/internal/features/sales"
@@ -29,7 +28,6 @@ type handlers struct {
         sales         *sales.Handler
         auth          *auth.Handler
         admin         *admin.Handler
-        presentations *presentation.Handler
 }
 
 // routes registers every endpoint on mux.
@@ -73,10 +71,11 @@ func routes(mux *http.ServeMux, h *handlers) {
         mux.Handle("POST /api/ingredients", require(h.ingredients.Create))
         mux.Handle("GET /api/ingredients/{id}", require(h.ingredients.Get))
         mux.Handle("PATCH /api/ingredients/{id}", require(h.ingredients.Update))
+        mux.Handle("POST /api/ingredients/{id}/stock", require(h.ingredients.AddStock))
         mux.Handle("DELETE /api/ingredients/{id}", require(h.ingredients.Delete))
 
-        // API: inventory CRUD (JSON) plus the stock and quote endpoints —
-        // access JWT required.
+        // API: inventory CRUD (JSON) plus the quote endpoint — access JWT
+        // required.
         mux.Handle("GET /api/inventory", require(h.inventory.List))
         mux.Handle("POST /api/inventory", require(h.inventory.Create))
         // /api/inventory/quote must be registered before /{id} patterns:
@@ -85,7 +84,6 @@ func routes(mux *http.ServeMux, h *handlers) {
         mux.Handle("GET /api/inventory/quote", require(h.inventory.Quote))
         mux.Handle("GET /api/inventory/{id}", require(h.inventory.Get))
         mux.Handle("PATCH /api/inventory/{id}", require(h.inventory.Update))
-        mux.Handle("POST /api/inventory/{id}/stock", require(h.inventory.AddStock))
         mux.Handle("DELETE /api/inventory/{id}", require(h.inventory.Delete))
 
         // API: units CRUD (JSON) — access JWT required
@@ -124,14 +122,4 @@ func routes(mux *http.ServeMux, h *handlers) {
         mux.Handle("GET /api/admin/suppliers/{id}", require(h.admin.GetSupplier))
         mux.Handle("PATCH /api/admin/suppliers/{id}", require(h.admin.UpdateSupplier))
         mux.Handle("DELETE /api/admin/suppliers/{id}", require(h.admin.DeleteSupplier))
-
-        // API: supplier presentations CRUD (what each supplier sells of an
-        // ingredient: the package and its price) — access JWT required. The
-        // admin subdomain is where the UI manages them; recipes and products
-        // cost their ingredients through them.
-        mux.Handle("GET /api/admin/presentations", require(h.presentations.List))
-        mux.Handle("POST /api/admin/presentations", require(h.presentations.Create))
-        mux.Handle("GET /api/admin/presentations/{id}", require(h.presentations.Get))
-        mux.Handle("PATCH /api/admin/presentations/{id}", require(h.presentations.Update))
-        mux.Handle("DELETE /api/admin/presentations/{id}", require(h.presentations.Delete))
 }

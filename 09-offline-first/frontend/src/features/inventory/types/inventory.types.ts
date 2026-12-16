@@ -7,30 +7,36 @@ export interface IngredientRef {
   name: string;
 }
 
-/** The supplier of a quoted presentation. */
+/** The supplier that sells an offer. Every offer belongs to one. */
 export interface SupplierRef {
   id: number;
   name: string;
 }
 
-/** One stock row: a name, the ingredient it holds and the accumulated
- * quantity in the ingredient's own unit (the "Quantity / unit" pair the
- * page shows — additions in other units are converted into it). */
+// A purchase offer of an ingredient: what a supplier sells of it — the
+// amount a package contains (in any unit of the ingredient's type) and the
+// price of that package. There is no name and no stock of its own: the label
+// the UI shows ("Rice — 5 kg") is derived server-side from the ingredient
+// and the package, and the stock lives on the ingredient.
 export interface Inventory {
   id: number;
   name: string;
+  price: number;
   ingredientId: number;
   ingredient: IngredientRef;
-  quantity: number;
+  supplierId: number;
+  supplier: SupplierRef;
+  packageQuantity: number;
   unitId: number;
   unit: Unit;
 }
 
 export interface CreateInventory {
-  name: string;
+  price: number;
   ingredientId: number;
-  /** Opening quantity, measured in unitId (the ingredient's unit when 0). */
-  quantity?: number;
+  supplierId: number;
+  packageQuantity: number;
+  /** Omitted, it falls back to the ingredient's own unit. */
   unitId?: number;
 }
 
@@ -42,20 +48,11 @@ export interface InventoryTableProps {
   onRetry?: () => void;
 }
 
-/* ---------- Stock addition ---------- */
-/** POST /api/inventory/{id}/stock: how much to add, in unitId (the
- * ingredient's own unit when 0/absent). */
-export interface StockInput {
-  quantity: number;
-  unitId?: number;
-}
-
 /* ---------- Quote ---------- */
-/** One presentation evaluated for the desired quantity: how many packages
- * buying would take, what it costs, how much arrives (Amount, in the
- * ingredient's unit) and what is left over. Score = total price + the
- * leftover valued at that presentation's unit price: the balance the
- * winner minimizes. */
+/** One offer evaluated for the desired quantity: how many packages buying
+ * would take, what it costs, how much arrives (Amount, in the ingredient's
+ * unit) and what is left over. Score = total price + the leftover valued at
+ * that offer's unit price: the balance the winner minimizes. */
 export interface QuoteCandidate {
   id: number;
   supplier: SupplierRef;
@@ -72,8 +69,8 @@ export interface QuoteCandidate {
 }
 
 /** GET /api/inventory/quote: the ingredient, the needed quantity (in the
- * ingredient's unit) and every presentation that can supply it, ordered by
- * score with the winner flagged. */
+ * ingredient's unit) and every offer that can supply it, ordered by score
+ * with the winner flagged. */
 export interface Quote {
   ingredientId: number;
   ingredientName: string;
@@ -84,19 +81,12 @@ export interface Quote {
 
 /* ---------- Validation ---------- */
 export const inventorySchema = z.object({
-  name: z.string().trim().min(1, "Invalid name").max(80, "Maximum 80 characters"),
+  supplierId: z.coerce.number().int("Select a supplier").positive("Select a supplier"),
   ingredientId: z.coerce.number().int("Select an ingredient").positive("Select an ingredient"),
-  quantity: z.coerce.number().nonnegative("Invalid quantity"),
+  packageQuantity: z.coerce.number().positive("Package quantity must be > 0"),
   unitId: z.coerce.number().int().nonnegative(),
+  price: z.coerce.number().nonnegative("Invalid price"),
 });
 
 export type InventoryFormInput = z.input<typeof inventorySchema>;
 export type InventoryFormValues = z.output<typeof inventorySchema>;
-
-export const stockSchema = z.object({
-  quantity: z.coerce.number().positive("Quantity must be > 0"),
-  unitId: z.coerce.number().int().positive("Select a unit"),
-});
-
-export type StockFormInput = z.input<typeof stockSchema>;
-export type StockFormValues = z.output<typeof stockSchema>;

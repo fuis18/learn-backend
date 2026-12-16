@@ -306,7 +306,7 @@ func TestIngredientLineTotal(t *testing.T) {
                                 UnitType:           "MASS",
                                 unitMultiplier:     1000, // kg
                                 ingredientUnitType: "MASS",
-                                lineCost:           3, // computed in SQL: the best presentation paid proportionally
+                                lineCost:           3, // computed in SQL from ingredient_unit_prices
                         },
                         want: 3,
                 },

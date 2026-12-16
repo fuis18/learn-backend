@@ -16,54 +16,54 @@ import {
 } from "@/components/ui/select";
 import { getErrorMessage } from "@/lib/errors";
 import { useUnits } from "@/features/units";
-
-import {
-  stockSchema,
-  type Inventory,
-  type StockFormInput,
-  type StockFormValues,
-} from "../types/inventory.types";
-
-import { addInventoryStock } from "../api/inventory.api";
 import StockQuoteSection, {
   CUSTOM_SUPPLIER,
   type SupplierChoice,
-} from "./StockQuoteSection";
+} from "@/features/inventory/components/StockQuoteSection";
 
-interface StockDialogProps {
-  inventory: Inventory;
+import {
+  stockSchema,
+  type Ingredient,
+  type StockFormInput,
+  type StockFormValues,
+} from "../types/ingredients.types";
+
+import { addIngredientStock } from "../api/ingredients.api";
+
+interface AddStockDialogProps {
+  ingredient: Ingredient;
 }
 
 /**
- * StockDialog is the + Stock action of an inventory row. The quantity and
- * unit are typed in and the supplier quote below ranks every presentation
- * of the ingredient for them (packages it would take, total price, what
- * arrives, what is left over). "Custom" — no supplier, total 0 — is the
- * preselected row: the typed quantity is added as-is, for the gifted or
- * already-had stock. Picking a supplier instead adds what physically
- * arrives from it.
+ * AddStockDialog is the "Add stock" action of the ingredient accordion.
+ * The quantity and unit are typed in and the supplier quote below ranks
+ * every offer of the ingredient for them (packages it would take, total
+ * price, what arrives, what is left over). "Custom" — no supplier, total 0
+ * — is the preselected row: the typed quantity is added as-is, for the
+ * gifted or already-had stock. Picking a supplier instead adds what
+ * physically arrives from it.
  */
-const StockDialog = ({ inventory }: StockDialogProps) => (
+const AddStockDialog = ({ ingredient }: AddStockDialogProps) => (
   <FormDialog
-    title={`Add stock: ${inventory.ingredient.name}`}
+    title={`Add stock: ${ingredient.name}`}
     // Wide enough for the supplier table's six columns to fit without
     // scrolling.
     className="max-w-2xl sm:max-w-2xl"
     trigger={
-      <button type="button" className="text-success hover:text-success/80">
-        + Stock
-      </button>
+      <Button type="button" variant="outline">
+        + Add
+      </Button>
     }
   >
-    <StockForm inventory={inventory} />
+    <StockForm ingredient={ingredient} />
   </FormDialog>
 );
 
 interface StockFormProps {
-  inventory: Inventory;
+  ingredient: Ingredient;
 }
 
-const StockForm = ({ inventory }: StockFormProps) => {
+const StockForm = ({ ingredient }: StockFormProps) => {
   const { close, show } = useFormDialog();
   const queryClient = useQueryClient();
   const { units } = useUnits();
@@ -75,14 +75,14 @@ const StockForm = ({ inventory }: StockFormProps) => {
     resolver: zodResolver(stockSchema),
     defaultValues: {
       quantity: 1,
-      unitId: inventory.unitId,
+      unitId: ingredient.unitId,
     },
   });
 
   // Any unit compatible with the ingredient's type: the stock is stored in
   // the ingredient's own unit and the backend converts the addition.
   const unitOptions = units
-    .filter((unit) => unit.unitType === inventory.unit.unitType)
+    .filter((unit) => unit.unitType === ingredient.unit.unitType)
     .map((unit) => ({
       value: unit.id,
       label: `${unit.name} (${unit.abbreviation})`,
@@ -93,7 +93,7 @@ const StockForm = ({ inventory }: StockFormProps) => {
   const selectedUnit = units.find((unit) => unit.id === Number(unitId));
 
   const invalidate = () => {
-    void queryClient.invalidateQueries({ queryKey: ["inventory"] });
+    void queryClient.invalidateQueries({ queryKey: ["ingredients"] });
   };
 
   const onSubmit = async (data: StockFormValues) => {
@@ -104,23 +104,23 @@ const StockForm = ({ inventory }: StockFormProps) => {
         const { candidate } = choice;
         // What physically arrives (packages × package size), already in
         // the ingredient's own unit — no unitId means "the ingredient's".
-        const updated = await addInventoryStock(inventory.id, {
+        const updated = await addIngredientStock(ingredient.id, {
           quantity: candidate.amount,
         });
         show({
           variant: "success",
           title: "Stock added",
-          description: `+${candidate.amount} ${updated.unit.abbreviation} of ${updated.ingredient.name} from ${candidate.supplier.name}.`,
+          description: `+${candidate.amount} ${updated.unit.abbreviation} of ${updated.name} from ${candidate.supplier.name}.`,
         });
       } else {
-        await addInventoryStock(inventory.id, {
+        await addIngredientStock(ingredient.id, {
           quantity: parsed.quantity,
           unitId: parsed.unitId,
         });
         show({
           variant: "success",
           title: "Stock added",
-          description: `+${parsed.quantity} ${selectedUnit?.abbreviation ?? inventory.unit.abbreviation} of ${inventory.ingredient.name}.`,
+          description: `+${parsed.quantity} ${selectedUnit?.abbreviation ?? ingredient.unit.abbreviation} of ${ingredient.name}.`,
         });
       }
 
@@ -202,7 +202,7 @@ const StockForm = ({ inventory }: StockFormProps) => {
       </div>
 
       <StockQuoteSection
-        ingredientId={inventory.ingredientId}
+        ingredientId={ingredient.id}
         quantity={Number(quantity) || 0}
         unitId={Number(unitId) || 0}
         onSelectChange={setChoice}
@@ -215,4 +215,4 @@ const StockForm = ({ inventory }: StockFormProps) => {
   );
 };
 
-export default StockDialog;
+export default AddStockDialog;

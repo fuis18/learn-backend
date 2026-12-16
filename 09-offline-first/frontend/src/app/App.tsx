@@ -8,7 +8,6 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Registry", to: "/" },
   { label: "Products", to: "/products" },
   { label: "Recipes", to: "/recipes" },
-  { label: "Inventory", to: "/inventory" },
   { label: "Ingredients", to: "/ingredients" },
   { label: "Sales", to: "/sales" },
 ];

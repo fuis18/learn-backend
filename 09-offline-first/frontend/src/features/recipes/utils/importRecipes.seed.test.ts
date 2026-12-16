@@ -31,10 +31,15 @@ const PRIMARY_BY_TYPE = new Map<string, Unit>(
 
 async function seedIngredients(): Promise<Ingredient[]> {
   const { default: Papa } = await import("papaparse");
-  const rows = Papa.parse<{ id: string; name: string; unit_type: string }>(
-    readFileSync(path.join(SEED_DIR, "ingredients.csv"), "utf8"),
-    { header: true, skipEmptyLines: true },
-  ).data;
+  const rows = Papa.parse<{
+    id: string;
+    name: string;
+    stock: string;
+    unit_type: string;
+  }>(readFileSync(path.join(SEED_DIR, "ingredients.csv"), "utf8"), {
+    header: true,
+    skipEmptyLines: true,
+  }).data;
 
   return rows
     .filter((row) => row.name)
@@ -46,6 +51,7 @@ async function seedIngredients(): Promise<Ingredient[]> {
       return {
         id: Number(row.id),
         name: row.name.trim(),
+        stock: Number(row.stock) || 0,
         unitId: primary.id,
         unit: primary,
         unitCost: 0,

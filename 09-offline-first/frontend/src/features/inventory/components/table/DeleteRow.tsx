@@ -19,9 +19,12 @@ const DeleteRow = ({ inventory }: DeleteRowProps) => {
       void queryClient.invalidateQueries({ queryKey: ["inventory"] });
       void queryClient.invalidateQueries({ queryKey: ["ingredients"] });
       void queryClient.invalidateQueries({ queryKey: ["recipes"] });
+      // Dropping an offer can change the cheapest price per base unit,
+      // which both caches (recipe totals and product prices) store.
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
       show({
         variant: "success",
-        title: "Inventory item removed",
+        title: "Offer removed",
         description: `"${inventory.name}" was successfully removed.`,
       });
     },
@@ -29,7 +32,7 @@ const DeleteRow = ({ inventory }: DeleteRowProps) => {
       show({
         variant: "error",
         title: "Error while deleting",
-        description: getErrorMessage(error, "The item could not be deleted"),
+        description: getErrorMessage(error, "The offer could not be deleted"),
       });
     },
   });

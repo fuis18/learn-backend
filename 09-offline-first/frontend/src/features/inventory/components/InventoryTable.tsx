@@ -1,4 +1,3 @@
-import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import {
   Table,
   TableBody,
@@ -13,6 +12,8 @@ import { getErrorMessage } from "@/lib/errors";
 import type { InventoryTableProps } from "../types/inventory.types";
 import useInventoryTable from "./table/useInventoryTable";
 
+/** The offers of one ingredient (accordion of the ingredients page) or of
+ *  one supplier (accordion of the suppliers page). */
 const InventoryTable = ({
   data,
   isLoading,
@@ -29,35 +30,13 @@ const InventoryTable = ({
         <TableHeader>
           {table.getHeaderGroups().map((headerGroup) => (
             <TableRow key={headerGroup.id}>
-              {headerGroup.headers.map((header) => {
-                const isSorted = header.column.getIsSorted();
-
-                return (
-                  <TableHead
-                    key={header.id}
-                    onClick={header.column.getToggleSortingHandler()}
-                    className={
-                      header.column.getCanSort()
-                        ? "cursor-pointer select-none"
-                        : undefined
-                    }
-                  >
-                    <span className="inline-flex items-center gap-1">
-                      {header.isPlaceholder ? null : (
-                        <table.FlexRender header={header} />
-                      )}
-                      {header.column.getCanSort() &&
-                        (isSorted === "asc" ? (
-                          <ArrowUp className="h-3 w-3" />
-                        ) : isSorted === "desc" ? (
-                          <ArrowDown className="h-3 w-3" />
-                        ) : (
-                          <ChevronsUpDown className="h-3 w-3 opacity-50" />
-                        ))}
-                    </span>
-                  </TableHead>
-                );
-              })}
+              {headerGroup.headers.map((header) => (
+                <TableHead key={header.id}>
+                  {header.isPlaceholder ? null : (
+                    <table.FlexRender header={header} />
+                  )}
+                </TableHead>
+              ))}
             </TableRow>
           ))}
         </TableHeader>
@@ -69,7 +48,7 @@ const InventoryTable = ({
                 colSpan={table.getAllLeafColumns().length}
                 className="h-24 text-center text-muted-foreground"
               >
-                Loading inventory…
+                Loading offers…
               </TableCell>
             </TableRow>
           ) : error ? (
@@ -80,8 +59,8 @@ const InventoryTable = ({
               >
                 <ErrorState
                   variant="inline"
-                  title="Couldn't load inventory"
-                  description={getErrorMessage(error, "Error loading inventory")}
+                  title="Couldn't load offers"
+                  description={getErrorMessage(error, "Error loading offers")}
                   onRetry={onRetry}
                   retrying={isFetching}
                 />
@@ -103,7 +82,7 @@ const InventoryTable = ({
                 colSpan={table.getAllLeafColumns().length}
                 className="h-24 text-center text-muted-foreground"
               >
-                No inventory
+                No offers yet — add the first one.
               </TableCell>
             </TableRow>
           )}

@@ -13,9 +13,7 @@ import ErrorState from "@/components/ErrorState";
 import { getErrorMessage } from "@/lib/errors";
 import type { Supplier } from "../types/suppliers.types";
 import useSuppliersTable from "./table/useSuppliersTable";
-import type { Presentation } from "@/features/presentations/types/presentations.types";
-import PresentationsTable from "@/features/presentations/components/PresentationsTable";
-import PresentationDialog from "@/features/presentations/components/PresentationDialog";
+import SupplierOffers from "./SupplierOffers";
 
 interface SuppliersTableProps {
   data: Supplier[];
@@ -23,12 +21,6 @@ interface SuppliersTableProps {
   isFetching?: boolean;
   error?: Error | null;
   onRetry?: () => void;
-  /** The offers catalog; each expanded row shows its supplier's slice. */
-  presentations?: Presentation[];
-  presentationsLoading?: boolean;
-  presentationsFetching?: boolean;
-  presentationsError?: Error | null;
-  onPresentationsRetry?: () => void;
 }
 
 const SuppliersTable = ({
@@ -37,16 +29,11 @@ const SuppliersTable = ({
   isFetching,
   error,
   onRetry,
-  presentations = [],
-  presentationsLoading,
-  presentationsFetching,
-  presentationsError,
-  onPresentationsRetry,
 }: SuppliersTableProps) => {
   const table = useSuppliersTable(data);
   const rows = table.getRowModel().rows;
 
-  // Clicking anywhere on the row toggles the presentations panel, except
+  // Clicking anywhere on the row toggling the offers panel, except
   // on the row's own action buttons (View / Edit / Delete), which must
   // keep their own behavior.
   const rowClickToggles =
@@ -145,29 +132,17 @@ const SuppliersTable = ({
                 {row.getIsExpanded() && (
                   <TableRow
                     className="cursor-default hover:bg-transparent"
-                    data-testid="supplier-presentations-row"
+                    data-testid="supplier-offers-row"
                   >
                     <TableCell
                       colSpan={table.getAllLeafColumns().length}
                       className="whitespace-normal p-0"
                     >
                       <div
-                        id={`supplier-presentations-${row.id}`}
+                        id={`supplier-offers-${row.id}`}
                         className="px-4 py-3 animate-in fade-in-0 duration-200"
                       >
-                        <PresentationsTable
-                          data={presentations.filter(
-                            (item) => item.supplierId === Number(row.id),
-                          )}
-                          isLoading={presentationsLoading}
-                          isFetching={presentationsFetching}
-                          error={presentationsError}
-                          onRetry={onPresentationsRetry}
-                        />
-                        <PresentationDialog
-                          fullWidth
-                          defaultSupplierId={Number(row.id)}
-                        />
+                        <SupplierOffers supplierId={Number(row.id)} />
                       </div>
                     </TableCell>
                   </TableRow>

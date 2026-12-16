@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -15,7 +15,8 @@ import {
 } from "@/components/ui/select";
 import { useFormDialog } from "@/components/FormDialog";
 import { getErrorMessage } from "@/lib/errors";
-import { IngredientCombobox, useIngredients } from "@/features/ingredients";
+import { useIngredients } from "@/features/ingredients";
+import { useSuppliers, SUPPLIERS_KEY } from "@/features/suppliers";
 import { useUnits } from "@/features/units";
 
 import {
@@ -27,33 +28,38 @@ import {
 } from "../types/inventory.types";
 
 import { createInventory, updateInventory } from "../api/inventory.api";
-import StockQuoteSection, {
-  CUSTOM_SUPPLIER,
-  type SupplierChoice,
-} from "./StockQuoteSection";
 
 interface InventoryFormProps {
   inventory?: Inventory;
+  /** The ingredient of the offer on create (ignored when editing): the
+   *  accordion panel of an ingredient adds offers for it, so the form has
+   *  no ingredient field to fill. */
+  defaultIngredientId?: number;
+  /** The supplier of the offer on create (ignored when editing): the
+   *  accordion panel of a supplier adds offers it sells. */
+  defaultSupplierId?: number;
 }
 
-const InventoryForm = ({ inventory }: InventoryFormProps) => {
+const InventoryForm = ({
+  inventory,
+  defaultIngredientId,
+  defaultSupplierId,
+}: InventoryFormProps) => {
   const { close, show } = useFormDialog();
   const queryClient = useQueryClient();
   const { ingredients } = useIngredients();
-  const { units } = useUnits();
+  const { data: suppliers } = useSuppliers();
+  const { units, isLoading: unitsLoading } = useUnits();
   const isEdit = !!inventory;
-
-  // The supplier row picked in the quote table: "custom" (the preselected
-  // one, total 0) keeps the typed quantity; a supplier stores what arrives.
-  const [choice, setChoice] = useState<SupplierChoice>(CUSTOM_SUPPLIER);
 
   const form = useForm<InventoryFormInput, unknown, InventoryFormValues>({
     resolver: zodResolver(inventorySchema),
     defaultValues: {
-      name: inventory?.name ?? "",
-      ingredientId: inventory?.ingredientId ?? 0,
-      quantity: inventory?.quantity ?? 0,
+      supplierId: inventory?.supplierId ?? defaultSupplierId ?? 0,
+      ingredientId: inventory?.ingredientId ?? defaultIngredientId ?? 0,
+      packageQuantity: inventory?.packageQuantity ?? 1,
       unitId: inventory?.unitId ?? 0,
+      price: inventory?.price ?? 0,
     },
   });
 
@@ -61,16 +67,28 @@ const InventoryForm = ({ inventory }: InventoryFormProps) => {
     control: form.control,
     name: "ingredientId",
   });
-  const quantity = useWatch({ control: form.control, name: "quantity" });
-  const unitId = useWatch({ control: form.control, name: "unitId" });
+
+  const unitId = useWatch({
+    control: form.control,
+    name: "unitId",
+  });
 
   const selectedIngredient = ingredients.find(
     (ingredient) => ingredient.id === Number(ingredientId),
   );
 
-  // The quantity accepts any unit compatible with the ingredient's
-  // (the edit dialog fixes it to the ingredient's own unit, because that
-  // is what the accumulated stock is stored in).
+  // The package unit defaults to the ingredient's base unit, the unit the
+  // offers of that ingredient are measured in. It only fills an empty
+  // unit: a unit the user picked is never overwritten. (The watched value is
+  // unknown because the schema coerces the input.)
+  useEffect(() => {
+    if (isEdit || !selectedIngredient) return;
+    if (Number(unitId ?? 0) > 0) return;
+    form.setValue("unitId", selectedIngredient.unitId, {
+      shouldValidate: true,
+    });
+  }, [isEdit, selectedIngredient, unitId, form]);
+
   const unitOptions = units
     .filter(
       (unit) =>
@@ -82,8 +100,21 @@ const InventoryForm = ({ inventory }: InventoryFormProps) => {
       label: `${unit.name} (${unit.abbreviation})`,
     }));
 
+  const supplierOptions = (suppliers ?? []).map((supplier) => ({
+    value: Number(supplier.id),
+    label: supplier.name,
+  }));
+
   const invalidateRelated = () => {
     void queryClient.invalidateQueries({ queryKey: ["inventory"] });
+    void queryClient.invalidateQueries({ queryKey: ["ingredients"] });
+    void queryClient.invalidateQueries({ queryKey: ["recipes"] });
+    // An offer write can change the cheapest price per base unit, which
+    // both caches (recipe totals and product prices) summarize.
+    void queryClient.invalidateQueries({ queryKey: ["products"] });
+    // The offer embeds the supplier name and the supplier detail carries
+    // the count of packages it sells.
+    void queryClient.invalidateQueries({ queryKey: SUPPLIERS_KEY });
   };
 
   const isDisabled =
@@ -98,52 +129,31 @@ const InventoryForm = ({ inventory }: InventoryFormProps) => {
 
         const changes: Partial<CreateInventory> = {};
 
-        if (dirtyFields.name) changes.name = parsed.name;
-        if (dirtyFields.ingredientId) changes.ingredientId = parsed.ingredientId;
-        if (dirtyFields.quantity) changes.quantity = parsed.quantity;
+        if (dirtyFields.supplierId) changes.supplierId = parsed.supplierId;
+        if (dirtyFields.packageQuantity)
+          changes.packageQuantity = parsed.packageQuantity;
+        if (dirtyFields.unitId) changes.unitId = parsed.unitId;
+        if (dirtyFields.price) changes.price = parsed.price;
 
         if (Object.keys(changes).length === 0) {
           close();
           return;
         }
 
-        // A manual correction of the accumulated stock: the backend stores
-        // it in the ingredient's own unit.
         await updateInventory(inventory.id, changes);
 
         show({
           variant: "success",
-          title: "Inventory updated",
+          title: "Offer updated",
           description: "The changes were saved successfully.",
         });
-      } else if (choice.type === "supplier") {
-        const { candidate } = choice;
-        // The chosen presentation stores what physically arrives (packages ×
-        // package size), already in the ingredient's own unit — sending no
-        // unitId makes the backend read it in the ingredient's unit.
-        const created = await createInventory({
-          name: parsed.name,
-          ingredientId: parsed.ingredientId,
-          quantity: candidate.amount,
-        });
-
-        show({
-          variant: "success",
-          title: "Inventory created",
-          description: `+${candidate.amount} ${created.unit.abbreviation} of ${created.ingredient.name} from ${candidate.supplier.name}.`,
-        });
       } else {
-        await createInventory({
-          name: parsed.name,
-          ingredientId: parsed.ingredientId,
-          quantity: parsed.quantity,
-          unitId: parsed.unitId || undefined,
-        });
+        await createInventory(parsed);
 
         show({
           variant: "success",
-          title: "Inventory created",
-          description: "The stock was added successfully.",
+          title: "Offer created",
+          description: "The offer was added successfully.",
         });
       }
 
@@ -153,93 +163,81 @@ const InventoryForm = ({ inventory }: InventoryFormProps) => {
       show({
         variant: "error",
         title: isEdit ? "Error updating" : "Error during creation",
-        description: getErrorMessage(err, "The item could not be saved"),
+        description: getErrorMessage(err, "The offer could not be saved"),
       });
     }
   };
 
   return (
-    <form
-      onSubmit={form.handleSubmit(onSubmit)}
-      className="min-w-0 space-y-4 mt-2"
-    >
-      <div className="flex gap-1 flex-col">
-        <Label htmlFor="inventory-name">Stock name</Label>
-        <Input
-          id="inventory-name"
-          placeholder="e.g. Flour bin"
-          {...form.register("name")}
-        />
-        {form.formState.errors.name && (
-          <p className="text-destructive text-sm">
-            {form.formState.errors.name.message}
-          </p>
-        )}
-      </div>
+    <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 mt-2">
+      {isEdit && inventory && (
+        <p className="text-sm text-muted-foreground">{inventory.name}</p>
+      )}
 
       <div className="flex gap-1 flex-col">
-        <Label htmlFor="inventory-ingredient">Ingredient</Label>
+        <Label htmlFor="inventory-supplier">Supplier</Label>
         <Controller
           control={form.control}
-          name="ingredientId"
+          name="supplierId"
           render={({ field }) => (
-            <IngredientCombobox
+            <Select<number>
+              items={supplierOptions}
               value={
                 typeof field.value === "number" && field.value > 0
                   ? field.value
-                  : 0
+                  : null
               }
-              selectedName={selectedIngredient?.name}
-              ariaLabel="Inventory ingredient"
-              ariaInvalid={!!form.formState.errors.ingredientId}
-              onChange={(ingredient) => {
-                field.onChange(ingredient.id);
-                form.setValue("unitId", ingredient.unitId, {
-                  shouldDirty: true,
-                  shouldValidate: true,
-                });
-              }}
-              onError={(err) =>
-                show({
-                  variant: "error",
-                  title: "Search failed",
-                  description: getErrorMessage(
-                    err,
-                    "The ingredient search could not be performed",
-                  ),
-                })
-              }
-            />
+              onValueChange={(value) => field.onChange(value ?? 0)}
+            >
+              <SelectTrigger
+                id="inventory-supplier"
+                type="button"
+                className="w-full"
+                aria-invalid={!!form.formState.errors.supplierId}
+              >
+                <SelectValue placeholder="Select a supplier" />
+              </SelectTrigger>
+              <SelectContent>
+                {supplierOptions.length === 0 ? (
+                  <SelectItem value={-1} disabled>
+                    No suppliers — create one first
+                  </SelectItem>
+                ) : (
+                  supplierOptions.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))
+                )}
+              </SelectContent>
+            </Select>
           )}
         />
-        {form.formState.errors.ingredientId && (
+        {form.formState.errors.supplierId && (
           <p className="text-destructive text-sm">
-            {form.formState.errors.ingredientId.message}
+            {form.formState.errors.supplierId.message}
           </p>
         )}
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="flex gap-1 flex-col">
-          <Label htmlFor="inventory-quantity">
-            {isEdit ? "Quantity (corrected by hand)" : "Quantity"}
-          </Label>
+          <Label htmlFor="inventory-package-quantity">Package quantity</Label>
           <Input
-            id="inventory-quantity"
+            id="inventory-package-quantity"
             type="text"
-            {...form.register("quantity")}
+            inputMode="decimal"
+            {...form.register("packageQuantity")}
           />
-          {form.formState.errors.quantity && (
+          {form.formState.errors.packageQuantity && (
             <p className="text-destructive text-sm">
-              {form.formState.errors.quantity.message}
+              {form.formState.errors.packageQuantity.message}
             </p>
           )}
         </div>
 
         <div className="flex gap-1 flex-col">
-          <Label htmlFor="inventory-unit">
-            {isEdit ? "Stored unit (fixed)" : "Quantity unit"}
-          </Label>
+          <Label htmlFor="inventory-unit">Package unit</Label>
           <Controller
             control={form.control}
             name="unitId"
@@ -251,7 +249,6 @@ const InventoryForm = ({ inventory }: InventoryFormProps) => {
                     ? field.value
                     : null
                 }
-                disabled={isEdit}
                 onValueChange={(value) => field.onChange(value ?? 0)}
               >
                 <SelectTrigger
@@ -265,7 +262,7 @@ const InventoryForm = ({ inventory }: InventoryFormProps) => {
                 <SelectContent>
                   {unitOptions.length === 0 ? (
                     <SelectItem value={-1} disabled>
-                      Select an ingredient first
+                      {unitsLoading ? "Loading units…" : "No units available"}
                     </SelectItem>
                   ) : (
                     unitOptions.map((option) => (
@@ -286,14 +283,20 @@ const InventoryForm = ({ inventory }: InventoryFormProps) => {
         </div>
       </div>
 
-      {!isEdit && (
-        <StockQuoteSection
-          ingredientId={Number(ingredientId) || 0}
-          quantity={Number(quantity) || 0}
-          unitId={Number(unitId) || 0}
-          onSelectChange={setChoice}
+      <div className="flex gap-1 flex-col">
+        <Label htmlFor="inventory-price">Package price</Label>
+        <Input
+          id="inventory-price"
+          type="text"
+          inputMode="decimal"
+          {...form.register("price")}
         />
-      )}
+        {form.formState.errors.price && (
+          <p className="text-destructive text-sm">
+            {form.formState.errors.price.message}
+          </p>
+        )}
+      </div>
 
       <Button type="submit" disabled={isDisabled}>
         {isEdit ? "Save changes" : "Create"}

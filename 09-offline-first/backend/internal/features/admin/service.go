@@ -28,7 +28,7 @@ func (s *Service) ListSuppliers(ctx context.Context) ([]Supplier, error) {
         return s.repo.ListSuppliers(ctx)
 }
 
-// GetSupplier returns one supplier with its presentation count.
+// GetSupplier returns one supplier with the count of packages it sells.
 func (s *Service) GetSupplier(ctx context.Context, id int) (SupplierDetail, error) {
         return s.repo.GetSupplier(ctx, id)
 }
@@ -58,10 +58,9 @@ func (s *Service) UpdateSupplier(ctx context.Context, id int, in SupplierInput) 
         if err != nil {
                 return Supplier{}, err
         }
-        // Presentation responses embed the supplier name (cache-aside in
-        // the presentation slice), so the edit has to drop that catalog
-        // too.
-        cache.Invalidate("presentation")
+        // Inventory responses embed the supplier name (cache-aside in the
+        // inventory slice), so the edit has to drop that catalog too.
+        cache.Invalidate("inventory")
         logger.From(ctx).Info("supplier updated",
                 slog.Int64("id", supplier.ID),
                 slog.String("name", supplier.Name),
@@ -69,17 +68,17 @@ func (s *Service) UpdateSupplier(ctx context.Context, id int, in SupplierInput) 
         return supplier, nil
 }
 
-// DeleteSupplier removes a supplier (its presentations go with it, and the
-// recipes that costed their ingredients through them are recalculated in the
+// DeleteSupplier removes a supplier (its inventory packages go with it, and
+// the recipes and products that depended on them are recalculated in the
 // same transaction).
 func (s *Service) DeleteSupplier(ctx context.Context, id int) error {
         if err := s.repo.DeleteSupplier(ctx, id); err != nil {
                 return err
         }
-        // The cascaded delete removed presentations and the repository
-        // recalculated the affected recipes: every catalog that read them is
-        // stale now.
-        cache.Invalidate("presentation", "recipe", "product")
+        // The cascaded delete removed the offers and the repository
+        // recalculated the affected recipes and products: every catalog that
+        // read them is stale now.
+        cache.Invalidate("inventory", "recipe", "product")
         logger.From(ctx).Info("supplier deleted", slog.Int("id", id))
         return nil
 }

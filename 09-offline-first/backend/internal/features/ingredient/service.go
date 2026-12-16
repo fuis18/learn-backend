@@ -23,6 +23,7 @@ type repository interface {
 	IncompatibleUnit(ctx context.Context, ingredientID, unitID int) (bool, error)
 	Create(ctx context.Context, in IngredientInput) (Ingredient, error)
 	Update(ctx context.Context, id int, patch IngredientPatch) (Ingredient, error)
+	AddStock(ctx context.Context, id int, amount float64) (Ingredient, error)
 	Delete(ctx context.Context, id int) error
 }
 
@@ -89,6 +90,9 @@ func (s *Service) Create(ctx context.Context, in IngredientInput) (Ingredient, e
 	if msg := validateBasics(in.Name, in.UnitID); msg != "" {
 		return Ingredient{}, apperr.Invalid(msg)
 	}
+	if in.Stock < 0 {
+		return Ingredient{}, apperr.Invalid("stock must be >= 0")
+	}
 	if err := s.ensurePrimaryUnit(ctx, in.UnitID); err != nil {
 		return Ingredient{}, err
 	}
@@ -148,8 +152,11 @@ func (s *Service) Update(ctx context.Context, id int, patch IngredientPatch) (In
 			return Ingredient{}, apperr.Conflict("unit type is incompatible with inventory or recipes that use this ingredient")
 		}
 	}
-	if patch.Name == nil && patch.UnitID == nil {
-		return Ingredient{}, apperr.Invalid("no fields to update (send name and/or unitId)")
+	if patch.Stock != nil && *patch.Stock < 0 {
+		return Ingredient{}, apperr.Invalid("stock must be >= 0")
+	}
+	if patch.Name == nil && patch.Stock == nil && patch.UnitID == nil {
+		return Ingredient{}, apperr.Invalid("no fields to update (send name, stock and/or unitId)")
 	}
 
 	updated, err := s.repo.Update(ctx, id, patch)
@@ -160,7 +167,52 @@ func (s *Service) Update(ctx context.Context, id int, patch IngredientPatch) (In
 	logger.From(ctx).Info("ingredient updated",
 		slog.Int("id", updated.ID),
 		slog.String("name", updated.Name),
+		slog.Float64("stock", updated.Stock),
 		slog.Int("unit_id", updated.UnitID),
+	)
+	s.invalidate()
+	return updated, nil
+}
+
+// AddStock adds stock to an ingredient: the quantity arrives in UnitID (any
+// unit compatible with the ingredient's type, its own unit when the field is
+// absent) and is converted to the ingredient's unit before being summed, so
+// additions in other units or in the same one always accumulate on the same
+// number. This is what buying a package from the quote does.
+func (s *Service) AddStock(ctx context.Context, id int, in StockInput) (Ingredient, error) {
+	if in.Quantity <= 0 {
+		return Ingredient{}, apperr.Invalid("quantity must be > 0")
+	}
+
+	ingredient, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return Ingredient{}, err
+	}
+	if in.UnitID == 0 {
+		in.UnitID = ingredient.Unit.ID
+	}
+	from, err := s.repo.Unit(ctx, in.UnitID)
+	if apperr.KindOf(err) == apperr.KindNotFound {
+		return Ingredient{}, apperr.Invalid("unit not found")
+	}
+	if err != nil {
+		return Ingredient{}, err
+	}
+	if from.UnitType != ingredient.Unit.UnitType {
+		return Ingredient{}, apperr.Invalid("unit type is not compatible with the ingredient unit")
+	}
+
+	amount := in.Quantity * from.BaseMultiplier / ingredient.Unit.BaseMultiplier
+	updated, err := s.repo.AddStock(ctx, id, amount)
+	if err != nil {
+		return Ingredient{}, err
+	}
+
+	logger.From(ctx).Info("ingredient stock added",
+		slog.Int("id", id),
+		slog.String("name", updated.Name),
+		slog.Float64("added", amount),
+		slog.Float64("stock", updated.Stock),
 	)
 	s.invalidate()
 	return updated, nil
@@ -178,16 +230,16 @@ func (s *Service) Delete(ctx context.Context, id int) error {
 
 // invalidate drops the catalogs an ingredient write makes stale: the
 // ingredient itself; inventory rows, which embed the ingredient name; and
-// recipes, whose line totals read the ingredient price view that the write
-// can change by moving the ingredient to another base unit.
+// recipes and products, whose cached totals read the ingredient price view
+// that the write can change by moving the ingredient to another base unit.
 func (s *Service) invalidate() {
 	s.clear()
-	cache.Invalidate("inventory", "recipe")
+	cache.Invalidate("inventory", "recipe", "product")
 }
 
 // ensurePrimaryUnit checks that the unit exists and is the primary unit of
 // its type: an ingredient is the canonical item, so it is always measured in
-// the base unit (g, ml, u...). Presentations and recipe lines can then use
+// the base unit (g, ml, u...). Offers and recipe lines can then use
 // any other unit of the same type and convert through base_multiplier.
 func (s *Service) ensurePrimaryUnit(ctx context.Context, id int) error {
 	u, err := s.repo.Unit(ctx, id)

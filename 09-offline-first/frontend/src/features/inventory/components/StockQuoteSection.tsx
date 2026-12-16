@@ -23,10 +23,9 @@ const QUOTE_DEBOUNCE_MS = 400;
 
 /** What the form submits. "custom" (the preselected row, total 0) keeps the
  * typed quantity as-is — the old "Add without supplier" mode; a supplier
- * stores what physically arrives from its presentation. */
+ * stores what physically arrives from its offer. */
 export type SupplierChoice =
-  | { type: "custom" }
-  | { type: "supplier"; candidate: QuoteCandidate };
+  { type: "custom" } | { type: "supplier"; candidate: QuoteCandidate };
 
 /** Stable identity so resetting the selection never re-renders the parent. */
 export const CUSTOM_SUPPLIER: SupplierChoice = { type: "custom" };
@@ -40,9 +39,8 @@ interface StockQuoteSectionProps {
 }
 
 /**
- * The supplier comparison shared by the create dialog and + Stock: it
- * quotes every presentation of the ingredient for the typed quantity and
- * renders them as a radio table with "Custom" (no supplier, total 0)
+ * The supplier comparison shared by the Add stock dialog: it quotes every
+ * offer of the ingredient for the typed quantity and renders them as a radio table with "Custom" (no supplier, total 0)
  * preselected. The quote refetches with a debounce whenever the
  * quantity/unit/ingredient change, and the selection falls back to
  * "custom" with it, so a stale supplier is never submitted.
@@ -146,8 +144,8 @@ const StockQuoteSection = ({
         </p>
       ) : (
         <p className="text-sm text-muted-foreground">
-          No presentation sells this ingredient yet. Add one on the suppliers
-          page (admin).
+          No offer sells this ingredient yet. Add one on the suppliers page
+          (admin).
         </p>
       )}
 
@@ -224,20 +222,16 @@ const StockQuoteSection = ({
                   {candidate.packageQuantity} {candidate.unit} ×{" "}
                   {candidate.packages}
                 </TableCell>
-                <TableCell className="text-right">
+                <TableCell>
                   {candidate.amount} {quote.unit}
                 </TableCell>
-                <TableCell className="text-right">
-                  {priceFormatter.format(candidate.total)}
-                </TableCell>
-                <TableCell className="text-right">
+                <TableCell>{priceFormatter.format(candidate.total)}</TableCell>
+                <TableCell>
                   {candidate.leftover > 0
                     ? `${candidate.leftover} ${quote.unit}`
                     : "—"}
                 </TableCell>
-                <TableCell className="text-right">
-                  {priceFormatter.format(candidate.score)}
-                </TableCell>
+                <TableCell>{priceFormatter.format(candidate.score)}</TableCell>
               </TableRow>
             ))}
           </TableBody>

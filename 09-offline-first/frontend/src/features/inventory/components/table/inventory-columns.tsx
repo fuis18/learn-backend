@@ -2,40 +2,63 @@ import { createColumnHelper } from "@tanstack/react-table";
 import type { Inventory } from "../../types/inventory.types";
 import type { DataTableFeatures } from "./inventory-features";
 import InventoryDialog from "../InventoryDialog";
-import StockDialog from "../StockDialog";
 import DeleteRow from "./DeleteRow";
+import { CURRENCY_FORMATTERS } from "@/config";
 
 const columnHelper = createColumnHelper<DataTableFeatures, Inventory>();
 
-// The inventory page shows what the pantry holds: the stock name, the
-// ingredient and the accumulated quantity in the ingredient's own unit.
-// Purchase presentations live with the suppliers (admin), and the + Stock
-// action is where new stock enters: the quote ranks the presentations for
-// the typed quantity and the selected supplier (or Custom, no supplier)
-// decides what is added.
+const priceFormatter = CURRENCY_FORMATTERS.USD;
+
+// Price per base unit is usually a fraction of a dollar (for example
+// $0.0016 per gram), so the regular 2-decimal currency format would hide
+// the value. Show up to 6 decimals instead.
+const pricePerBaseFormatter = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 6,
+});
+
+// One offer row: the package size, what it costs, what that costs per base
+// unit of the ingredient (the number the prices are ranked on) and the
+// supplier that sells it. The name is derived by the API, so it is not an
+// editable field here either.
 export const inventoryColumns = columnHelper.columns([
-  columnHelper.accessor("name", {
-    header: "Name",
-  }),
   columnHelper.display({
-    id: "ingredient",
-    header: "Ingredient",
-    cell: (info) => info.row.original.ingredient.name,
-  }),
-  columnHelper.display({
-    id: "quantity",
-    header: "Quantity / unit",
+    id: "package",
+    header: "Package",
     cell: (info) => {
       const item = info.row.original;
-      return `${item.quantity} ${item.unit.abbreviation}`;
+      return `${item.packageQuantity} ${item.unit.abbreviation}`;
     },
+  }),
+  columnHelper.accessor("price", {
+    header: "Price",
+    cell: (info) => priceFormatter.format(info.getValue()),
+  }),
+  // The API does not expose the price per base unit of an offer, so compute
+  // it the same way the ingredient_unit_prices view does: price / (package
+  // quantity x how many base units one package unit is).
+  columnHelper.display({
+    id: "price-per-base-unit",
+    header: "Per base unit",
+    cell: (info) => {
+      const item = info.row.original;
+      const perBaseUnit =
+        item.price / (item.packageQuantity * item.unit.baseMultiplier);
+      return pricePerBaseFormatter.format(perBaseUnit);
+    },
+  }),
+  columnHelper.display({
+    id: "supplier",
+    header: "Supplier",
+    cell: (info) => info.row.original.supplier.name,
   }),
   columnHelper.display({
     id: "actions",
     header: "Action",
     cell: (info) => (
       <div className="flex gap-2">
-        <StockDialog inventory={info.row.original} />
         <InventoryDialog inventory={info.row.original} />
         <DeleteRow inventory={info.row.original} />
       </div>

@@ -416,10 +416,10 @@ func decorate(recipe *Recipe) {
         recipe.TotalDurationMin = total
 }
 
-// ingredientLineTotal rounds the SQL-computed cost of the line (the best
-// presentation covering the needed quantity, paid proportionally to what
-// is used). A line whose unit drifted away from its ingredient's unit type
-// costs nothing rather than failing the whole read.
+// ingredientLineTotal rounds the SQL-computed cost of the line (the
+// cheapest price per base unit of the line's unit type × the quantity). A
+// line whose unit drifted away from its ingredient's unit type costs
+// nothing rather than failing the whole read.
 func ingredientLineTotal(ing Ingredient) float64 {
         if ing.UnitType != ing.ingredientUnitType {
                 return 0

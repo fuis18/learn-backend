@@ -3,13 +3,18 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/utils";
 import type { Unit } from "@/features/units";
-import StockDialog from "./StockDialog";
-import type { Inventory, Quote } from "../types/inventory.types";
-import * as inventoryApi from "../api/inventory.api";
+import AddStockDialog from "./AddStockDialog";
+import type { Ingredient } from "../types/ingredients.types";
+import type { Quote } from "@/features/inventory";
+import * as ingredientsApi from "../api/ingredients.api";
+import * as inventoryApi from "@/features/inventory/api/inventory.api";
 import * as unitsApi from "@/features/units/api/units.api";
 
-vi.mock("../api/inventory.api", () => ({
-  addInventoryStock: vi.fn(),
+vi.mock("../api/ingredients.api", () => ({
+  addIngredientStock: vi.fn(),
+}));
+
+vi.mock("@/features/inventory/api/inventory.api", () => ({
   quoteInventory: vi.fn(),
 }));
 
@@ -35,19 +40,18 @@ const kilogram: Unit = {
   isPrimary: false,
 };
 
-const flour: Inventory = {
-  id: 7,
-  name: "Flour bin",
-  ingredientId: 1,
-  ingredient: { id: 1, name: "Flour" },
-  quantity: 500,
+const flour: Ingredient = {
+  id: 1,
+  name: "Flour",
+  stock: 50000,
   unitId: gram.id,
   unit: gram,
+  unitCost: 0.002,
 };
 
 const quote: Quote = {
-  ingredientId: 1,
-  ingredientName: "Flour",
+  ingredientId: flour.id,
+  ingredientName: flour.name,
   needed: 1000,
   unit: "g",
   candidates: [
@@ -83,8 +87,10 @@ const quote: Quote = {
 };
 
 const openDialog = async () => {
-  renderWithProviders(<StockDialog inventory={flour} />);
-  await userEvent.click(await screen.findByRole("button", { name: "+ Stock" }));
+  renderWithProviders(<AddStockDialog ingredient={flour} />);
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Add stock" }),
+  );
 };
 
 beforeEach(() => {
@@ -92,13 +98,10 @@ beforeEach(() => {
   vi.mocked(unitsApi.listUnits).mockResolvedValue([gram, kilogram]);
 });
 
-describe("StockDialog", () => {
+describe("AddStockDialog", () => {
   it("adds the typed quantity with Custom preselected", async () => {
     vi.mocked(inventoryApi.quoteInventory).mockResolvedValue(quote);
-    vi.mocked(inventoryApi.addInventoryStock).mockResolvedValue({
-      ...flour,
-      quantity: 2500,
-    });
+    vi.mocked(ingredientsApi.addIngredientStock).mockResolvedValue(flour);
 
     await openDialog();
 
@@ -112,7 +115,7 @@ describe("StockDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add stock" }));
 
     // The custom row adds the typed quantity in the selected unit.
-    expect(inventoryApi.addInventoryStock).toHaveBeenCalledWith(7, {
+    expect(ingredientsApi.addIngredientStock).toHaveBeenCalledWith(1, {
       quantity: 2,
       unitId: gram.id,
     });
@@ -120,10 +123,7 @@ describe("StockDialog", () => {
 
   it("adds the amount that arrives from the selected supplier", async () => {
     vi.mocked(inventoryApi.quoteInventory).mockResolvedValue(quote);
-    vi.mocked(inventoryApi.addInventoryStock).mockResolvedValue({
-      ...flour,
-      quantity: 1500,
-    });
+    vi.mocked(ingredientsApi.addIngredientStock).mockResolvedValue(flour);
 
     await openDialog();
 
@@ -134,7 +134,7 @@ describe("StockDialog", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add stock" }));
 
     // No unitId: the amount already arrives in the ingredient's unit.
-    expect(inventoryApi.addInventoryStock).toHaveBeenCalledWith(7, {
+    expect(ingredientsApi.addIngredientStock).toHaveBeenCalledWith(1, {
       quantity: 1000,
     });
     expect(

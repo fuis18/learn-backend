@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"offline-first/internal/platform/apperr"
+	"offline-first/internal/platform/cache"
 	"offline-first/internal/platform/logger"
 	"offline-first/internal/platform/metrics"
 )
@@ -71,7 +72,7 @@ func (s *Service) Items(ctx context.Context, id int) ([]SaleItem, error) {
 
 // Create validates the lines, recomputes the total from them (the client
 // total is advisory only), checks every referenced product exists and writes
-// sale + items in one transaction.
+// sale + items + the ingredient stock movement in one transaction.
 func (s *Service) Create(ctx context.Context, in CreateSale) (Sale, error) {
 	if len(in.Items) == 0 {
 		return Sale{}, apperr.Invalid("items must not be empty")
@@ -130,6 +131,10 @@ func (s *Service) Create(ctx context.Context, in CreateSale) (Sale, error) {
 	metrics.SalesCreated.Inc()
 	metrics.SaleTotals.Observe(sale.Total)
 
+	// The sale spent ingredient stock inside the transaction: every cached
+	// ingredient row and list now carries a different number.
+	cache.Invalidate("ingredient")
+
 	return sale, nil
 }
 
@@ -183,6 +188,9 @@ func (s *Service) Delete(ctx context.Context, id int) error {
 	if err := s.repo.Delete(ctx, id); err != nil {
 		return err
 	}
+	// Deleting gives the stock back, so the cached ingredient rows and
+	// lists are stale the same way Create made them stale.
+	cache.Invalidate("ingredient")
 	// Audit trail: the row is gone, only the id is left to log.
 	logger.From(ctx).Info("sale deleted", slog.Int("sale_id", id))
 	return nil

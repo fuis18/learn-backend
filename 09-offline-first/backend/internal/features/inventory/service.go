@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
-	"strings"
 
 	"offline-first/internal/platform/apperr"
 	"offline-first/internal/platform/cache"
@@ -14,10 +13,11 @@ import (
 )
 
 // Service holds the inventory business rules. It knows validation, the
-// unit conversion of the stock additions and the scoring of the supplier
-// quote, but neither net/http (it receives a context, not a request) nor
-// pgx (it only talks to the repository). Every failure it reports is an
-// *apperr.Error. Reads go through a cache-aside store (phase 8).
+// compatibility rules between an ingredient, its package unit and its
+// supplier, and the scoring of the quote, but neither net/http (it receives
+// a context, not a request) nor pgx (it only talks to the repository). Every
+// failure it reports is an *apperr.Error. Reads go through a cache-aside
+// store (phase 8).
 type Service struct {
 	repo *Repository
 	// Two stores: whole lists and single rows, both registered under the
@@ -42,10 +42,10 @@ func (s *Service) clear() {
 	s.items.Clear()
 }
 
-// List returns the stock rows matching f, through the cache. The filter is
-// part of the cache key, so each combination has its entry.
+// List returns the inventory offers matching f, through the cache.
+// The filter is part of the cache key, so each combination has its entry.
 func (s *Service) List(ctx context.Context, f ListFilter) ([]Inventory, error) {
-	key := fmt.Sprintf("list:%q", f.Like)
+	key := fmt.Sprintf("list:%q:%d", f.Like, f.SupplierID)
 	if items, ok := s.lists.Get(key); ok {
 		return items, nil
 	}
@@ -57,7 +57,7 @@ func (s *Service) List(ctx context.Context, f ListFilter) ([]Inventory, error) {
 	return items, nil
 }
 
-// Get returns one inventory item by id, through the cache.
+// Get returns one inventory offer by id, through the cache.
 func (s *Service) Get(ctx context.Context, id int) (Inventory, error) {
 	key := fmt.Sprintf("id:%d", id)
 	if item, ok := s.items.Get(key); ok {
@@ -71,39 +71,27 @@ func (s *Service) Get(ctx context.Context, id int) (Inventory, error) {
 	return item, nil
 }
 
-// Create validates the payload, converts the opening quantity to the
-// ingredient's unit and persists the stock row.
+// Create validates the payload, resolves the default unit when none was
+// sent and persists the offer.
 func (s *Service) Create(ctx context.Context, in InventoryInput) (Inventory, error) {
-	in.Name = strings.TrimSpace(in.Name)
 	if msg := validateBasics(in); msg != "" {
 		return Inventory{}, apperr.Invalid(msg)
 	}
+	if err := s.ensureSupplier(ctx, in.SupplierID); err != nil {
+		return Inventory{}, err
+	}
 
-	_, ingredientUnit, err := s.ingredient(ctx, in.IngredientID)
+	ingredientUnitID, ingredientType, err := s.ingredientUnit(ctx, in.IngredientID)
 	if err != nil {
 		return Inventory{}, err
 	}
 	if in.UnitID == 0 {
-		in.UnitID = ingredientUnit.ID
-	}
-	converted, err := s.convert(ctx, in.Quantity, in.UnitID, ingredientUnit)
-	if err != nil {
+		in.UnitID = ingredientUnitID
+	} else if err := s.ensureUnitCompatible(ctx, in.UnitID, ingredientType); err != nil {
 		return Inventory{}, err
 	}
 
-	taken, err := s.repo.NameTaken(ctx, in.Name, nil)
-	if err != nil {
-		return Inventory{}, err
-	}
-	if taken {
-		return Inventory{}, apperr.Conflict("name already exists")
-	}
-
-	item, err := s.repo.Create(ctx, InventoryInput{
-		Name:         in.Name,
-		IngredientID: in.IngredientID,
-		Quantity:     converted,
-	})
+	item, err := s.repo.Create(ctx, in)
 	if err != nil {
 		return Inventory{}, err
 	}
@@ -111,8 +99,11 @@ func (s *Service) Create(ctx context.Context, in InventoryInput) (Inventory, err
 	logger.From(ctx).Info("inventory item created",
 		slog.Int("id", item.ID),
 		slog.String("name", item.Name),
+		slog.Float64("price", item.Price),
 		slog.Int("ingredient_id", item.IngredientID),
-		slog.Float64("quantity", item.Quantity),
+		slog.Int64("supplier_id", item.SupplierID),
+		slog.Float64("package_quantity", item.PackageQuantity),
+		slog.Int("unit_id", item.UnitID),
 	)
 	metrics.InventoryCreated.Inc()
 	s.invalidate()
@@ -120,51 +111,55 @@ func (s *Service) Create(ctx context.Context, in InventoryInput) (Inventory, err
 }
 
 // Update validates the patch (each field present is checked on its own,
-// and at least one field must be sent) and applies it. Quantity arrives in
-// the ingredient's own unit (a manual correction of the accumulated
-// stock).
+// and at least one field must be sent) and applies it.
 func (s *Service) Update(ctx context.Context, id int, patch InventoryPatch) (Inventory, error) {
-	if v := patch.Name; v != nil {
-		trimmed := strings.TrimSpace(*v)
-		if trimmed == "" {
-			return Inventory{}, apperr.Invalid("name is required")
-		}
-		patch.Name = &trimmed
-		taken, err := s.repo.NameTaken(ctx, trimmed, &id)
-		if err != nil {
-			return Inventory{}, err
-		}
-		if taken {
-			return Inventory{}, apperr.Conflict("name already exists")
-		}
+	if v := patch.Price; v != nil && *v < 0 {
+		return Inventory{}, apperr.Invalid("price must be >= 0")
 	}
-	if v := patch.Quantity; v != nil && *v < 0 {
-		return Inventory{}, apperr.Invalid("quantity must be >= 0")
+	if v := patch.PackageQuantity; v != nil && *v <= 0 {
+		return Inventory{}, apperr.Invalid("packageQuantity must be > 0")
 	}
 	if v := patch.IngredientID; v != nil && *v <= 0 {
 		return Inventory{}, apperr.Invalid("ingredientId must be a positive integer")
 	}
-	if patch.Name == nil && patch.IngredientID == nil && patch.Quantity == nil {
-		return Inventory{}, apperr.Invalid("no fields to update (send name, ingredientId and/or quantity)")
+	if v := patch.SupplierID; v != nil && *v <= 0 {
+		return Inventory{}, apperr.Invalid("supplierId must be a positive integer")
+	}
+	if v := patch.UnitID; v != nil && *v <= 0 {
+		return Inventory{}, apperr.Invalid("unitId must be a positive integer")
+	}
+	if patch.Price == nil && patch.IngredientID == nil &&
+		patch.SupplierID == nil && patch.PackageQuantity == nil &&
+		patch.UnitID == nil {
+		return Inventory{}, apperr.Invalid("no fields to update (send price, ingredientId, supplierId, packageQuantity and/or unitId)")
 	}
 
-	// Changing the ingredient is allowed only when the new one measures in
-	// the same unit type: the accumulated quantity is stored in the
-	// ingredient's unit, so a type change would silently reinterpret it.
+	if patch.SupplierID != nil {
+		if err := s.ensureSupplier(ctx, *patch.SupplierID); err != nil {
+			return Inventory{}, err
+		}
+	}
+
 	current, err := s.repo.Get(ctx, id)
 	if err != nil {
 		return Inventory{}, err
 	}
+
 	ingredientID := current.IngredientID
 	if patch.IngredientID != nil {
 		ingredientID = *patch.IngredientID
 	}
-	_, newUnit, err := s.ingredient(ctx, ingredientID)
+	_, ingredientType, err := s.ingredientUnit(ctx, ingredientID)
 	if err != nil {
 		return Inventory{}, err
 	}
-	if newUnit.UnitType != current.Unit.UnitType {
-		return Inventory{}, apperr.Invalid("ingredient unit type is not compatible with the stored quantity")
+
+	unitID := current.UnitID
+	if patch.UnitID != nil {
+		unitID = *patch.UnitID
+	}
+	if err := s.ensureUnitCompatible(ctx, unitID, ingredientType); err != nil {
+		return Inventory{}, err
 	}
 
 	item, err := s.repo.Update(ctx, id, patch)
@@ -175,51 +170,17 @@ func (s *Service) Update(ctx context.Context, id int, patch InventoryPatch) (Inv
 	logger.From(ctx).Info("inventory item updated",
 		slog.Int("id", item.ID),
 		slog.String("name", item.Name),
+		slog.Float64("price", item.Price),
 		slog.Int("ingredient_id", item.IngredientID),
-		slog.Float64("quantity", item.Quantity),
+		slog.Int64("supplier_id", item.SupplierID),
+		slog.Float64("package_quantity", item.PackageQuantity),
+		slog.Int("unit_id", item.UnitID),
 	)
 	s.invalidate()
 	return item, nil
 }
 
-// AddStock adds stock to an inventory row: the quantity arrives in UnitID
-// (any unit compatible with the ingredient's type, its own unit when the
-// field is absent) and is converted to the ingredient's unit before being
-// summed, so additions in other units or in the same one always accumulate
-// on the same number.
-func (s *Service) AddStock(ctx context.Context, id int, in StockInput) (Inventory, error) {
-	if in.Quantity <= 0 {
-		return Inventory{}, apperr.Invalid("quantity must be > 0")
-	}
-
-	item, err := s.repo.Get(ctx, id)
-	if err != nil {
-		return Inventory{}, err
-	}
-	if in.UnitID == 0 {
-		in.UnitID = item.Unit.ID
-	}
-	amount, err := s.convert(ctx, in.Quantity, in.UnitID, item.Unit)
-	if err != nil {
-		return Inventory{}, err
-	}
-
-	updated, err := s.repo.AddStock(ctx, id, amount)
-	if err != nil {
-		return Inventory{}, err
-	}
-
-	logger.From(ctx).Info("inventory stock added",
-		slog.Int("id", id),
-		slog.Int("ingredient_id", updated.IngredientID),
-		slog.Float64("added", amount),
-		slog.Float64("quantity", updated.Quantity),
-	)
-	s.invalidate()
-	return updated, nil
-}
-
-// Delete removes a stock row.
+// Delete removes an inventory offer.
 func (s *Service) Delete(ctx context.Context, id int) error {
 	if err := s.repo.Delete(ctx, id); err != nil {
 		return err
@@ -230,9 +191,9 @@ func (s *Service) Delete(ctx context.Context, id int) error {
 }
 
 // Quote answers "who sells me this much of this ingredient and for how
-// much": every presentation of the ingredient in a compatible unit,
-// evaluated for the needed quantity, ordered by score (lowest first) with
-// the winner flagged.
+// much": every offer of the ingredient in a compatible unit, evaluated for
+// the needed quantity, ordered by score (lowest first) with the winner
+// flagged.
 func (s *Service) Quote(ctx context.Context, ingredientID int, quantity float64, unitID int) (Quote, error) {
 	if ingredientID <= 0 {
 		return Quote{}, apperr.Invalid("ingredientId must be a positive integer")
@@ -243,9 +204,6 @@ func (s *Service) Quote(ctx context.Context, ingredientID int, quantity float64,
 
 	ref, ingredientUnit, err := s.ingredient(ctx, ingredientID)
 	if err != nil {
-		if apperr.KindOf(err) == apperr.KindNotFound {
-			return Quote{}, apperr.Invalid("ingredient not found")
-		}
 		return Quote{}, err
 	}
 
@@ -311,26 +269,13 @@ func rankCandidates(candidates []QuoteCandidate, scale float64) []QuoteCandidate
 	return candidates
 }
 
-// convert turns a quantity measured in fromUnit into the ingredient's unit
-// through the shared base unit of their unit type.
-func (s *Service) convert(ctx context.Context, quantity float64, fromUnit int, ingredientUnit UnitRef) (float64, error) {
-	from, err := s.repo.Unit(ctx, fromUnit)
-	if apperr.KindOf(err) == apperr.KindNotFound {
-		return 0, apperr.Invalid("unit not found")
-	}
-	if err != nil {
-		return 0, err
-	}
-	if from.UnitType != ingredientUnit.UnitType {
-		return 0, apperr.Invalid("unit type is not compatible with the ingredient unit")
-	}
-	return quantity * from.BaseMultiplier / ingredientUnit.BaseMultiplier, nil
-}
-
-// invalidate drops the inventory catalog: stock changes nothing else (no
-// price, no recipe cost).
+// invalidate drops the inventory catalog and the two caches an offer can
+// stale: a price, package or supplier change can move the ingredient's
+// cheapest price per base unit, and that number is what recipes and products
+// cache.
 func (s *Service) invalidate() {
 	s.clear()
+	cache.Invalidate("recipe", "product")
 }
 
 // ingredient turns a missing ingredient reference into a 400 instead of
@@ -346,16 +291,62 @@ func (s *Service) ingredient(ctx context.Context, id int) (IngredientRef, UnitRe
 	return ref, unit, nil
 }
 
+// ingredientUnit turns a missing ingredient reference into a 400 instead of
+// letting the foreign key answer with an opaque internal error.
+func (s *Service) ingredientUnit(ctx context.Context, id int) (int, string, error) {
+	unitID, unitType, err := s.repo.IngredientUnit(ctx, id)
+	if err == nil {
+		return unitID, unitType, nil
+	}
+	if apperr.KindOf(err) == apperr.KindNotFound {
+		return 0, "", apperr.Invalid("ingredient not found")
+	}
+	return 0, "", err
+}
+
+// ensureSupplier checks the supplier exists, turning an unknown id into a
+// 400 instead of an opaque foreign key error.
+func (s *Service) ensureSupplier(ctx context.Context, id int64) error {
+	exists, err := s.repo.SupplierExists(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return apperr.Invalid("supplier not found")
+	}
+	return nil
+}
+
+// ensureUnitCompatible checks that the unit exists and shares the
+// ingredient's unit type, because a package can only contain a compatible
+// unit.
+func (s *Service) ensureUnitCompatible(ctx context.Context, unitID int, ingredientType string) error {
+	unitType, err := s.repo.UnitType(ctx, unitID)
+	if apperr.KindOf(err) == apperr.KindNotFound {
+		return apperr.Invalid("unit not found")
+	}
+	if err != nil {
+		return err
+	}
+	if unitType != ingredientType {
+		return apperr.Invalid("unit type is not compatible with the ingredient unit")
+	}
+	return nil
+}
+
 // validateBasics returns an error message when the payload is not valid.
 func validateBasics(in InventoryInput) string {
-	if in.Name == "" {
-		return "name is required"
+	if in.Price < 0 {
+		return "price must be >= 0"
 	}
 	if in.IngredientID <= 0 {
 		return "ingredientId must be a positive integer"
 	}
-	if in.Quantity < 0 {
-		return "quantity must be >= 0"
+	if in.SupplierID <= 0 {
+		return "supplierId must be a positive integer"
+	}
+	if in.PackageQuantity <= 0 {
+		return "packageQuantity must be > 0"
 	}
 	return ""
 }

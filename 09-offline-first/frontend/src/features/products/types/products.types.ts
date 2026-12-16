@@ -79,7 +79,7 @@ export type ProductFormValues = z.output<typeof productSchema>;
 // A unified search result: a recipe (a plate) or an ingredient (a sellable
 // unit) the user can pick to add a line to a bundle. price is the unit
 // price the line will use (the recipe total or the ingredient's current
-// unit cost through the best presentation).
+// unit cost, its cheapest offer per base unit).
 export interface PackageOption {
   type: "recipe" | "ingredient";
   id: number;

@@ -57,7 +57,7 @@ const SupplierDeleteRow = ({ supplier }: SupplierDeleteRowProps) => {
         }}
         variant="error"
         title="Delete supplier"
-        description={`"${supplier.name}" will be removed. Linked inventory presentations keep their data and lose the supplier link.`}
+        description={`"${supplier.name}" will be removed. Its inventory offers are deleted with it (the affected recipes and products are recalculated).`}
         onConfirm={handleDelete}
         confirmLabel="Delete"
         loading={deleteSupplier.isPending}

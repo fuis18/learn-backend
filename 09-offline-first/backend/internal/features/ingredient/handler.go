@@ -91,6 +91,31 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, updated)
 }
 
+// AddStock answers POST /api/ingredients/{id}/stock → 200 with the row
+// after the addition. The body carries the quantity and the optional unit it
+// is measured in (the ingredient's own unit when absent); the service
+// converts it to the ingredient's unit and accumulates.
+func (h *Handler) AddStock(w http.ResponseWriter, r *http.Request) {
+	id, err := httpx.PathID(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	var in StockInput
+	if err := httpx.ReadJSON(r, &in); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	updated, err := h.svc.AddStock(r.Context(), id, in)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, updated)
+}
+
 // Delete answers DELETE /api/ingredients/{id} → 204.
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	id, err := httpx.PathID(r)

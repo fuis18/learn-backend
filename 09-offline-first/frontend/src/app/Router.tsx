@@ -11,7 +11,6 @@ import {
 import { ProductsPage } from "@/features/products";
 import { RegistryPage } from "@/features/registry";
 import { SalesPage } from "@/features/sales";
-import { InventoryPage } from "@/features/inventory";
 import { IngredientsPage } from "@/features/ingredients";
 import { RecipesPage } from "@/features/recipes";
 import { SaleReportsPage } from "@/features/sale-reports";
@@ -68,7 +67,6 @@ function Router() {
           ) : (
             <Route element={<App />}>
               <Route path="/" element={<RegistryPage />} />
-              <Route path="/inventory" element={<InventoryPage />} />
               <Route path="/ingredients" element={<IngredientsPage />} />
               <Route path="/products" element={<ProductsPage />} />
               <Route path="/recipes" element={<RecipesPage />} />

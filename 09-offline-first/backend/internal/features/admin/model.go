@@ -4,8 +4,8 @@
 // Sale reports are the admin review queue: sales flagged from the sales
 // subdomain land here with their reason and status (pending → approved),
 // and the admin can approve or cancel them. Suppliers are a small CRUD
-// whose rows can be linked to inventory presentations
-// (inventory.supplier_id).
+// whose rows sell inventory packages (inventory.supplier_id, ON DELETE
+// CASCADE).
 package admin
 
 import "time"
@@ -34,7 +34,7 @@ type SupplierInput struct {
 }
 
 // SupplierDetail answers GET /api/admin/suppliers/{id}: the row plus how
-// many inventory presentations currently reference it.
+// many inventory packages the supplier sells.
 type SupplierDetail struct {
 	Supplier
 	ItemCount int `json:"itemCount"`

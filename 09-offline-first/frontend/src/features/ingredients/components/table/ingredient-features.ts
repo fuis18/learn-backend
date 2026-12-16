@@ -1,6 +1,7 @@
 import {
   createPaginatedRowModel,
   createSortedRowModel,
+  rowExpandingFeature,
   rowPaginationFeature,
   rowSortingFeature,
   sortFn_alphanumeric,
@@ -9,6 +10,7 @@ import {
 } from "@tanstack/react-table";
 
 export const features = tableFeatures({
+  rowExpandingFeature,
   rowSortingFeature,
   rowPaginationFeature,
   sortedRowModel: createSortedRowModel(),

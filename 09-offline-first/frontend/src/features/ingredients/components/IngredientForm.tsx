@@ -38,13 +38,14 @@ const IngredientForm = ({ ingredient }: IngredientFormProps) => {
     resolver: zodResolver(ingredientSchema),
     defaultValues: {
       name: ingredient?.name ?? "",
+      stock: ingredient?.stock ?? 0,
       unitId: ingredient?.unitId ?? 0,
     },
   });
 
   // Ingredients are the canonical items: they are always measured in the
-  // primary unit of their type (g, ml, unit...). Presentations and recipe lines
-  // can use any other unit of the same type.
+  // primary unit of their type (g, ml, unit...). Purchase offers and recipe
+  // lines can use any other unit of the same type.
   const unitOptions = units
     .filter((unit) => unit.isPrimary)
     .map((unit) => ({
@@ -64,6 +65,7 @@ const IngredientForm = ({ ingredient }: IngredientFormProps) => {
         const changes: Partial<IngredientFormValues> = {};
 
         if (dirtyFields.name) changes.name = parsed.name;
+        if (dirtyFields.stock) changes.stock = parsed.stock;
         if (dirtyFields.unitId) changes.unitId = parsed.unitId;
 
         if (Object.keys(changes).length === 0) {
@@ -90,6 +92,9 @@ const IngredientForm = ({ ingredient }: IngredientFormProps) => {
       void queryClient.invalidateQueries({ queryKey: ["ingredients"] });
       void queryClient.invalidateQueries({ queryKey: ["inventory"] });
       void queryClient.invalidateQueries({ queryKey: ["recipes"] });
+      // The base unit of an ingredient feeds both caches: recipe totals and
+      // the cached product price.
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
     } catch (err) {
       show({
         variant: "error",
@@ -116,7 +121,26 @@ const IngredientForm = ({ ingredient }: IngredientFormProps) => {
       </div>
 
       <div className="flex gap-1 flex-col">
-        <Label htmlFor="ingredient-unit">Base unit</Label>
+        <Label htmlFor="ingredient-stock">Stock</Label>
+        <Input
+          id="ingredient-stock"
+          type="text"
+          inputMode="decimal"
+          placeholder="e.g. 5000"
+          {...form.register("stock")}
+        />
+        {form.formState.errors.stock && (
+          <p className="text-destructive text-sm">
+            {form.formState.errors.stock.message}
+          </p>
+        )}
+        <p className="text-xs text-muted-foreground">
+          How much is on hand, measured in the base unit. A sale spends it.
+        </p>
+      </div>
+
+      <div className="flex gap-1 flex-col">
+        <Label htmlFor="ingredient-unit">Unit</Label>
         <Controller
           control={form.control}
           name="unitId"
@@ -161,7 +185,8 @@ const IngredientForm = ({ ingredient }: IngredientFormProps) => {
           </p>
         )}
         <p className="text-xs text-muted-foreground">
-          Inventory presentations can use other units of the same type.
+          Purchase offers and recipe lines can use other units of the same
+          type.
         </p>
       </div>
 

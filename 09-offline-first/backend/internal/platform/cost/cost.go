@@ -5,16 +5,7 @@
 // RecalculateFromSeeds in the same transaction with the recipes directly
 // affected by the write. The helper expands that set to every ancestor
 // (recipes that use an affected recipe as a subrecipe) and rewrites only
-// those rows, so a presentation price change does not touch unrelated
-// recipes.
-//
-// The cost of one ingredient line is decided by best_presentation_line_cost
-// (migration 004): the presentation whose package is the closest one that
-// still covers what the line needs (a big recipe takes the big
-// presentation, a small recipe the small one), paid proportionally to what
-// is used — the leftover is never charged to the recipe. When no single
-// package covers the need, the biggest one is bought several times, still
-// charged by what is used.
+// those rows, so an inventory price change does not touch unrelated recipes.
 package cost
 
 import (
@@ -30,82 +21,90 @@ type Querier interface {
 	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
 }
 
-// recalculateFromSeedsSQL recomputes recipes.total_price for the seed recipes
-// and every recipe that uses one of them as a subrecipe, directly or
-// transitively.
+// AffectedCTE expands the seed recipe ids ($1) into every recipe whose cost
+// depends on them: the seeds plus every recipe that uses one of them as a
+// subrecipe, directly or transitively (the reverse subrecipe graph, child →
+// parents).
 //
-// The affected set walks the reverse subrecipe graph (child → parents). The
-// occurrences CTE then walks downward from every affected recipe, following
+// It is exported as a CTE body — the caller prefixes "WITH RECURSIVE" — so
+// the price cache can compose the same walk into its own UPDATE: both caches
+// must agree on which recipes a write touches, and neither may walk the graph
+// on its own.
+const AffectedCTE = `
+seeds AS (
+	SELECT DISTINCT id FROM unnest($1::int[]) AS s(id)
+),
+affected AS (
+	SELECT id FROM seeds
+
+	UNION
+
+	SELECT parent.recipe_id
+	FROM recipe_steps parent
+	JOIN affected child ON child.id = parent.sub_recipe_id
+	WHERE parent.type = 'subrecipe'
+	  AND parent.sub_recipe_id IS NOT NULL
+)`
+
+// recalculateFromSeedsSQL recomputes recipes.total_price for the seed recipes
+// and every recipe in cost.AffectedCTE.
+//
+// The occurrences CTE walks downward from every affected recipe, following
 // the path array to stop a cycle and to count a repeated subrecipe once per
 // step. Costs are calculated from raw ingredients rather than from cached
 // child totals, so the order in which rows are updated cannot leave a parent
 // with a stale child cost.
-const recalculateFromSeedsSQL = `
-WITH RECURSIVE
-seeds AS (
-        SELECT DISTINCT id FROM unnest($1::int[]) AS s(id)
-),
-affected AS (
-        SELECT id FROM seeds
-
-        UNION
-
-        SELECT parent.recipe_id
-        FROM recipe_steps parent
-        JOIN affected child ON child.id = parent.sub_recipe_id
-        WHERE parent.type = 'subrecipe'
-          AND parent.sub_recipe_id IS NOT NULL
-),
+const recalculateFromSeedsSQL = `WITH RECURSIVE ` + AffectedCTE + `,
 occurrences AS (
-        SELECT affected.id AS root_id, affected.id AS id, ARRAY[affected.id] AS path
-        FROM affected
+	SELECT affected.id AS root_id, affected.id AS id, ARRAY[affected.id] AS path
+	FROM affected
 
-        UNION ALL
+	UNION ALL
 
-        SELECT
-                occurrence.root_id,
-                step.sub_recipe_id,
-                occurrence.path || step.sub_recipe_id
-        FROM occurrences occurrence
-        JOIN recipe_steps step
-          ON step.recipe_id = occurrence.id
-         AND step.type = 'subrecipe'
-         AND step.sub_recipe_id IS NOT NULL
-        WHERE NOT step.sub_recipe_id = ANY(occurrence.path)
+	SELECT
+		occurrence.root_id,
+		step.sub_recipe_id,
+		occurrence.path || step.sub_recipe_id
+	FROM occurrences occurrence
+	JOIN recipe_steps step
+	  ON step.recipe_id = occurrence.id
+	 AND step.type = 'subrecipe'
+	 AND step.sub_recipe_id IS NOT NULL
+	WHERE NOT step.sub_recipe_id = ANY(occurrence.path)
 ),
 needed AS (
-        SELECT DISTINCT id FROM occurrences
+	SELECT DISTINCT id FROM occurrences
 ),
 direct AS (
-        SELECT
-                ri.recipe_id,
-                COALESCE(SUM(
-                        CASE
-                                WHEN recipe_unit.unit_type = ingredient_unit.unit_type
-                                THEN COALESCE(sel.line_cost, 0)
-                                ELSE 0
-                        END
-                ), 0) AS cost
-        FROM recipe_ingredients ri
-        JOIN ingredients ing ON ing.id = ri.ingredient_id
-        JOIN units recipe_unit ON recipe_unit.id = ri.unit_id
-        JOIN units ingredient_unit ON ingredient_unit.id = ing.unit_id
-        LEFT JOIN LATERAL best_presentation_line_cost(
-                ri.ingredient_id,
-                ingredient_unit.unit_type,
-                ri.quantity * recipe_unit.base_multiplier
-        ) sel ON true
-        JOIN needed ON needed.id = ri.recipe_id
-        GROUP BY ri.recipe_id
+	SELECT
+		ri.recipe_id,
+		COALESCE(SUM(
+			CASE
+				WHEN recipe_unit.unit_type = ingredient_unit.unit_type
+				THEN ri.quantity
+					* recipe_unit.base_multiplier
+					* COALESCE(iup.price_per_base_unit, 0)
+				ELSE 0
+			END
+		), 0) AS cost
+	FROM recipe_ingredients ri
+	JOIN ingredients ing ON ing.id = ri.ingredient_id
+	JOIN units recipe_unit ON recipe_unit.id = ri.unit_id
+	JOIN units ingredient_unit ON ingredient_unit.id = ing.unit_id
+	LEFT JOIN ingredient_unit_prices iup
+	  ON iup.ingredient_id = ri.ingredient_id
+	 AND iup.unit_type = recipe_unit.unit_type
+	JOIN needed ON needed.id = ri.recipe_id
+	GROUP BY ri.recipe_id
 )
 UPDATE recipes recipe
 SET total_price = ROUND(COALESCE((
-                SELECT SUM(COALESCE(direct.cost, 0))
-                FROM occurrences occurrence
-                LEFT JOIN direct ON direct.recipe_id = occurrence.id
-                WHERE occurrence.root_id = recipe.id
-        ), 0), 2),
-        cost_updated_at = NOW()
+		SELECT SUM(COALESCE(direct.cost, 0))
+		FROM occurrences occurrence
+		LEFT JOIN direct ON direct.recipe_id = occurrence.id
+		WHERE occurrence.root_id = recipe.id
+	), 0), 2),
+	cost_updated_at = NOW()
 WHERE recipe.id IN (SELECT id FROM affected)
 `
 

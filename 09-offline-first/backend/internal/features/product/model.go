@@ -2,18 +2,17 @@
 // repository (pgx/SQL), service (business rules) and handler (HTTP).
 //
 // A product is a bundle (package): a header (code + name) plus a list of
-// items, each pointing to a recipe (a plate) or an ingredient (a sellable
-// unit, like a soda: bought by quantity, sold by the unit). The product
-// price is not stored: it is derived as the sum of the line costs of its
-// items, computed in SQL on every read. The registry and sales slices
-// keep working unchanged because the product still exposes code, name and
-// a (now derived) price.
+// items, each pointing to a recipe (a plate) or an ingredient (a raw item
+// sold as is). The product price is stored: it is a denormalized cache of
+// the sum of (unit price × quantity) of its items, refreshed in the same
+// transaction as every write that can change it (see platform/price). The
+// registry and sales slices keep working unchanged because the product
+// still exposes code, name and price.
 package product
 
-// Product is a sellable bundle. Price is derived from its items: each
-// recipe line contributes recipe.total_price × quantity and each
-// ingredient line contributes what the best presentation covering that
-// quantity costs, paid proportionally to what is used.
+// Product is a sellable bundle. Price is the cached cost of its items: each
+// recipe line contributes recipe.total_price × quantity and each ingredient
+// line contributes the cheapest price per base unit × quantity.
 type Product struct {
         ID    int           `json:"id"`
         Code  string        `json:"code"`
@@ -24,9 +23,9 @@ type Product struct {
 
 // ProductItem is one line of a bundle. Exactly one of RecipeID /
 // IngredientID is set, decided by LineType. UnitPrice is recipe.total_price
-// or the ingredient line cost divided by the quantity; LineTotal is the
-// full line cost. Both are computed by the repository so the service never
-// recomputes them.
+// or the ingredient price per base unit; LineTotal is UnitPrice × Quantity.
+// Both are computed by the repository so the service never recomputes
+// them.
 type ProductItem struct {
         ID             int     `json:"id"`
         LineType       string  `json:"lineType"`

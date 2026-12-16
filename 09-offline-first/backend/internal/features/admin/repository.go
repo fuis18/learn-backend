@@ -9,6 +9,7 @@ import (
 
         "offline-first/internal/platform/apperr"
         "offline-first/internal/platform/cost"
+        "offline-first/internal/platform/price"
 )
 
 // Repository is the persistence surface for the admin slice: the sale
@@ -51,13 +52,13 @@ func (r *Repository) ListSuppliers(ctx context.Context) ([]Supplier, error) {
         return out, rows.Err()
 }
 
-// GetSupplier returns one supplier with the number of presentations
-// referencing it, or a KindNotFound.
+// GetSupplier returns one supplier with the number of inventory packages
+// it sells, or a KindNotFound.
 func (r *Repository) GetSupplier(ctx context.Context, id int) (SupplierDetail, error) {
         var d SupplierDetail
         err := r.pool.QueryRow(ctx,
                 `SELECT s.id, s.name, s.contact_email, s.phone, s.created_at,
-                        (SELECT COUNT(*) FROM presentations pr WHERE pr.supplier_id = s.id)
+                        (SELECT COUNT(*) FROM inventory i WHERE i.supplier_id = s.id)
                  FROM suppliers s
                  WHERE s.id = $1`, id).
                 Scan(&d.ID, &d.Name, &d.ContactEmail, &d.Phone, &d.CreatedAt, &d.ItemCount)
@@ -104,10 +105,10 @@ func (r *Repository) UpdateSupplier(ctx context.Context, id int, in SupplierInpu
         return s, nil
 }
 
-// DeleteSupplier removes a supplier. Their presentations go away with it
-// (ON DELETE CASCADE in 004), so the recipes that costed their ingredients
-// through those presentations are recalculated in the same transaction
-// before the commit.
+// DeleteSupplier removes a supplier. Their inventory packages go away with
+// it (ON DELETE CASCADE in 005), so the recipes and products that depended
+// on those offers are recalculated in the same transaction before the
+// commit.
 func (r *Repository) DeleteSupplier(ctx context.Context, id int) error {
         tx, err := r.pool.Begin(ctx)
         if err != nil {
@@ -115,8 +116,12 @@ func (r *Repository) DeleteSupplier(ctx context.Context, id int) error {
         }
         defer func() { _ = tx.Rollback(ctx) }()
 
-        // Recipes whose ingredients the supplier sold: their chosen
-        // presentation may be gone after the delete.
+        // The offers of the supplier are read before the delete: both the
+        // recipes and the products that costed through them need the seeds.
+        ingredientIDs, err := ingredientIDsBySupplier(ctx, tx, id)
+        if err != nil {
+                return err
+        }
         seeds, err := recipeSeedsBySupplier(ctx, tx, id)
         if err != nil {
                 return err
@@ -133,6 +138,9 @@ func (r *Repository) DeleteSupplier(ctx context.Context, id int) error {
         if err := cost.RecalculateFromSeeds(ctx, tx, seeds); err != nil {
                 return apperr.Internal("recalculate recipe totals", err)
         }
+        if err := price.Recalculate(ctx, tx, ingredientIDs, seeds); err != nil {
+                return apperr.Internal("recalculate product prices", err)
+        }
 
         if err := tx.Commit(ctx); err != nil {
                 return apperr.Internal("commit supplier delete", err)
@@ -140,16 +148,13 @@ func (r *Repository) DeleteSupplier(ctx context.Context, id int) error {
         return nil
 }
 
-// recipeSeedsBySupplier returns the recipes whose direct cost depends on a
-// presentation of the given supplier.
-func recipeSeedsBySupplier(ctx context.Context, tx pgx.Tx, supplierID int) ([]int, error) {
+// ingredientIDsBySupplier returns the ingredients whose price could depend
+// on an offer of the given supplier.
+func ingredientIDsBySupplier(ctx context.Context, tx pgx.Tx, supplierID int) ([]int, error) {
         rows, err := tx.Query(ctx,
-                `SELECT DISTINCT ri.recipe_id
-                 FROM recipe_ingredients ri
-                 JOIN presentations pr ON pr.ingredient_id = ri.ingredient_id
-                 WHERE pr.supplier_id = $1`, supplierID)
+                `SELECT DISTINCT ingredient_id FROM inventory WHERE supplier_id = $1`, supplierID)
         if err != nil {
-                return nil, apperr.Internal("find recipes using supplier presentations", err)
+                return nil, apperr.Internal("find ingredients sold by supplier", err)
         }
         defer rows.Close()
 
@@ -157,12 +162,39 @@ func recipeSeedsBySupplier(ctx context.Context, tx pgx.Tx, supplierID int) ([]in
         for rows.Next() {
                 var id int
                 if err := rows.Scan(&id); err != nil {
-                        return nil, apperr.Internal("scan recipe using supplier presentation", err)
+                        return nil, apperr.Internal("scan ingredient sold by supplier", err)
                 }
                 ids = append(ids, id)
         }
         if err := rows.Err(); err != nil {
-                return nil, apperr.Internal("iterate recipes using supplier presentations", err)
+                return nil, apperr.Internal("iterate ingredients sold by supplier", err)
+        }
+        return ids, nil
+}
+
+// recipeSeedsBySupplier returns the recipes whose direct cost depends on an
+// offer of the given supplier.
+func recipeSeedsBySupplier(ctx context.Context, tx pgx.Tx, supplierID int) ([]int, error) {
+        rows, err := tx.Query(ctx,
+                `SELECT DISTINCT ri.recipe_id
+                 FROM recipe_ingredients ri
+                 JOIN inventory i ON i.ingredient_id = ri.ingredient_id
+                 WHERE i.supplier_id = $1`, supplierID)
+        if err != nil {
+                return nil, apperr.Internal("find recipes sold by supplier", err)
+        }
+        defer rows.Close()
+
+        ids := make([]int, 0)
+        for rows.Next() {
+                var id int
+                if err := rows.Scan(&id); err != nil {
+                        return nil, apperr.Internal("scan recipe sold by supplier", err)
+                }
+                ids = append(ids, id)
+        }
+        if err := rows.Err(); err != nil {
+                return nil, apperr.Internal("iterate recipes sold by supplier", err)
         }
         return ids, nil
 }

@@ -27,10 +27,8 @@ main {
 .registry-table,
 .products-table,
 .inventory-table,
-.ingredients-table,
 .sales-table,
-.recipes-table,
-.presentations-table {
+.recipes-table {
   thead th,
   tbody td {
     justify-items: start;
@@ -39,35 +37,14 @@ main {
     padding-inline: 0.5rem;
   }
 
-  tr {
+  > thead > tr,
+  > tbody > tr {
     display: grid;
     gap: 1rem;
   }
 }
 
-.registry-table tr {
-  grid-template-columns: min-content 5fr 4fr 10fr 4fr 4fr;
-}
-.products-table tr {
-  grid-template-columns: 2fr 3fr 2fr 2fr;
-}
-
-.inventory-table tr {
-  grid-template-columns: 3fr 2fr 2fr 2fr;
-}
-
-.ingredients-table tr {
-  grid-template-columns: 3fr 2fr 2fr;
-}
-
-.sales-table tr {
-  grid-template-columns: 1fr 2fr 2fr 1fr 1fr;
-}
-
-.recipes-table tr {
-  grid-template-columns: 2fr 1fr 1fr 1fr 1fr 1fr 1fr;
-}
-
+.ingredients-table,
 .suppliers-table {
   thead th {
     justify-items: start;
@@ -75,11 +52,39 @@ main {
     align-content: center;
     padding-inline: 0.5rem;
   }
-  thead tr {
-    grid-template-columns: 1fr 3fr 3fr 3fr 3fr 3fr;
-  }
 }
 
-.presentations-table tr {
-  grid-template-columns: 3fr 3fr 2fr 2fr;
+.registry-table > thead > tr,
+.registry-table > tbody > tr {
+  grid-template-columns: min-content 5fr 4fr 10fr 4fr 4fr;
+}
+.products-table > thead > tr,
+.products-table > tbody > tr {
+  grid-template-columns: 2fr 3fr 2fr 2fr;
+}
+
+/* Package, price, price per base unit, supplier and the row actions. */
+.inventory-table > thead > tr,
+.inventory-table > tbody > tr {
+  grid-template-columns: 2fr 1fr 2fr 2fr 2fr;
+}
+
+/* Expander, ingredient, stock, price per unit and the row actions. */
+.ingredients-table > thead > tr,
+.ingredients-table > tbody > tr {
+  grid-template-columns: min-content 3fr 2fr 2fr 2fr;
+}
+
+.sales-table > thead > tr,
+.sales-table > tbody > tr {
+  grid-template-columns: 1fr 2fr 2fr 1fr 1fr;
+}
+
+.recipes-table > thead > tr,
+.recipes-table > tbody > tr {
+  grid-template-columns: 2fr 1fr 1fr 1fr 1fr 1fr 1fr;
+}
+
+.suppliers-table > thead > tr {
+  grid-template-columns: 1fr 3fr 3fr 3fr 3fr 3fr;
 }

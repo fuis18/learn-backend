@@ -15,7 +15,6 @@ import (
         "offline-first/internal/features/health"
         "offline-first/internal/features/ingredient"
         "offline-first/internal/features/inventory"
-        "offline-first/internal/features/presentation"
         "offline-first/internal/features/product"
         "offline-first/internal/features/recipe"
         "offline-first/internal/features/sales"
@@ -52,7 +51,6 @@ func NewHandler(pool *pgxpool.Pool) (http.Handler, error) {
                 sales:         sales.NewHandler(sales.NewService(sales.NewRepository(pool))),
                 auth:          auth.NewHandler(auth.NewService(auth.NewRepository(pool), cfg), cfg),
                 admin:         admin.NewHandler(admin.NewService(admin.NewRepository(pool))),
-                presentations: presentation.NewHandler(presentation.NewService(presentation.NewRepository(pool))),
         }
 
         mux := http.NewServeMux()

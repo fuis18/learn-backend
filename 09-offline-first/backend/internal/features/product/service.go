@@ -112,8 +112,8 @@ func (s *Service) Create(ctx context.Context, in ProductInput) (Product, error) 
                 slog.Float64("price", p.Price),
         )
         metrics.ProductsCreated.Inc()
-        // Only the product catalog is derived from a product write; the price
-        // is recomputed on the next read.
+        // A product write changes the product catalog and the cached price
+        // the repository just rewrote in the same transaction.
         s.clear()
         return p, nil
 }

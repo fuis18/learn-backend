@@ -1,3 +1,4 @@
+import { Fragment, type MouseEvent } from "react";
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import {
   Table,
@@ -10,6 +11,8 @@ import {
 import PagTable from "@/components/PaginationTable";
 import ErrorState from "@/components/ErrorState";
 import { getErrorMessage } from "@/lib/errors";
+import InventoryTable from "@/features/inventory/components/InventoryTable";
+import AddStockDialog from "./AddStockDialog";
 import type { IngredientsTableProps } from "../types/ingredients.types";
 import useIngredientsTable from "./table/useIngredientsTable";
 
@@ -19,9 +22,30 @@ const IngredientsTable = ({
   isFetching,
   error,
   onRetry,
+  inventory = [],
+  inventoryLoading,
+  inventoryFetching,
+  inventoryError,
+  onInventoryRetry,
 }: IngredientsTableProps) => {
   const table = useIngredientsTable(data);
   const rows = table.getRowModel().rows;
+
+  // Clicking anywhere on the row toggles the offers panel, except on the
+  // row's own action buttons (Edit / Delete), which must keep their own
+  // behavior. The chevron in the stock cell has its own handler and bubbles
+  // up as a button too, so it never double-toggles.
+  const rowClickToggles =
+    (toggle: (event: MouseEvent) => void) => (event: MouseEvent) => {
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest("button, a, input, select, textarea")
+      ) {
+        return;
+      }
+      toggle(event);
+    };
 
   return (
     <div>
@@ -81,7 +105,10 @@ const IngredientsTable = ({
                 <ErrorState
                   variant="inline"
                   title="Couldn't load ingredients"
-                  description={getErrorMessage(error, "Error loading ingredients")}
+                  description={getErrorMessage(
+                    error,
+                    "Error loading ingredients",
+                  )}
                   onRetry={onRetry}
                   retrying={isFetching}
                 />
@@ -89,13 +116,48 @@ const IngredientsTable = ({
             </TableRow>
           ) : rows.length ? (
             rows.map((row) => (
-              <TableRow key={row.id}>
-                {row.getAllCells().map((cell) => (
-                  <TableCell key={cell.id}>
-                    <table.FlexRender cell={cell} />
-                  </TableCell>
-                ))}
-              </TableRow>
+              <Fragment key={row.id}>
+                <TableRow
+                  onClick={rowClickToggles(row.getToggleExpandedHandler())}
+                  className="cursor-pointer"
+                >
+                  {row.getAllCells().map((cell) => (
+                    <TableCell key={cell.id}>
+                      <table.FlexRender cell={cell} />
+                    </TableCell>
+                  ))}
+                </TableRow>
+
+                {row.getIsExpanded() && (
+                  <TableRow
+                    className="cursor-default hover:bg-transparent"
+                    data-testid="ingredient-offers-row"
+                  >
+                    <TableCell
+                      colSpan={table.getAllLeafColumns().length}
+                      className="whitespace-normal p-0"
+                    >
+                      <div
+                        id={`ingredient-offers-${row.id}`}
+                        className="px-4 py-3 animate-in fade-in-0 duration-200 flex flex-col gap-3"
+                      >
+                        <div className="grid grid-cols-[1fr_min-content] gap-4">
+                          <InventoryTable
+                            data={inventory.filter(
+                              (item) => item.ingredientId === Number(row.id),
+                            )}
+                            isLoading={inventoryLoading}
+                            isFetching={inventoryFetching}
+                            error={inventoryError}
+                            onRetry={onInventoryRetry}
+                          />
+                          <AddStockDialog ingredient={row.original} />
+                        </div>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                )}
+              </Fragment>
             ))
           ) : (
             <TableRow>

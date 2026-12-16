@@ -73,30 +73,6 @@ pnpm dev
 pnpm lint
 ```
 
-## Environment
-
-The committed `.env` (production stack) and `.env.dev` (development overlay)
-are **local fixtures, not real credentials**. They are versioned so the stack
-works out of the box; both use throwaway values and the databases never leave
-this machine.
-
-If you ever need real secrets, keep them out of git:
-
-```sh
-cp .env .env.local
-# edit .env.local
-podman-compose --env-file .env.local up
-```
-
-`.env.local` is ignored by git. Never commit it.
-
-The production and development stacks are isolated by `PGDATA_VOLUME`
-(`learn-backend-09-pgdata` vs `learn-backend-09-pgdata-dev`), so they never
-share a database. PostgreSQL only applies `POSTGRES_PASSWORD` when it first
-initializes a volume: after changing the password, either recreate the stack
-with `podman-compose down -v` (this deletes the data) or run `ALTER USER`
-inside the running database.
-
 ## Develop
 
 ```sh
@@ -123,36 +99,42 @@ podman-compose  down
 podman-compose  down -v
 ```
 
-> **This iteration reshaped the schema in place** (presentations moved out of
-> inventory, inventory became stock, product items point at ingredients). The
-> migration files were edited directly, so a volume created by the previous
+> **This iteration reshaped the schema in place** (the `presentations` table
+> is gone, `inventory` became the purchase offers of a supplier and the stock
+> moved onto `ingredients`). The migration files were edited directly instead
+> of being extended with `ALTER`s, so a volume created by the previous
 > iteration is not compatible: run `podman-compose down -v` (and the same for
 > the dev volume) before the first `up` of this code.
 
 ## Pricing model
 
-Ingredients have no price of their own. A **presentation** (admin, under
-`/api/admin/presentations`) is what a supplier sells of an ingredient: how
-much a package contains (in any compatible unit) and the price of that
-package.
+Ingredients have no price of their own: it comes from the **inventory**
+offers, the rows under `/api/inventory`. An offer is what a supplier sells of
+an ingredient — the amount a package contains (in any compatible unit) and
+the price of that package — and the supplier is mandatory.
 
-- **Recipe and product lines** cost their ingredients through
-  `best_presentation_line_cost` (migration 004): pick the presentation whose
-  package is the closest one that still covers what the line needs — a big
-  recipe takes the big presentation, a small recipe the small one — and pay
-  it proportionally to what is used; the leftover is never charged. When no
-  single package covers the need, the biggest one is bought (still charged by
-  what is used). Same size, the cheapest offer wins.
-- **Inventory** is stock: one row per named stock of an ingredient, the
-  accumulated quantity always in the ingredient's own unit. Stock is added
-  with `POST /api/inventory/{id}/stock` in any compatible unit (2 kg on a
-  gram-measured ingredient becomes +2000).
+- **Ingredient price** (`unitCost`) is the cheapest offer per base unit of
+  the ingredient's unit type, read through the `ingredient_unit_prices`
+  view (migration 006): `price / (package_quantity * base_multiplier)`.
+- **Recipe lines** multiply that view by the line quantity, so a recipe costs
+  its ingredients at the cheapest price available no matter which package
+  size the supplier sells.
+- **Products** cache the result: `products.price` is written in the same
+  transaction as every write that can change it (`platform/price`), and the
+  recipe totals it reads are written the same way by `platform/cost`. Reads
+  never aggregate.
+- **Stock** lives on `ingredients.stock`, in the ingredient's own unit.
+  `POST /api/ingredients/{id}/stock` adds to it in any compatible unit (2 kg
+  on a gram-measured ingredient becomes +2000). Every sale spends what its
+  bundles consume in the same transaction (`platform/stock`): a sale the
+  stock cannot cover is rejected as a whole (`409`), and deleting a sale
+  gives the stock back.
 - **The quote** (`GET /api/inventory/quote`) answers "who sells me this much
-  of this ingredient and for how much": every presentation with the packages
-  it would take, the total price, what arrives, what is left over and a
-  score — total price + leftover value — so the buyer balances what they pay
-  against what they do not need. Lowest score wins; confirming adds what
-  physically arrives to the stock.
+  of this ingredient and for how much": every offer with the packages it
+  would take, the total price, what arrives, what is left over and a score —
+  total price + leftover value — so the buyer balances what they pay against
+  what they do not need. Lowest score wins; confirming adds what physically
+  arrives to the stock.
 
 ## Auth model
 
@@ -198,8 +180,8 @@ the auth endpoints (register, login, refresh) are public.
 
 ## Admin subdomain
 
-The admin subdomain (`admin.localhost`) hosts `Sale reports`, `Suppliers`
-and their `Presentations` under `/api/admin/*`:
+The admin subdomain (`admin.localhost`) hosts `Sale reports` and
+`Suppliers` under `/api/admin/*`:
 
 - `GET /api/admin/sale-reports` → `200` with the review queue: every
   reported sale with its reason and status (`pending` → `approved`),
@@ -210,27 +192,27 @@ and their `Presentations` under `/api/admin/*`:
   puts the sale back into the totals (`404` when not reported).
 - `GET /api/admin/suppliers` → `200` with the suppliers list.
 - `POST /api/admin/suppliers` → `201` with the created supplier.
-- `GET /api/admin/suppliers/{id}` → `200` with the supplier and its
-  presentation count.
+- `GET /api/admin/suppliers/{id}` → `200` with the supplier and the count
+  of packages it sells (`itemCount`).
 - `PATCH /api/admin/suppliers/{id}` → `200` with the updated supplier.
-- `DELETE /api/admin/suppliers/{id}` → `204` (the presentations go with
-  it and the affected recipes are recalculated in the same transaction).
-- `GET /api/admin/presentations` → `200` with every presentation
-  (`?ingredientId=` filters one ingredient, `?like=` searches by ingredient
-  or supplier name).
-- `POST /api/admin/presentations` → `201` with the created presentation
-  (supplier + ingredient + package + price).
-- `GET /api/admin/presentations/{id}` → `200` with the row and its
-  derived price per base unit.
-- `PATCH /api/admin/presentations/{id}` → `200` with the row after the
-  patch (recipes and products recalculated in the same transaction).
-- `DELETE /api/admin/presentations/{id}` → `204`.
+- `DELETE /api/admin/suppliers/{id}` → `204` (its inventory offers go with
+  it, and the affected recipes and products are recalculated in the same
+  transaction).
 
-The stock and quote endpoints stay on the main subdomain:
+The inventory, stock and quote endpoints stay on the main subdomain:
 
-- `POST /api/inventory/{id}/stock` → `200` with the row after the addition
-  (the quantity may arrive in any compatible unit and is converted to the
-  ingredient's own unit).
+- `GET /api/inventory` → `200` with every purchase offer (`?like=` searches
+  by ingredient name, `?supplierId=` narrows to one supplier — the two
+  accordions of the ingredients and suppliers pages).
+- `POST /api/inventory` → `201` with the created offer (supplier +
+  ingredient + package + price; the name is derived as
+  "Ingredient — 1000 g").
+- `GET /api/inventory/{id}`, `PATCH /api/inventory/{id}`,
+  `DELETE /api/inventory/{id}` → the offer CRUD (a price, package or
+  supplier change recalculates the affected recipes and products).
+- `POST /api/ingredients/{id}/stock` → `200` with the ingredient after the
+  addition (the quantity may arrive in any compatible unit and is converted
+  to the ingredient's own unit).
 - `GET /api/inventory/quote?ingredientId=&quantity=&unitId=` → `200` with
   the supplier comparison for buying that much of that ingredient.
 
@@ -258,15 +240,15 @@ curl http://localhost:9090/api/v1/targets
 Every metric is declared in one place: `backend/internal/platform/metrics/metrics.go`.
 The scrape target is a single one (`backend:8080`), so all routes are covered.
 
-| Group                | Metrics                                                                                                                               |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| HTTP (RED)           | `http_requests_total`, `http_request_duration_seconds`, `http_requests_in_flight`                                                     |
-| Business (products)  | `products_created_total`                                                                                                              |
-| Business (sales)     | `sales_created_total`, `sale_total_amount`                                                                                            |
-| Business (catalog)   | `ingredients_created_total`, `inventory_created_total`, `presentations_created_total`, `units_created_total`, `recipes_created_total` |
-| Business (auth)      | `auth_registrations_total`, `auth_logins_total`, `auth_failed_logins_total`                                                           |
-| Database pool        | `db_pool_connections`, `db_pool_max_connections`                                                                                      |
-| Go runtime / process | `go_*`, `process_*` (registered by the client library)                                                                                |
+| Group                | Metrics                                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------------------------ |
+| HTTP (RED)           | `http_requests_total`, `http_request_duration_seconds`, `http_requests_in_flight`                      |
+| Business (products)  | `products_created_total`                                                                               |
+| Business (sales)     | `sales_created_total`, `sale_total_amount`                                                             |
+| Business (catalog)   | `ingredients_created_total`, `inventory_created_total`, `units_created_total`, `recipes_created_total` |
+| Business (auth)      | `auth_registrations_total`, `auth_logins_total`, `auth_failed_logins_total`                            |
+| Database pool        | `db_pool_connections`, `db_pool_max_connections`                                                       |
+| Go runtime / process | `go_*`, `process_*` (registered by the client library)                                                 |
 
 The HTTP metrics label every series with `route` (`GET /api/products/{id}`),
 never with the raw path, so ids do not multiply the number of series.
@@ -325,13 +307,15 @@ cd frontend && pnpm test
 ```
 
 End-to-end. The Hurl suite registers a throwaway account with a random email,
-keeps its session cookie and then exercises products and sales through the
-public TLS entrypoint. Start the production stack first (see "Production"):
+keeps the access token it gets back and then exercises ingredients, suppliers,
+inventory, products and sales through the public TLS entrypoint. Start the
+production stack first (see "Production"):
 
 ```sh
 hurl --test --insecure test.hurl
 ```
 
-The suite runs sequentially, so the cookie set by `register`/`login` is reused
-by later requests. `logout` and the 401 checks assert that protected endpoints
-are locked again after the session is deleted.
+The suite runs sequentially, so the token captured from `register`/`login`
+is sent as `Authorization: Bearer` on every later request. `logout` and the
+401 checks assert that protected endpoints are locked again once the token is
+dropped.

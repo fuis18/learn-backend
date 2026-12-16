@@ -67,6 +67,7 @@ const existingIngredient = (
 ): Ingredient => ({
   id,
   name,
+  stock: 0,
   unitId: definition.id,
   unit: definition,
   unitCost: 0.002,
@@ -112,11 +113,11 @@ describe("IngredientImportDialog", () => {
     selectFile(
       csvFile(
         [
-          "id,name,unit_type,primary_unit",
-          "1,Rice,MASS,g",
-          "2,Milk,VOLUME,ml",
-          "3,Egg,UNITS,unit",
-          "4,Rice,MASS,g",
+          "id,name,stock,unit_type,primary_unit",
+          "1,Rice,10000,MASS,g",
+          "2,Milk,2000,VOLUME,ml",
+          "3,Egg,240,UNITS,unit",
+          "4,Rice,10000,MASS,g",
         ].join("\n"),
       ),
     );
@@ -133,10 +134,12 @@ describe("IngredientImportDialog", () => {
     expect(ingredientsApi.createIngredient).toHaveBeenCalledTimes(2);
     expect(ingredientsApi.createIngredient).toHaveBeenNthCalledWith(1, {
       name: "Milk",
+      stock: 2000,
       unitId: milliliter.id,
     });
     expect(ingredientsApi.createIngredient).toHaveBeenNthCalledWith(2, {
       name: "Egg",
+      stock: 240,
       unitId: unit.id,
     });
   });
@@ -152,6 +155,7 @@ describe("IngredientImportDialog", () => {
     expect(ingredientsApi.createIngredient).toHaveBeenCalledTimes(1);
     expect(ingredientsApi.createIngredient).toHaveBeenCalledWith({
       name: "Sugar",
+      stock: 0,
       unitId: gram.id,
     });
   });
@@ -171,10 +175,12 @@ describe("IngredientImportDialog", () => {
     expect(ingredientsApi.createIngredient).toHaveBeenCalledTimes(2);
     expect(ingredientsApi.createIngredient).toHaveBeenNthCalledWith(1, {
       name: "Quinoa",
+      stock: 0,
       unitId: gram.id,
     });
     expect(ingredientsApi.createIngredient).toHaveBeenNthCalledWith(2, {
       name: "Soy sauce",
+      stock: 0,
       unitId: milliliter.id,
     });
   });

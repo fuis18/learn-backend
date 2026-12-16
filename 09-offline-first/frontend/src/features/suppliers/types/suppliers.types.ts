@@ -9,8 +9,8 @@ export interface Supplier {
   created_at: string;
 }
 
-/** GET /api/admin/suppliers/{id}: the row plus how many inventory
- * presentations currently reference it. */
+/** GET /api/admin/suppliers/{id}: the row plus how many inventory offers
+ * it currently sells. */
 export interface SupplierDetail extends Supplier {
   itemCount: number;
 }

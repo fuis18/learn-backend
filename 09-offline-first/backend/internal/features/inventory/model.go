@@ -1,28 +1,25 @@
 // Package inventory implements the inventory slice end to end: model,
 // repository (pgx/SQL), service (business rules) and handler (HTTP).
 //
-// An inventory row is a named stock of one ingredient. The accumulated
-// quantity is always expressed in the ingredient's own unit: stock is added
-// through POST /api/inventory/{id}/stock with a quantity in any unit
-// compatible with the ingredient's unit type, converted to the ingredient's
-// unit before being summed (2 kg on a gram-measured ingredient becomes
-// +2000). That accumulated number is the "Quantity / unit" the inventory
-// page shows.
+// An inventory row is a purchase offer of an ingredient: how much of
+// it a package contains (package_quantity, in any unit compatible with the
+// ingredient's unit type), the price of that package and the supplier that
+// sells it. It has no name and no stock of its own: the label the UI and
+// the exports show is derived from the ingredient and the package ("Rice —
+// 5 kg"), and the accumulated stock lives on the ingredient (in its base
+// unit) — see platform/stock, which spends it when a sale goes out.
 //
-// Purchase presentations (package, supplier, package price, packages) do
-// not live here: they are what suppliers sell, so they moved to the
-// presentation slice (/api/admin/presentations). The quote endpoint of this
-// slice (GET /api/inventory/quote) answers "who would sell me this much of
-// this ingredient, and for how much" by reading those presentations.
+// The supplier is mandatory: an offer nobody sells is not an offer. That is
+// also what the quote endpoint (GET /api/inventory/quote) compares — every
+// offer of an ingredient for the quantity the buyer needs.
 //
 // The three layers live as files in this package and are wired in that
 // order: handler → service → repository. Only repository.go may import
 // pgx; only handler.go may import net/http.
 package inventory
 
-// UnitRef is the unit embedded in an inventory response: the ingredient's
-// own unit (the pair quantity/unit the page shows). It is a small copy of
-// the unit catalog fields rather than an import of the unit feature: the
+// UnitRef is the unit embedded in an inventory response. It is a small copy
+// of the unit catalog fields rather than an import of the unit feature: the
 // vertical slices stay independent and inventory only needs what it shows.
 type UnitRef struct {
 	ID             int     `json:"id"`
@@ -38,82 +35,81 @@ type IngredientRef struct {
 	Name string `json:"name"`
 }
 
-// Inventory is one stock row: a name, the ingredient it holds and the
-// accumulated quantity in the ingredient's unit. Unit is the ingredient's
-// own unit, joined on every read so the client never has to resolve it.
-type Inventory struct {
-	ID            int           `json:"id"`
-	Name          string        `json:"name"`
-	IngredientID  int           `json:"ingredientId"`
-	Ingredient    IngredientRef `json:"ingredient"`
-	Quantity      float64       `json:"quantity"`
-	UnitID        int           `json:"unitId"`
-	Unit          UnitRef       `json:"unit"`
-}
-
-// InventoryInput is the body of POST /api/inventory: the stock row plus an
-// optional opening quantity. Quantity is measured in UnitID, which is also
-// optional — the service falls back to the ingredient's own unit when no
-// unit is sent (the common case: 500 g of flour on a gram-measured
-// ingredient).
-type InventoryInput struct {
-	Name         string  `json:"name"`
-	IngredientID int     `json:"ingredientId"`
-	Quantity     float64 `json:"quantity"`
-	UnitID       int     `json:"unitId,omitempty"`
-}
-
-// InventoryPatch is the body of PATCH /api/inventory: a pointer per field
-// so an absent field can be told apart from a zero value. Quantity here is
-// in the ingredient's own unit (a manual correction of the accumulated
-// stock).
-type InventoryPatch struct {
-	Name         *string  `json:"name,omitempty"`
-	IngredientID *int     `json:"ingredientId,omitempty"`
-	Quantity     *float64 `json:"quantity,omitempty"`
-}
-
-// StockInput is the body of POST /api/inventory/{id}/stock: how much stock
-// to add, measured in UnitID. UnitID is optional — when absent the
-// quantity arrives in the ingredient's own unit.
-type StockInput struct {
-	Quantity float64 `json:"quantity"`
-	UnitID   int     `json:"unitId,omitempty"`
-}
-
-// QuoteCandidate is one presentation evaluated by the quote: how many
-// packages buying the desired quantity would take, what that costs, how
-// much arrives (Amount, in the ingredient's unit) and what is left over.
-//
-// Score balances the two things the buyer cares about: the total price and
-// the leftover. It is total + leftoverValue, where leftoverValue is the
-// leftover priced at that presentation's unit price — an offer that ships
-// a lot of extra stock is penalized by the value it makes the buyer pay for
-// nothing. Lowest score wins.
-type QuoteCandidate struct {
-	ID             int         `json:"id"`
-	Supplier       SupplierRef `json:"supplier"`
-	PackageQuantity float64    `json:"packageQuantity"`
-	Unit           string      `json:"unit"`
-	Price          float64     `json:"price"`
-	Packages       int         `json:"packages"`
-	Amount         float64     `json:"amount"`
-	Total          float64     `json:"total"`
-	Leftover       float64     `json:"leftover"`
-	LeftoverValue  float64     `json:"leftoverValue"`
-	Score          float64     `json:"score"`
-	Best           bool        `json:"best"`
-}
-
-// SupplierRef is the supplier of a quoted presentation.
+// SupplierRef is the supplier embedded in an inventory response: the offer
+// is always read next to the company that makes it.
 type SupplierRef struct {
 	ID   int64  `json:"id"`
 	Name string `json:"name"`
 }
 
+// Inventory is a purchase offer of an ingredient. Price is the price
+// of the package and PackageQuantity is how much of the ingredient the
+// package contains (in Unit). Name is not stored: it is derived from the
+// ingredient and the package ("Rice — 5 kg") so the UI and the exports keep
+// a label to show. Stock is not here either, it lives on the ingredient.
+type Inventory struct {
+	ID              int           `json:"id"`
+	Name            string        `json:"name"`
+	Price           float64       `json:"price"`
+	IngredientID    int           `json:"ingredientId"`
+	Ingredient      IngredientRef `json:"ingredient"`
+	SupplierID      int64         `json:"supplierId"`
+	Supplier        SupplierRef   `json:"supplier"`
+	PackageQuantity float64       `json:"packageQuantity"`
+	UnitID          int           `json:"unitId"`
+	Unit            UnitRef       `json:"unit"`
+}
+
+// InventoryInput is the body of POST /api/inventory. UnitID is optional for
+// backward compatibility: the service falls back to the ingredient's unit.
+// There is no name and no stock: a offer is identified by its
+// ingredient and its package. SupplierID is required.
+type InventoryInput struct {
+	Price           float64 `json:"price"`
+	IngredientID    int     `json:"ingredientId"`
+	SupplierID      int64   `json:"supplierId"`
+	PackageQuantity float64 `json:"packageQuantity"`
+	UnitID          int     `json:"unitId,omitempty"`
+}
+
+// InventoryPatch is the body of PATCH /api/inventory: a pointer per field so
+// an absent field can be told apart from a zero value (PATCH sends only
+// what changes).
+type InventoryPatch struct {
+	Price           *float64 `json:"price,omitempty"`
+	IngredientID    *int     `json:"ingredientId,omitempty"`
+	SupplierID      *int64   `json:"supplierId,omitempty"`
+	PackageQuantity *float64 `json:"packageQuantity,omitempty"`
+	UnitID          *int     `json:"unitId,omitempty"`
+}
+
+// QuoteCandidate is one offer evaluated by the quote: how many packages
+// buying the desired quantity would take, what that costs, how much arrives
+// (Amount, in the ingredient's unit) and what is left over.
+//
+// Score balances the two things the buyer cares about: the total price and
+// the leftover. It is total + leftoverValue, where leftoverValue is the
+// leftover priced at that offer's unit price — an offer that ships a lot of
+// extra stock is penalized by the value it makes the buyer pay for nothing.
+// Lowest score wins.
+type QuoteCandidate struct {
+	ID              int         `json:"id"`
+	Supplier        SupplierRef `json:"supplier"`
+	PackageQuantity float64     `json:"packageQuantity"`
+	Unit            string      `json:"unit"`
+	Price           float64     `json:"price"`
+	Packages        int         `json:"packages"`
+	Amount          float64     `json:"amount"`
+	Total           float64     `json:"total"`
+	Leftover        float64     `json:"leftover"`
+	LeftoverValue   float64     `json:"leftoverValue"`
+	Score           float64     `json:"score"`
+	Best            bool        `json:"best"`
+}
+
 // Quote is the answer of GET /api/inventory/quote: the ingredient, the
-// needed quantity (in the ingredient's unit) and every presentation that
-// can supply it, ordered by score.
+// needed quantity (in the ingredient's unit) and every offer that can
+// supply it, ordered by score.
 type Quote struct {
 	IngredientID   int              `json:"ingredientId"`
 	IngredientName string           `json:"ingredientName"`
@@ -126,10 +122,13 @@ type Quote struct {
 // straight from the query string, the service passes it through and the
 // repository turns it into SQL:
 //
-//	Like != ""  → name contains "like" (ILIKE, capped at searchLimit rows)
+//	Like != ""       → ingredient name contains "like" (ILIKE, capped at searchLimit rows)
+//	SupplierID != 0  → only the offers of that supplier
 //
-// With Like empty it returns the whole catalog: the inventory page lists all
-// stock rows.
+// With both empty it returns the whole catalog: the ingredients page lists
+// every offer and filters by ingredient on its own, while the
+// suppliers accordion asks for one supplier at a time.
 type ListFilter struct {
-	Like string
+	Like       string
+	SupplierID int64
 }

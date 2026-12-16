@@ -21,8 +21,8 @@ export const suppliersColumns = columnHelper.columns([
         <button
           type="button"
           aria-expanded={open}
-          aria-controls={`supplier-presentations-${row.id}`}
-          aria-label={open ? "Hide presentations" : "Show presentations"}
+          aria-controls={`supplier-offers-${row.id}`}
+          aria-label={open ? "Hide offers" : "Show offers"}
           onClick={row.getToggleExpandedHandler()}
           className="flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
         >

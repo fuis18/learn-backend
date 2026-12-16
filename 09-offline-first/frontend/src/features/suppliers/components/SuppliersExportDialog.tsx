@@ -2,11 +2,11 @@ import type { ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import ExportDialog from "@/components/ExportDialog";
 import {
-  exportInventoryCsv,
-  exportInventoryExcel,
-} from "../utils/exportInventory";
+  exportSuppliersCsv,
+  exportSuppliersExcel,
+} from "../utils/exportSuppliers";
 
-interface InventoryExportDialogProps {
+interface SuppliersExportDialogProps {
   trigger?: ReactElement;
 }
 
@@ -23,9 +23,9 @@ const FORMAT_OPTIONS = [
   },
 ];
 
-const InventoryExportDialog = ({ trigger }: InventoryExportDialogProps) => {
+const SuppliersExportDialog = ({ trigger }: SuppliersExportDialogProps) => {
   const handleExport = async (format: string) =>
-    format === "csv" ? exportInventoryCsv() : exportInventoryExcel();
+    format === "csv" ? exportSuppliersCsv() : exportSuppliersExcel();
 
   return (
     <ExportDialog
@@ -36,7 +36,7 @@ const InventoryExportDialog = ({ trigger }: InventoryExportDialogProps) => {
           </Button>
         )
       }
-      title="Export inventory"
+      title="Export suppliers"
       options={FORMAT_OPTIONS}
       defaultValue="csv"
       onExport={handleExport}
@@ -46,4 +46,4 @@ const InventoryExportDialog = ({ trigger }: InventoryExportDialogProps) => {
   );
 };
 
-export default InventoryExportDialog;
+export default SuppliersExportDialog;

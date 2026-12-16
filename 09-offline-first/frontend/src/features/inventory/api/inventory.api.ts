@@ -1,17 +1,18 @@
 import { apiFetch } from "@/lib/api";
-import type {
-  CreateInventory,
-  Inventory,
-  Quote,
-  StockInput,
-} from "../types/inventory.types";
+import type { CreateInventory, Inventory, Quote } from "../types/inventory.types";
 
 const RESOURCE = "/inventory";
 
 // GET /api/inventory
 export const listInventory = () => apiFetch<Inventory[]>(RESOURCE);
 
-// GET /api/inventory?like=flour → stock rows whose name contains "flour" (server caps at 20)
+// GET /api/inventory?supplierId=7 → only the offers of that supplier (the
+// accordion of the suppliers page fetches its own slice per expanded row).
+export const listInventoryBySupplier = (supplierId: number) =>
+  apiFetch<Inventory[]>(`${RESOURCE}?supplierId=${supplierId}`);
+
+// GET /api/inventory?like=flour → offers whose ingredient name contains
+// "flour" (server caps at 20)
 export const getInventoryByLike = (name: string) =>
   apiFetch<Inventory[]>(`${RESOURCE}?like=${encodeURIComponent(name)}`);
 
@@ -27,15 +28,6 @@ export const createInventory = (data: CreateInventory) =>
 export const updateInventory = (id: number, data: Partial<CreateInventory>) =>
   apiFetch<Inventory>(`${RESOURCE}/${id}`, {
     method: "PATCH",
-    body: JSON.stringify(data),
-  });
-
-// POST /api/inventory/{id}/stock → 200 with the row after the addition.
-// The quantity is measured in unitId (the ingredient's own unit when 0/absent)
-// and converted to it before being summed.
-export const addInventoryStock = (id: number, data: StockInput) =>
-  apiFetch<Inventory>(`${RESOURCE}/${id}/stock`, {
-    method: "POST",
     body: JSON.stringify(data),
   });
 

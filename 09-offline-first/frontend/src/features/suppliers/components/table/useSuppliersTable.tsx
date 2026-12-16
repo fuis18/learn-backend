@@ -11,7 +11,7 @@ const useSuppliersTable = (data: Supplier[]) => {
     columns: suppliersColumns,
     data,
     getRowId: (row) => String(row.id),
-    // Every supplier row can expand to show its presentations, even
+    // Every supplier row can expand to show its offers, even
     // though suppliers have no sub-rows.
     getRowCanExpand: () => true,
     initialState: {

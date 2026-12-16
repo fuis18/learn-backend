@@ -4,27 +4,33 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"offline-first/internal/platform/apperr"
+	"offline-first/internal/platform/cost"
 	"offline-first/internal/platform/db"
+	"offline-first/internal/platform/price"
 )
 
 // itemColumns and itemFrom are reused by every SELECT/RETURNING to keep
-// scans in sync. Reads always join ingredients and the ingredient's unit
-// so the response carries the labels the frontend needs: the unit of the
-// quantity/unit pair is the ingredient's own unit.
-const itemColumns = `i.id, i.name,
-        i.ingredient_id, ing.id, ing.name,
-        i.quantity,
-        ing.unit_id, u.id, u.name, u.abbreviation, u.unit_type, u.base_multiplier`
+// scans in sync. Reads always join ingredients, suppliers and units so the
+// response carries the labels the frontend needs. Name is derived in
+// scanItem (a offer has no name of its own) and stock lives on the
+// ingredient.
+const itemColumns = `i.id, i.price,
+	i.ingredient_id, ing.id, ing.name,
+	i.supplier_id, s.id, s.name,
+	i.package_quantity,
+	i.unit_id, u.id, u.name, u.abbreviation, u.unit_type, u.base_multiplier`
 
 const itemFrom = ` FROM inventory i
-        JOIN ingredients ing ON ing.id = i.ingredient_id
-        JOIN units u ON u.id = ing.unit_id`
+	JOIN ingredients ing ON ing.id = i.ingredient_id
+	JOIN suppliers s ON s.id = i.supplier_id
+	JOIN units u ON u.id = i.unit_id`
 
 // searchLimit caps the rows a name search ("like") may return: a substring
 // match can hit many rows, so the result stays bounded. It is interpolated
@@ -37,8 +43,7 @@ type rowScanner interface {
 	Scan(dest ...any) error
 }
 
-// Repository reads and writes the inventory (stock) table and answers the
-// supplier quote by reading the presentations table. It is the only file of
+// Repository reads and writes the inventory table. It is the only file of
 // the slice that knows pgx, SQL and PostgreSQL error codes, and it never
 // sees net/http: everything it needs arrives as arguments, everything it
 // produces comes back as a value or an *apperr.Error.
@@ -51,20 +56,29 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 	return &Repository{pool: pool}
 }
 
-// List returns the stock rows matching f, ordered by id. When f.Like is
-// set it returns only the rows whose name contains it (case-insensitive),
-// capped at searchLimit rows.
+// List returns the inventory offers matching f, ordered by id. When
+// f.SupplierID is set only that supplier's offers come back; when f.Like is
+// set it returns only the offers of an ingredient whose name contains
+// it (case-insensitive), capped at searchLimit rows.
 func (r *Repository) List(ctx context.Context, f ListFilter) ([]Inventory, error) {
 	query := `SELECT ` + itemColumns + itemFrom
-	args := make([]any, 0, 1)
+	args := make([]any, 0, 2)
+	where := make([]string, 0, 2)
 	limit := ""
 
+	if f.SupplierID != 0 {
+		args = append(args, f.SupplierID)
+		where = append(where, fmt.Sprintf("i.supplier_id = $%d", len(args)))
+	}
 	if f.Like != "" {
 		// Escape LIKE wildcards so user input matches literally.
 		escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(f.Like)
 		args = append(args, "%"+escaped+"%")
-		query += fmt.Sprintf(" WHERE i.name ILIKE $%d", len(args))
+		where = append(where, fmt.Sprintf("ing.name ILIKE $%d", len(args)))
 		limit = fmt.Sprintf(" LIMIT %d", searchLimit)
+	}
+	if len(where) > 0 {
+		query += " WHERE " + strings.Join(where, " AND ")
 	}
 	query += ` ORDER BY i.id` + limit
 
@@ -101,63 +115,87 @@ func (r *Repository) Get(ctx context.Context, id int) (Inventory, error) {
 	return item, nil
 }
 
-// NameTaken reports whether another inventory item already uses this name
-// (case-insensitively), so the service can answer 409. excludeID skips the
-// item being updated (a PATCH may keep its own name).
-func (r *Repository) NameTaken(ctx context.Context, name string, excludeID *int) (bool, error) {
-	query := `SELECT EXISTS(SELECT 1 FROM inventory WHERE lower(name) = lower($1)`
-	args := []any{name}
-	if excludeID != nil {
-		query += ` AND id <> $2`
-		args = append(args, *excludeID)
+// SupplierExists reports whether a supplier with that id is stored, so the
+// service can answer 400 before the foreign key does.
+func (r *Repository) SupplierExists(ctx context.Context, id int64) (bool, error) {
+	var exists bool
+	if err := r.pool.QueryRow(ctx,
+		`SELECT EXISTS(SELECT 1 FROM suppliers WHERE id = $1)`, id).Scan(&exists); err != nil {
+		return false, apperr.Internal("check supplier", err)
 	}
-	query += `)`
-
-	var taken bool
-	if err := r.pool.QueryRow(ctx, query, args...).Scan(&taken); err != nil {
-		return false, apperr.Internal("check inventory name", err)
-	}
-	return taken, nil
+	return exists, nil
 }
 
-// Create inserts a stock row and returns the persisted row.
+// Create inserts an inventory offer and returns the persisted row.
+// Adding a offer can change the ingredient's cheapest price, so the
+// recipe and product caches are refreshed in the same transaction.
 func (r *Repository) Create(ctx context.Context, in InventoryInput) (Inventory, error) {
-	var id int
-	err := r.pool.QueryRow(ctx,
-		`INSERT INTO inventory (name, ingredient_id, quantity)
-		 VALUES ($1, $2, $3)
-		 RETURNING id`,
-		in.Name, in.IngredientID, in.Quantity).
-		Scan(&id)
-	if constraint, ok := db.IsUniqueViolation(err); ok {
-		return Inventory{}, apperr.Conflict(conflictMessage(constraint))
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return Inventory{}, apperr.Internal("begin inventory create", err)
 	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var id int
+	err = tx.QueryRow(ctx,
+		`INSERT INTO inventory
+			(price, ingredient_id, supplier_id, package_quantity, unit_id)
+		 VALUES ($1, $2, $3, $4, $5)
+		 RETURNING id`,
+		in.Price, in.IngredientID, in.SupplierID, in.PackageQuantity, in.UnitID).
+		Scan(&id)
 	if db.IsForeignKeyViolation(err) {
-		return Inventory{}, apperr.Invalid("ingredient not found")
+		return Inventory{}, apperr.Invalid("ingredient, supplier or unit not found")
 	}
 	if err != nil {
 		return Inventory{}, apperr.Internal("create inventory item", err)
 	}
-	return r.Get(ctx, id)
+
+	if err := recalculateForIngredients(ctx, tx, []int{in.IngredientID}); err != nil {
+		return Inventory{}, err
+	}
+
+	item, err := scanItem(tx.QueryRow(ctx,
+		`SELECT `+itemColumns+itemFrom+` WHERE i.id = $1`, id))
+	if err != nil {
+		return Inventory{}, apperr.Internal("read created inventory item", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return Inventory{}, apperr.Internal("commit inventory create", err)
+	}
+	return item, nil
 }
 
 // Update applies the SET clause built from patch (already validated by the
 // service) and returns the resulting row.
+//
+// It runs in a transaction because a price, package, supplier or unit change
+// alters the ingredient price and therefore every recipe and product that
+// uses it: the cached totals are recalculated before the commit.
 func (r *Repository) Update(ctx context.Context, id int, patch InventoryPatch) (Inventory, error) {
-	set := make([]string, 0, 3)
-	args := make([]any, 0, 4)
+	set := make([]string, 0, 5)
+	args := make([]any, 0, 6)
 
-	if v := patch.Name; v != nil {
+	if v := patch.Price; v != nil {
 		args = append(args, *v)
-		set = append(set, fmt.Sprintf("name = $%d", len(args)))
+		set = append(set, fmt.Sprintf("price = $%d", len(args)))
 	}
 	if v := patch.IngredientID; v != nil {
 		args = append(args, *v)
 		set = append(set, fmt.Sprintf("ingredient_id = $%d", len(args)))
 	}
-	if v := patch.Quantity; v != nil {
+	if v := patch.SupplierID; v != nil {
 		args = append(args, *v)
-		set = append(set, fmt.Sprintf("quantity = $%d", len(args)))
+		set = append(set, fmt.Sprintf("supplier_id = $%d", len(args)))
+	}
+	if v := patch.PackageQuantity; v != nil {
+		args = append(args, *v)
+		set = append(set, fmt.Sprintf("package_quantity = $%d", len(args)))
+	}
+	if v := patch.UnitID; v != nil {
+		args = append(args, *v)
+		set = append(set, fmt.Sprintf("unit_id = $%d", len(args)))
 	}
 
 	if len(set) == 0 {
@@ -165,16 +203,31 @@ func (r *Repository) Update(ctx context.Context, id int, patch InventoryPatch) (
 	}
 
 	args = append(args, id)
-	query := fmt.Sprintf(`UPDATE inventory SET %s WHERE id = $%d RETURNING id`,
-		strings.Join(set, ", "), len(args))
 
-	var updatedID int
-	err := r.pool.QueryRow(ctx, query, args...).Scan(&updatedID)
-	if constraint, ok := db.IsUniqueViolation(err); ok {
-		return Inventory{}, apperr.Conflict(conflictMessage(constraint))
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return Inventory{}, apperr.Internal("begin inventory update", err)
 	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var previousIngredientID int
+	err = tx.QueryRow(ctx,
+		`SELECT ingredient_id FROM inventory WHERE id = $1`, id).
+		Scan(&previousIngredientID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Inventory{}, apperr.NotFound("inventory item not found")
+	}
+	if err != nil {
+		return Inventory{}, apperr.Internal("read inventory ingredient", err)
+	}
+
+	query := fmt.Sprintf(`UPDATE inventory SET %s WHERE id = $%d
+		RETURNING id, ingredient_id`, strings.Join(set, ", "), len(args))
+
+	var updatedID, ingredientID int
+	err = tx.QueryRow(ctx, query, args...).Scan(&updatedID, &ingredientID)
 	if db.IsForeignKeyViolation(err) {
-		return Inventory{}, apperr.Invalid("ingredient not found")
+		return Inventory{}, apperr.Invalid("ingredient, supplier or unit not found")
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Inventory{}, apperr.NotFound("inventory item not found")
@@ -182,39 +235,81 @@ func (r *Repository) Update(ctx context.Context, id int, patch InventoryPatch) (
 	if err != nil {
 		return Inventory{}, apperr.Internal("update inventory item", err)
 	}
-	return r.Get(ctx, updatedID)
-}
 
-// AddStock adds an amount (already converted to the ingredient's unit by
-// the service) to the accumulated stock and returns the updated row.
-func (r *Repository) AddStock(ctx context.Context, id int, amount float64) (Inventory, error) {
-	var updatedID int
-	err := r.pool.QueryRow(ctx,
-		`UPDATE inventory SET quantity = quantity + $2 WHERE id = $1 RETURNING id`,
-		id, amount).Scan(&updatedID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Inventory{}, apperr.NotFound("inventory item not found")
-	}
+	item, err := scanItem(tx.QueryRow(ctx,
+		`SELECT `+itemColumns+itemFrom+` WHERE i.id = $1`, updatedID))
 	if err != nil {
-		return Inventory{}, apperr.Internal("add inventory stock", err)
+		return Inventory{}, apperr.Internal("read updated inventory item", err)
 	}
-	return r.Get(ctx, updatedID)
+
+	if patch.Price != nil || patch.PackageQuantity != nil ||
+		patch.UnitID != nil || patch.IngredientID != nil {
+		affected := []int{previousIngredientID}
+		if ingredientID != previousIngredientID {
+			affected = append(affected, ingredientID)
+		}
+		if err := recalculateForIngredients(ctx, tx, affected); err != nil {
+			return Inventory{}, err
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return Inventory{}, apperr.Internal("commit inventory update", err)
+	}
+	return item, nil
 }
 
-// Delete removes a stock row.
+// Delete removes an inventory offer. Removing the cheapest offer can
+// change the ingredient price, so affected recipes and products are
+// recalculated before the commit.
 func (r *Repository) Delete(ctx context.Context, id int) error {
-	tag, err := r.pool.Exec(ctx, `DELETE FROM inventory WHERE id = $1`, id)
+	tx, err := r.pool.Begin(ctx)
 	if err != nil {
+		return apperr.Internal("begin inventory delete", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var ingredientID int
+	err = tx.QueryRow(ctx,
+		`SELECT ingredient_id FROM inventory WHERE id = $1`, id).
+		Scan(&ingredientID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return apperr.NotFound("inventory item not found")
+	}
+	if err != nil {
+		return apperr.Internal("read inventory ingredient", err)
+	}
+
+	if _, err := tx.Exec(ctx, `DELETE FROM inventory WHERE id = $1`, id); err != nil {
 		return apperr.Internal("delete inventory item", err)
 	}
-	if tag.RowsAffected() == 0 {
-		return apperr.NotFound("inventory item not found")
+
+	if err := recalculateForIngredients(ctx, tx, []int{ingredientID}); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return apperr.Internal("commit inventory delete", err)
 	}
 	return nil
 }
 
+// UnitType returns the unit_type of a unit, or KindNotFound.
+func (r *Repository) UnitType(ctx context.Context, id int) (string, error) {
+	var unitType string
+	err := r.pool.QueryRow(ctx,
+		`SELECT unit_type FROM units WHERE id = $1`, id).Scan(&unitType)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", apperr.NotFound("unit not found")
+	}
+	if err != nil {
+		return "", apperr.Internal("get unit type", err)
+	}
+	return unitType, nil
+}
+
 // Unit returns the full unit row with the given id, or KindNotFound. The
-// service uses it to convert stock additions between compatible units.
+// service uses it to convert quoted quantities between compatible units.
 func (r *Repository) Unit(ctx context.Context, id int) (UnitRef, error) {
 	var u UnitRef
 	err := r.pool.QueryRow(ctx,
@@ -230,9 +325,27 @@ func (r *Repository) Unit(ctx context.Context, id int) (UnitRef, error) {
 	return u, nil
 }
 
+// IngredientUnit returns the default unit and unit_type of an ingredient.
+func (r *Repository) IngredientUnit(ctx context.Context, id int) (int, string, error) {
+	var unitID int
+	var unitType string
+	err := r.pool.QueryRow(ctx,
+		`SELECT ing.unit_id, u.unit_type
+		 FROM ingredients ing
+		 JOIN units u ON u.id = ing.unit_id
+		 WHERE ing.id = $1`, id).Scan(&unitID, &unitType)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, "", apperr.NotFound("ingredient not found")
+	}
+	if err != nil {
+		return 0, "", apperr.Internal("get ingredient unit", err)
+	}
+	return unitID, unitType, nil
+}
+
 // Ingredient returns the ingredient row (name plus its own unit) or
-// KindNotFound. The service uses it to resolve the unit every quantity is
-// converted into.
+// KindNotFound. The quote uses it to speak the needed quantity in the
+// ingredient's own unit.
 func (r *Repository) Ingredient(ctx context.Context, id int) (IngredientRef, UnitRef, error) {
 	var ref IngredientRef
 	var u UnitRef
@@ -253,28 +366,28 @@ func (r *Repository) Ingredient(ctx context.Context, id int) (IngredientRef, Uni
 	return ref, u, nil
 }
 
-// Quote returns every presentation of the ingredient whose unit type
-// matches the given one, with the raw data of buying neededBase: the
-// packages it would take, the package size in base units and the package
-// price. The service turns those rows into scored candidates.
+// Quote returns every offer of the ingredient whose unit type matches the
+// given one, with the raw data of buying neededBase: the packages it would
+// take, the package size in base units and the package price. The service
+// turns those rows into scored candidates.
 func (r *Repository) Quote(ctx context.Context, ingredientID int, unitType string, neededBase float64) ([]QuoteCandidate, error) {
 	rows, err := r.pool.Query(ctx,
 		`SELECT
-			pr.id, s.id, s.name,
-			pr.package_quantity, pu.abbreviation,
-			pr.price,
-			CEIL($1 / NULLIF(pr.package_quantity * pu.base_multiplier, 0))::integer,
-			pr.package_quantity * pu.base_multiplier
-		 FROM presentations pr
-		 JOIN suppliers s ON s.id = pr.supplier_id
-		 JOIN units pu ON pu.id = pr.unit_id
-		 WHERE pr.ingredient_id = $2
+			i.id, s.id, s.name,
+			i.package_quantity, pu.abbreviation,
+			i.price,
+			CEIL($1 / NULLIF(i.package_quantity * pu.base_multiplier, 0))::integer,
+			i.package_quantity * pu.base_multiplier
+		 FROM inventory i
+		 JOIN suppliers s ON s.id = i.supplier_id
+		 JOIN units pu ON pu.id = i.unit_id
+		 WHERE i.ingredient_id = $2
 			AND pu.unit_type = $3
-			AND pr.package_quantity > 0
+			AND i.package_quantity > 0
 			AND pu.base_multiplier > 0
-		 ORDER BY pr.id`, neededBase, ingredientID, unitType)
+		 ORDER BY i.id`, neededBase, ingredientID, unitType)
 	if err != nil {
-		return nil, apperr.Internal("quote presentations", err)
+		return nil, apperr.Internal("quote inventory", err)
 	}
 	defer rows.Close()
 
@@ -288,7 +401,7 @@ func (r *Repository) Quote(ctx context.Context, ingredientID int, unitType strin
 			&c.PackageQuantity, &c.Unit, &c.Price,
 			&packages, &packageBase,
 		); err != nil {
-			return nil, apperr.Internal("scan quote presentation", err)
+			return nil, apperr.Internal("scan quote candidate", err)
 		}
 		c.Packages = packages
 		c.Amount = packageBase * float64(packages)
@@ -299,28 +412,78 @@ func (r *Repository) Quote(ctx context.Context, ingredientID int, unitType strin
 		candidates = append(candidates, c)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, apperr.Internal("iterate quote presentations", err)
+		return nil, apperr.Internal("iterate quote candidates", err)
 	}
 	return candidates, nil
+}
+
+// recalculateForIngredients refreshes the recipes and the products whose
+// cached cost depends on any of the given ingredients. cost and price expand
+// the recipe seeds to their ancestors on their own, so a product that points
+// at a parent recipe is refreshed too.
+func recalculateForIngredients(ctx context.Context, tx pgx.Tx, ingredientIDs []int) error {
+	seeds, err := recipeSeedsByIngredients(ctx, tx, ingredientIDs)
+	if err != nil {
+		return err
+	}
+	if err := cost.RecalculateFromSeeds(ctx, tx, seeds); err != nil {
+		return apperr.Internal("recalculate recipe totals", err)
+	}
+	if err := price.Recalculate(ctx, tx, ingredientIDs, seeds); err != nil {
+		return apperr.Internal("recalculate product prices", err)
+	}
+	return nil
+}
+
+// recipeSeedsByIngredients returns the recipes whose direct cost depends on
+// any of the given ingredients.
+func recipeSeedsByIngredients(ctx context.Context, tx pgx.Tx, ingredientIDs []int) ([]int, error) {
+	rows, err := tx.Query(ctx,
+		`SELECT DISTINCT recipe_id
+		 FROM recipe_ingredients
+		 WHERE ingredient_id = ANY($1::int[])`, ingredientIDs)
+	if err != nil {
+		return nil, apperr.Internal("find recipes using ingredients", err)
+	}
+	defer rows.Close()
+
+	ids := make([]int, 0)
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			return nil, apperr.Internal("scan recipe using ingredient", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, apperr.Internal("iterate recipes using ingredient", err)
+	}
+	return ids, nil
 }
 
 func scanItem(row rowScanner) (Inventory, error) {
 	var item Inventory
 	err := row.Scan(
-		&item.ID, &item.Name,
+		&item.ID, &item.Price,
 		&item.IngredientID, &item.Ingredient.ID, &item.Ingredient.Name,
-		&item.Quantity,
+		&item.SupplierID, &item.Supplier.ID, &item.Supplier.Name,
+		&item.PackageQuantity,
 		&item.UnitID, &item.Unit.ID, &item.Unit.Name, &item.Unit.Abbreviation,
 		&item.Unit.UnitType, &item.Unit.BaseMultiplier,
 	)
-	return item, err
+	if err != nil {
+		return Inventory{}, err
+	}
+	// The offer has no name of its own: the label the UI and the
+	// exports show is derived from the ingredient and the package.
+	item.Name = offerName(item.Ingredient.Name, item.PackageQuantity, item.Unit.Abbreviation)
+	return item, nil
 }
 
-// conflictMessage translates a violated unique constraint into the message
-// of the 409 answer.
-func conflictMessage(constraint string) string {
-	if constraint == "inventory_name_lower_key" {
-		return "name already exists"
-	}
-	return "inventory item already exists"
+// offerName renders "Rice — 5 kg" from the ingredient, the package
+// amount and the package unit. The amount drops the trailing zeros the
+// storage scale adds, so 5.0000 reads as 5.
+func offerName(ingredient string, quantity float64, abbreviation string) string {
+	amount := strconv.FormatFloat(quantity, 'f', -1, 64)
+	return ingredient + " — " + amount + " " + abbreviation
 }
