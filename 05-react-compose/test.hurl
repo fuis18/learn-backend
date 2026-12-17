@@ -4,8 +4,10 @@
 GET http://localhost:8080/health
 HTTP/1.1 200
 [Asserts]
-header "Content-Type" == "text/plain; charset=utf-8"
-body == "OK\n"
+header "Content-Type" startsWith "application/json"
+header "X-Request-ID" matches "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+jsonpath "$.status" == "ok"
+jsonpath "$.checks.postgres.status" == "up"
 
 # --- Nginx serves the React SPA built by Vite ---
 GET http://localhost:3000/
