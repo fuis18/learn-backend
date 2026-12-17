@@ -6,7 +6,11 @@
 go run .
 ```
 
-## CLI Tests
+## Tests
+
+```sh
+hurl --test test.hurl
+```
 
 ```sh
 # Read the page and the health check
@@ -26,8 +30,4 @@ xh -F --form POST http://localhost:8080/products name=Mouse price=25.99 stock=5
 xh -F --form POST http://localhost:8080/products name= price=10 stock=1
 ```
 
-## Tests
-
-```sh
-hurl --test test.hurl
-```
+## APIs Endpoints

@@ -6,6 +6,9 @@
 ## Comandos
 
 ```sh
+# build the app
+go mod tidy
+
 # development: run the server on the host
 go run .
 
@@ -19,14 +22,14 @@ podman-compose build
 podman-compose down
 # stop + delete the data volume
 podman-compose down -v
-
-podman logs -f learn-backend-04-app
-
-# Para entrar a psql:
-podman exec -it learn-backend-04-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 ```
 
-## CLI Tests
+## Tests
+
+```sh
+podman-compose down -v
+hurl --test test.hurl
+```
 
 ```sh
 # Read the page and the health check
@@ -55,11 +58,4 @@ xh POST http://localhost:8080/api/products nme=Mouse
 # Validations: empty name and empty PATCH → 400
 xh POST http://localhost:8080/api/products name= price:=10 stock:=1
 xh PATCH http://localhost:8080/api/products/1
-```
-
-## Tests
-
-```sh
-podman exec learn-backend-04-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "TRUNCATE products RESTART IDENTITY";'
-hurl --test test.hurl
 ```

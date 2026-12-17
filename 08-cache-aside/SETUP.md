@@ -1,0 +1,321 @@
+# 08-cache-aside — Setup
+
+## Project setup
+
+### Certificates (local TLS)
+
+```sh
+mkcert -install
+mkdir -p certs
+mkcert -key-file certs/key.pem -cert-file certs/cert.pem localhost 127.0.0.1 ::1
+```
+
+### Backend (Go)
+
+```sh
+cd backend
+go mod init cache-aside
+go get github.com/jackc/pgx/v5/pgxpool
+go get github.com/joho/godotenv
+go get github.com/prometheus/client_golang/prometheus
+go get golang.org/x/crypto/argon2
+```
+
+Module: `cache-aside` (Go 1.27). Direct dependencies: `pgx/v5`, `godotenv`, `client_golang`, `x/crypto`.
+
+### Frontend (pnpm)
+
+```sh
+cd frontend
+pnpm init
+
+pnpm add -E react react-dom react-router
+pnpm add -E zustand zod react-hook-form @hookform/resolvers
+pnpm add -E @tanstack/react-table tanstack/react-query
+
+pnpm add -D -E typescript vite @types/react @types/react-dom @vitejs/plugin-react
+pnpm add -D -E tailwindcss @tailwindcss/vite oxlint
+pnpm add -D -E vitest jsdom @testing-library/react @testing-library/user-event @testing-library/jest-dom
+
+pnpm dlx shadcn@latest init -t vite
+
+pnpm dlx shadcn@latest add form input button label
+pnpm dlx shadcn@latest add table pagination
+pnpm dlx shadcn@latest add dialog button-group
+
+pnpm dlx shadcn@latest add checkbox calendar popover
+pnpm dlx shadcn@latest add dropdown-menu combobox
+pnpm dlx shadcn@latest add card field select
+
+pnpm add -E papaparse xlsx
+pnpm add -E -D @types/papaparse
+
+pnpm add -D -E rollup-plugin-visualizer
+
+pnpm dev
+pnpm lint
+```
+
+### Dev tooling
+
+- **Air**: `backend/.air.toml` + `backend/Containerfile.dev` (`air@v1.67.4`, watches `go/sql/mod/sum`, graceful SIGTERM).
+- **Vite**: `/api` proxy target from `API_PROXY_TARGET`, `rollup-plugin-visualizer`, `vendor-react` chunk.
+- **Vitest** (jsdom) · **oxlint**.
+
+## API endpoints
+
+Registered in `backend/internal/api/routes.go`. Errors via `httpx.WriteError` (single status-mapping point): `400` invalid, `401` unauthorized, `404` not found, `409` conflict, `500` internal; wrong method on a known path → `405`; bad path id → `400` "id must be a positive integer". JSON decoding rejects unknown fields and trailing data.
+
+### Public
+
+| Method | Route                | Description                                                                     |
+| ------ | -------------------- | ------------------------------------------------------------------------------- |
+| GET    | `/metrics`           | Prometheus exposition; internal network only, never proxied by Nginx            |
+| GET    | `/health`            | PostgreSQL ping → `200` `{"status":"ok",...}` / `503` down                      |
+| GET    | `/api/health`        | Same handler under `/api` (used by the frontend connectivity monitor)           |
+| POST   | `/api/auth/register` | `201` user + session cookie (register logs in); `409` duplicate email           |
+| POST   | `/api/auth/login`    | `200` user + cookie; `401` generic `invalid email or password`                  |
+| POST   | `/api/auth/logout`   | Deletes the server-side session, clears the cookie → `204`                      |
+| GET    | `/api/auth/me`       | Behind `RequireAuth`: `200` current user / `401`                                |
+
+**Auth model:** argon2id PHC passwords; cookie carries an **opaque random token plus an HMAC signature** (`SESSION_SECRET`); PostgreSQL stores only the SHA-256, so a dump cannot be replayed as a session. Flags: `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` when `SESSION_COOKIE_SECURE=true`, `MaxAge=SESSION_TTL`.
+
+### Session-protected — catalog
+
+| Method | Route                     | Description                                                                       |
+| ------ | ------------------------- | --------------------------------------------------------------------------------- |
+| GET    | `/api/products`           | List with items + cached `price`; filters `?code=` (digits), `?name=`, `?like=` (max 20) |
+| POST   | `/api/products`           | `201` + `Location`; bundle `name` + `items[]` (recipe/ingredient lines); price computed server-side |
+| GET    | `/api/products/{id}`      | Detail → `200` / `400` / `404`                                                    |
+| PATCH  | `/api/products/{id}`      | Name + items replaced wholesale; `price.RecalculateProducts` in the same tx       |
+| DELETE | `/api/products/{id}`      | `204`; `409` while referenced by sales                                           |
+| GET    | `/api/ingredients`        | List with `stock`; `?name=`, `?like=` (max 20)                                    |
+| POST   | `/api/ingredients`        | `201`; `unitId` must be the primary unit of its type; `409` duplicate name        |
+| GET    | `/api/ingredients/{id}`   | Detail → `200` / `404` / `400`                                                    |
+| PATCH  | `/api/ingredients/{id}`   | Partial (`name`, `stock`, `unitId`); `409` incompatible unit type                 |
+| DELETE | `/api/ingredients/{id}`   | `204`; `409` while referenced by inventory, recipes or products                   |
+| GET    | `/api/inventory`          | Purchase presentations (one row per package sold by a supplier); `?like=` on ingredient name |
+| POST   | `/api/inventory`          | `201`; validates price ≥ 0, package > 0, compatible unit type; recalculates recipe + product caches in-tx |
+| GET    | `/api/inventory/{id}`     | Detail → `200` / `404` / `400`                                                    |
+| PATCH  | `/api/inventory/{id}`     | Partial; price/package/unit change recalculates affected caches in the same tx    |
+| DELETE | `/api/inventory/{id}`     | `204` / `404`                                                                     |
+| GET    | `/api/units`              | Catalog ordered by id (seeded by migration 003)                                   |
+| POST   | `/api/units`              | `201`; `409` duplicate abbreviation or second primary unit per type               |
+| GET    | `/api/units/{id}`         | `200` / `404` / `400`                                                             |
+| PATCH  | `/api/units/{id}`         | `409` cannot change the type of a unit in use; a `base_multiplier` change recalculates caches in-tx |
+| DELETE | `/api/units/{id}`         | `204`; `409` "unit is in use"                                                     |
+
+### Session-protected — recipes & sales
+
+| Method | Route                      | Description                                                                       |
+| ------ | -------------------------- | --------------------------------------------------------------------------------- |
+| GET    | `/api/recipes`             | `?like=` (max 20) → `200`                                                         |
+| POST   | `/api/recipes`             | `201` + `Location`; `409` duplicate name; `400` invalid refs, self-reference, **subrecipe cycle detected** |
+| GET    | `/api/recipes/{id}`        | `200` / `404` / `400`                                                             |
+| PUT    | `/api/recipes/{id}`        | Full replace (PUT, not PATCH); recalculates ancestors + affected products in-tx   |
+| DELETE | `/api/recipes/{id}`        | `204`; recalculates parent recipes and product prices                             |
+| GET    | `/api/sales`               | `200 {items, count, total, reportedIds}` (`total` excludes reported sales). Params `limit` 1–100, `offset`, `from`/`to` (`YYYY-MM-DD`), `timeFrom`/`timeTo` (`HH:MM`), always in pairs |
+| POST   | `/api/sales`               | `201` + `Location`; server recomputes `total`; same tx inserts sale + items and **reserves stock** (`FOR UPDATE` in stable order); shortage → `409` "insufficient stock for X…" with full rollback |
+| GET    | `/api/sales/export`        | Same filters, no pagination → `200 {sales, items}`                                |
+| GET    | `/api/sales/{id}/items`    | Lines joined with products → `200` / `404`                                        |
+| POST   | `/api/sales/{id}/report`   | `201`; `409` already reported                                                     |
+| GET    | `/api/sales/{id}/report`   | `200` / `404`                                                                     |
+| DELETE | `/api/sales/{id}/report`   | `204` / `404`                                                                     |
+| DELETE | `/api/sales/{id}`          | `204`; **releases the stock** the sale consumed (current catalog) in the same tx  |
+
+Not covered by `test.hurl`: `/api/recipes*` and `/metrics`.
+
+## Environment
+
+### `.env` (production)
+
+```env
+DB_USER=app
+DB_PASSWORD=PasswordSecure123app
+DB_NAME=app
+PGDATA_VOLUME=learn-backend-08-pgdata
+SESSION_SECRET=prod-only-change-me-not-a-real-secret
+SESSION_TTL=168h
+```
+
+| Variable            | Value                          | Description                                                                            |
+| ------------------- | ------------------------------ | -------------------------------------------------------------------------------------- |
+| `DB_USER` / `DB_PASSWORD` / `DB_NAME` | fixtures          | PostgreSQL role/password/database → `POSTGRES_*` + backend DSN (fail-fast `${VAR:?...}`) |
+| `PGDATA_VOLUME`     | `learn-backend-08-pgdata`      | Explicit volume name — prod and dev databases stay isolated                            |
+| `SESSION_SECRET`    | dev string                     | HMAC key for the signed cookie; **must be ≥ 32 chars** or startup fails                 |
+| `SESSION_TTL`       | `168h`                         | Session lifetime and cookie `MaxAge` (default 7 days)                                   |
+
+### `.env.dev` (development overlay)
+
+Same keys with `DB_USER=fuis18`, `PGDATA_VOLUME=learn-backend-08-pgdata-dev` and a throwaway `SESSION_SECRET` (≥ 32 chars). The dev stack must pass `--env-file .env.dev` explicitly; the host `go run .` auto-loads only `.env.dev`; `.env.local` is git-ignored for real secrets.
+
+Also set by Compose: `DB_HOST=postgres`, `DB_PORT=5432`, `DB_SSLMODE=disable`, `SESSION_COOKIE_SECURE=true` (prod only), `LOG_FORMAT=json`, `LOG_LEVEL=debug`, dev `API_PROXY_TARGET=http://backend-dev:8080`.
+
+## Frontend features
+
+```
+src/
+├── app/            main.tsx, App.tsx, Router.tsx, index.css, App.css (grid layouts)
+├── components/     Header, AlertDialog, ConnectionBanner, ErrorBoundary, ErrorState,
+│                   ExportDialog, DetailsDialog, FormDialog, PaginationTable + ui/ (17 shadcn)
+├── features/       auth, ingredients, inventory, products, recipes, registry, sales, units
+│                   (each: api/ components/ hooks/ types/ utils/ index.ts)
+├── hooks/          useAlert, usePagination
+├── lib/            api.ts (apiFetch + events), errors.ts, date.ts, health.ts,
+│                   importFile.ts (dynamic papaparse/xlsx), saveFile.ts
+├── store/          themeStore, focusPreferenceStore, connectivityStore (zustand)
+└── config.ts       page limit 10, health intervals (30s/5s/30s), currency formatters
+```
+
+- **Routing** — `PublicOnly` (`/login`, `/register`) + `RequireAuth` → `/` Registry (POS), `/ingredients`, `/products`, `/recipes`, `/sales`. Inventory has no route: it lives inside the Ingredients screen; `features/units` is API-only.
+- **Registry (POS)** — focusable cell grid, product code lookup/upsert, live total, `useSubmitRegistry` → `POST /api/sales`.
+- **Recipes** — master/detail layout: sticky form (ingredients editor, steps editor with subrecipes, tags) + table.
+- **New resources** — Ingredients (with embedded inventory dialog/table), Inventory presentations, Units catalog, Products as bundles (recipe or ingredient lines).
+- **CSV/XLSX** — shared `importFile.ts`/`saveFile.ts`; per-feature exports (ingredients+inventory, products+items, recipes+steps+ingredients, sales+details) as CSV pair or multi-sheet workbook; import dialogs for catalog/products/recipes (`.xlsx`/`.xls`).
+- **Connectivity** — `ConnectionBanner` + `connectivityStore` polling `/api/health` with deduped in-flight checks.
+- **Responsive** — Tailwind breakpoints only (no `@media`): viewport meta, `hidden sm:*` header labels, full-width dialogs on mobile, `overflow-x-auto` table wrapper, CSS-grid row layouts in `App.css`.
+- **Testing** — Vitest + Testing Library.
+
+## SQL tables
+
+Migrations embedded, applied alphabetically (note: there is no `010_` — numbers run `001`–`009` then `011`), one transaction per file, tracked in `schema_migrations(version, applied_at)`.
+
+### `001_create_users.sql`
+
+`id` (`BIGINT IDENTITY` PK), `username`, `email`, `password_hash`, `created_at`; unique index `users_email_lower_key ON (lower(email))`.
+
+### `002_create_sessions.sql`
+
+`token_hash` (`BYTEA` PK — SHA-256 of the cookie token), `user_id` (FK → `users` CASCADE), `created_at`, `expires_at`; indexes on `(user_id)` and `(expires_at)`.
+
+### `003_create_units.sql` (+ seed)
+
+`id` (PK), `name`, `abbreviation` (`UNIQUE`), `base_multiplier` (`NUMERIC(16,6) CHECK > 0`), `unit_type` (`CHECK IN ('MASS','VOLUME','UNITS','OTHER')`), `is_primary`; partial unique `units_primary_per_type_key ON (unit_type) WHERE is_primary`. Seeds 34 units — Gram (MASS), Milliliter (VOLUME) and Unit (UNITS) are primary.
+
+### `004_create_ingredients.sql`
+
+`id` (PK), `name` (unique ci), `stock` (`NUMERIC(12,4) CHECK >= 0`), `unit_id` (FK → `units` RESTRICT); index on `unit_id`.
+
+### `005_create_inventory.sql` (+ view)
+
+`id`, `ingredient_id` (FK RESTRICT), `package_quantity` (`CHECK > 0`), `unit_id` (FK), `price` (`NUMERIC(10,2) CHECK >= 0`); indexes on `ingredient_id`, `unit_id`.
+
+**View `ingredient_unit_prices`** — cheapest price per base unit:
+
+```sql
+SELECT i.ingredient_id, u.unit_type,
+       MIN(i.price / (i.package_quantity * u.base_multiplier)) AS price_per_base_unit
+FROM inventory i JOIN units u ON u.id = i.unit_id
+WHERE i.package_quantity > 0 AND u.base_multiplier > 0
+GROUP BY i.ingredient_id, u.unit_type;
+```
+
+### `006_create_recipes.sql` (3 tables)
+
+- **`recipes`**: `id`, `name` (unique ci), `description`, `serving_size` (`CHECK > 0`), `level` (`CHECK IN ('Easy','Medium','Hard')`), `tags TEXT[]`, **`total_price`** (the cost cache, `CHECK >= 0`), `cost_updated_at`.
+- **`recipe_ingredients`**: `recipe_id` (CASCADE), `ingredient_id` (RESTRICT), `unit_id` (RESTRICT), `quantity` (`CHECK > 0`), `notes`, `optional`, `position`; `UNIQUE (recipe_id, position)`.
+- **`recipe_steps`**: `recipe_id` (CASCADE), `step_number` (`CHECK > 0`), `type` (`CHECK IN ('instruction','subrecipe')`), `instruction` (required for instruction rows), `sub_recipe_id` (FK `ON DELETE SET NULL`, no self-reference), `duration_min`, `notes`; `UNIQUE (recipe_id, step_number)`.
+
+### `007_create_products.sql`
+
+`id` (PK), `code` (`DEFAULT nextval('products_code_seq')`, `UNIQUE`), `name`, **`price`** (the price cache, `NUMERIC(12,2) CHECK >= 0`), `price_updated_at`; index `products_name_idx ON (lower(name))`.
+
+### `008_create_product_items.sql`
+
+`id`, `product_id` (FK CASCADE), `line_type` (`CHECK IN ('recipe','ingredient')`), `recipe_id` / `ingredient_id` (exactly one set — `product_items_ref_check`), `quantity` (`CHECK > 0`), `position`; `UNIQUE (product_id, position)`; indexes on the three FKs.
+
+### `009_create_sales.sql`
+
+**`sales`**: `id` (`BIGINT IDENTITY` PK), `date`, `total`.
+
+**`sales_items`**: `id`, `sale_id` (FK CASCADE), `product_id` (FK → `products`, **no `ON DELETE`** — blocks product deletion → `409`), `price_at_sale` (`CHECK >= 0`), `quantity` (`CHECK > 0`); `UNIQUE (sale_id, product_id)`.
+
+### `011_create_sale_reports.sql`
+
+`id`, `sale_id` (`UNIQUE` — one report per sale → duplicate is `409`, FK CASCADE), `reason`, `reported_at`.
+
+Sequences: `products_code_seq`. The only view is `ingredient_unit_prices`.
+
+## Core services
+
+### `compose.yaml` (production)
+
+Networks: `edge`, `internal`. Volumes: `pgdata` (named by `PGDATA_VOLUME`), `grafana_data`, `promdata`.
+
+| Service      | Image / build                                            | Ports              | Notes                                          |
+| ------------ | -------------------------------------------------------- | ------------------ | ---------------------------------------------- |
+| `nginx`      | root `Containerfile` (node build → `nginx:alpine-slim`)  | `80:80`, `443:443` | mounts `./certs` (ro); depends `anubis`         |
+| `anubis`     | `ghcr.io/techarohq/anubis:v1.28.2`                       | — (internal `:8923`) | `TARGET=http://nginx:8080`; depends `backend`  |
+| `backend`    | `golang:1.27-alpine` build → `FROM scratch`              | — (internal 8080)  | healthcheck `/app/server -healthcheck`; depends `postgres` |
+| `grafana`    | `grafana:13.3.0`                                         | `127.0.0.1:3000`   | provisioned datasource; dashboards in `grafana_data` |
+| `prometheus` | `prom/prometheus:v3.16.0`                                | `127.0.0.1:9090`   | 15 d retention, scrapes `backend:8080`          |
+| `postgres`   | `postgres:18-alpine`                                     | — (internal 5432)  | healthcheck `pg_isready`                        |
+
+### `compose.dev.yaml` (development overlay)
+
+```sh
+podman-compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml up frontend backend-dev
+```
+
+| Service       | Image / build                            | Ports            | Volumes                                       |
+| ------------- | ---------------------------------------- | ---------------- | --------------------------------------------- |
+| `frontend`    | `node:24-alpine` (`corepack && pnpm dev`) | `127.0.0.1:5173` | `./frontend:/app` + `frontend_node_modules`   |
+| `backend-dev` | `Containerfile.dev` (Go + air)           | `127.0.0.1:8080` | `./backend:/app` + `go_mod_cache`, `go_build_cache` |
+
+Always name the services explicitly; a bare `up -d` would also start the production stack.
+
+### Request flow
+
+```
+browser ─:443 TLS→ nginx ─┬─ /health → backend            (bypasses Anubis)
+                          ├─ /api/   → backend            (direct)
+                          └─ /       → Anubis → nginx :8080 (SPA + /api proxy) → backend
+```
+
+`/metrics` never crosses Nginx/Anubis — only Prometheus (internal network) scrapes it.
+
+### The cache (write-through invalidation)
+
+There is **no in-process `map` cache and no TTL**: "cache-aside" here means denormalized columns in PostgreSQL that are refreshed **in the same transaction as the write that stale them** — reads never aggregate.
+
+| Package        | Cached field            | Refreshed by                                                                 |
+| -------------- | ----------------------- | ---------------------------------------------------------------------------- |
+| `platform/cost`| `recipes.total_price`   | `RecalculateFromSeeds` — recursive walk of the subrecipe graph (`AffectedCTE`, path-array cycle guard), costs computed **from raw ingredients** |
+| `platform/price`| `products.price`        | `Recalculate` / `RecalculateProducts` — Σ over `product_items` using `recipes.total_price` and the `ingredient_unit_prices` view; runs inside the caller's transaction (`Querier` = `Exec` only) |
+
+Invalidation call sites (all inside the write transaction): recipe create/update/delete, inventory create/update/delete, product delete, unit `base_multiplier` change. Freshness stamps: `cost_updated_at`, `price_updated_at`.
+
+`platform/stock`: `Demand()` expands bundles recursively; `Reserve()`/`Release()` lock ingredient rows `ORDER BY id FOR UPDATE` (stable order → no deadlock); a shortage is `409` and the caller rolls back.
+
+### Observability
+
+- **Prometheus** (`prometheus/prometheus.yml`): jobs `backend` → `backend:8080` and `prometheus` → `localhost:9090`, `scrape_interval 15s`.
+- **Metrics** (`platform/metrics/metrics.go`, single declaration point): HTTP (RED) `http_requests_total`, `http_request_duration_seconds`, `http_requests_in_flight` labeled with `route` = `r.Pattern` (fallback `unmatched`); business counters (`products_created_total`, `sales_created_total`, `sale_total_amount`, `auth_*`, `ingredients/inventory/units/recipes_created_total`); custom `db_pool_connections` / `db_pool_max_connections` collector; `go_*` / `process_*`.
+
+Useful PromQL:
+
+```promql
+sum by (route) (rate(http_requests_total[5m]))
+sum(rate(http_requests_total{status=~"5.."}[5m])) / sum(rate(http_requests_total[5m]))
+histogram_quantile(0.95, sum by (route, le) (rate(http_request_duration_seconds_bucket[5m])))
+increase(products_created_total[1h])
+```
+
+- **Grafana** (http://localhost:3000, admin/admin): datasource provisioned at `http://prometheus:9090`; bound to host loopback; dashboards live in the `grafana_data` volume (survive `down`, removed by `down -v`).
+
+### Go packages (`backend/internal/`)
+
+| Package                  | Role                                                                                 |
+| ------------------------ | ------------------------------------------------------------------------------------ |
+| `api/`                   | composition root + all routes; chain `RequestID → Logger → Instrument → Recover → mux` |
+| `features/`              | vertical slices `auth, health, ingredient, inventory, product, recipe, sales, unit` (model → repository → service → handler + tests) |
+| `platform/apperr/`       | error kinds → HTTP status                                                             |
+| `platform/cost|price/`   | the two write-through caches (see above)                                              |
+| `platform/stock/`        | stock reservation for sales                                                           |
+| `platform/db/`           | pgx pool, DSN, `.env.dev` loader, embedded migrations, PG error mapping (23505/23503), query tracer |
+| `platform/httpx/`        | `WriteJSON`, `ReadJSON` (`DisallowUnknownFields`), `PathID`, `WriteError`             |
+| `platform/logger/`       | `slog` from `LOG_FORMAT`/`LOG_LEVEL`, request-scoped logger in context                |
+| `platform/metrics/`      | Prometheus handler, `Instrument` RED middleware (must sit outside `Recover`), collectors |
+| `platform/middleware/`   | `RequestID` → `Logger` → `Recover`                                                    |
+
+Layer rules: handlers never write SQL; services never touch `net/http`/pgx; validation order is part of the API contract (asserted by `test.hurl`); metrics/audit fire only after commit; `httpx.WriteError` is the only place that writes an error status.
