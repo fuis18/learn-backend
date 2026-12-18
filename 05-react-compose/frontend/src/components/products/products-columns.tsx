@@ -22,6 +22,9 @@ export const productsColumns = columnHelper.columns([
     header: "Price",
     cell: (info) => priceFormatter.format(info.getValue()),
   }),
+  columnHelper.accessor("stock", {
+    header: "Stock",
+  }),
   columnHelper.display({
     id: "actions",
     header: "Action",

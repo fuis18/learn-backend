@@ -45,14 +45,14 @@ JSON only, via `/api` on the Nginx (`:3000`) or Vite (`:5173`) proxy. Errors are
 | -------- | --------------------- | ------------------------------------------------------------------------------ |
 | GET      | `/health`             | Direct on `:8080` (not proxied): pings PostgreSQL → `200` JSON `{"status":"ok", "checks":{"postgres":...}}`, `503` when down |
 | GET      | `/api/products`       | List all products (ordered by id) → `200` array (never `null`)                 |
-| POST     | `/api/products`       | Create → `201` + `Location: /api/products/{id}`; `code` optional (sequence-generated) |
+| POST     | `/api/products`       | Create → `201` + `Location: /api/products/{id}`; `code` optional (sequence-generated), `stock` optional (default `0`) |
 | GET      | `/api/products/{id}`  | Product detail                                                                |
-| PATCH    | `/api/products/{id}`  | Update only the fields provided (`code`, `name`, `price`)                      |
+| PATCH    | `/api/products/{id}`  | Update only the fields provided (`code`, `name`, `price`, `stock`)            |
 | DELETE   | `/api/products/{id}`  | Delete → `204`                                                                 |
 
 Validation and error codes:
 
-- `400` — invalid JSON, unknown fields, non-numeric id, empty PATCH, blank name, `price < 0`, non-digit `code`.
+- `400` — invalid JSON, unknown fields, non-numeric id, empty PATCH, blank name, `price < 0`, `stock < 0`, non-digit `code`.
 - `404` — product not found.
 - `409` — duplicate `code`.
 - `500` — internal error (details logged with `request_id`, generic body returned).
@@ -63,9 +63,10 @@ Manual checks:
 xh GET http://localhost:3000/
 xh GET http://localhost:8080/health
 xh GET http://localhost:3000/api/products
-xh POST http://localhost:3000/api/products name=Keyboard price:=50.5
+xh POST http://localhost:3000/api/products name=Keyboard price:=50.5 stock:=3
 xh GET http://localhost:3000/api/products/1
 xh PATCH http://localhost:3000/api/products/1 price:=60
+xh PATCH http://localhost:3000/api/products/1 stock:=10
 xh DELETE http://localhost:3000/api/products/1
 ```
 
@@ -102,7 +103,7 @@ src/
 
 - **Routing** — `react-router` v8: `/` → Products, inside the `App` layout (Header + `Outlet`).
 - **Server state** — `@tanstack/react-query`: `["products"]` query; mutations invalidate the key after create/update/delete.
-- **Forms** — `react-hook-form` + `zod` (`code` optional digits, `name` 3–30, `price` positive); edit mode sends only dirty fields as `PATCH`.
+- **Forms** — `react-hook-form` + `zod` (`code` optional digits, `name` 3–30, `price` positive, `stock` integer ≥ 0); edit mode sends only dirty fields as `PATCH`.
 - **Tables** — `@tanstack/react-table` with sorting + client-side pagination (page size 10), `Intl.NumberFormat` price cells.
 - **API layer** — `lib/api.ts` `apiFetch` prefixes `/api`, parses `{"error"}` into `ApiError(message, status)`, returns `undefined` on `204`.
 - **Theme** — zustand store toggling `.dark`, persisted to `localStorage` with `prefers-color-scheme` fallback.
@@ -119,6 +120,7 @@ Migrations embedded (`//go:embed migrations/*.sql`), applied alphabetically, eac
 | `code`  | `TEXT`        | `NOT NULL`, `DEFAULT (nextval('products_code_seq'))::text`, `UNIQUE` (`products_code_key`) |
 | `name`  | `TEXT`        | `NOT NULL`                                                  |
 | `price` | `NUMERIC(10,2)` | `NOT NULL`, `DEFAULT 0`                                   |
+| `stock` | `INTEGER`       | `NOT NULL`, `DEFAULT 0`                                   |
 
 - Sequence `products_code_seq` generates the fallback `code`; the app bumps it with `setval` after explicit-code inserts.
 - Index `products_name_idx ON products (name)`.

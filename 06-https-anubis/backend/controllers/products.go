@@ -18,7 +18,7 @@ import (
 )
 
 // productColumns is reused by every SELECT/RETURNING to keep scans in sync.
-const productColumns = "id, code, name, price"
+const productColumns = "id, code, name, price, stock"
 
 // digitsOnly matches a barcode value (numeric content, leading zeros allowed).
 var digitsOnly = regexp.MustCompile(`^[0-9]+$`)
@@ -46,6 +46,9 @@ func validateProduct(p models.Product) string {
 	}
 	if p.Price < 0 {
 		return "price must be >= 0"
+	}
+	if p.Stock < 0 {
+		return "stock must be >= 0"
 	}
 	return ""
 }
@@ -122,7 +125,7 @@ func ListProducts(w http.ResponseWriter, r *http.Request) {
 	products := make([]models.Product, 0) // [] instead of null in JSON
 	for rows.Next() {
 		var p models.Product
-		if err := rows.Scan(&p.ID, &p.Code, &p.Name, &p.Price); err != nil {
+		if err := rows.Scan(&p.ID, &p.Code, &p.Name, &p.Price, &p.Stock); err != nil {
 			internalError(w, r, "scan product", err)
 			return
 		}
@@ -147,7 +150,7 @@ func GetProduct(w http.ResponseWriter, r *http.Request) {
 	var p models.Product
 	err = db.Pool.QueryRow(r.Context(),
 		`SELECT `+productColumns+` FROM products WHERE id = $1`, id).
-		Scan(&p.ID, &p.Code, &p.Name, &p.Price)
+		Scan(&p.ID, &p.Code, &p.Name, &p.Price, &p.Stock)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "product not found"})
 		return
@@ -182,17 +185,17 @@ func CreateProduct(w http.ResponseWriter, r *http.Request) {
 
 	// code is optional: when empty let the sequence fallback generate it.
 	explicitCode := p.Code != ""
-	insert := `INSERT INTO products (name, price) VALUES ($1, $2)
+	insert := `INSERT INTO products (name, price, stock) VALUES ($1, $2, $3)
 		 RETURNING ` + productColumns
-	args := []any{p.Name, p.Price}
+	args := []any{p.Name, p.Price, p.Stock}
 	if explicitCode {
-		insert = `INSERT INTO products (code, name, price) VALUES ($1, $2, $3)
+		insert = `INSERT INTO products (code, name, price, stock) VALUES ($1, $2, $3, $4)
 		 RETURNING ` + productColumns
-		args = []any{p.Code, p.Name, p.Price}
+		args = []any{p.Code, p.Name, p.Price, p.Stock}
 	}
 
 	err := db.Pool.QueryRow(r.Context(), insert, args...).
-		Scan(&p.ID, &p.Code, &p.Name, &p.Price)
+		Scan(&p.ID, &p.Code, &p.Name, &p.Price, &p.Stock)
 	if constraint, ok := isUniqueViolation(err); ok {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": conflictMessage(constraint)})
 		return
@@ -266,9 +269,17 @@ func UpdateProduct(w http.ResponseWriter, r *http.Request) {
 		args = append(args, *v)
 		set = append(set, fmt.Sprintf("code = $%d", len(args)))
 	}
+	if v := patch.Stock; v != nil {
+		if *v < 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "stock must be >= 0"})
+			return
+		}
+		args = append(args, *v)
+		set = append(set, fmt.Sprintf("stock = $%d", len(args)))
+	}
 	if len(set) == 0 {
 		writeJSON(w, http.StatusBadRequest,
-			map[string]string{"error": "no fields to update (send code, name and/or price)"})
+			map[string]string{"error": "no fields to update (send code, name, price and/or stock)"})
 		return
 	}
 
@@ -278,7 +289,7 @@ func UpdateProduct(w http.ResponseWriter, r *http.Request) {
 
 	var p models.Product
 	err = db.Pool.QueryRow(r.Context(), query, args...).
-		Scan(&p.ID, &p.Code, &p.Name, &p.Price)
+		Scan(&p.ID, &p.Code, &p.Name, &p.Price, &p.Stock)
 	if constraint, ok := isUniqueViolation(err); ok {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": conflictMessage(constraint)})
 		return

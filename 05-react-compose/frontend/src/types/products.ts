@@ -6,12 +6,14 @@ export interface Product {
   code: string;
   name: string;
   price: number;
+  stock: number;
 }
 
 export interface CreateProduct {
   code?: string;
   name: string;
   price: number;
+  stock: number;
 }
 
 /* ---------- Validation ---------- */
@@ -24,6 +26,7 @@ export const productSchema = z.object({
   code: optionalCode,
   name: z.string().min(3, "Invalid name").max(30, "Máximo 30 caracteres"),
   price: z.coerce.number().positive("Invalid price"),
+  stock: z.coerce.number().int("Invalid stock").nonnegative("Invalid stock"),
 });
 
 export type ProductFormInput = z.input<typeof productSchema>;

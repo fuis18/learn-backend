@@ -27,7 +27,7 @@ const RegistryPage = () => {
   const [selectedRows, setSelectedRows] = useState<Registry[]>([]);
 
   return (
-    <main className="container-options RegistryPage-container">
+    <main className="detail-master RegistryPage-container">
       <div className="RegistryPage-left">
         <div className="RegistryPage-tableScroll">
           <RegistryTable

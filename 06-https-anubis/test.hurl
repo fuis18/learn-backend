@@ -57,6 +57,8 @@ product_a_code: jsonpath "$.code"
 [Asserts]
 jsonpath "$.name" == "HURL Test Cola"
 jsonpath "$.price" == 3.5
+# stock defaults to 0 when not sent
+jsonpath "$.stock" == 0
 jsonpath "$.code" matches "^[0-9]+$"
 header "Location" matches "^/api/products/[0-9]+$"
 
@@ -120,6 +122,13 @@ POST https://localhost/api/products
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "price must be >= 0"
+
+# negative stock.
+POST https://localhost/api/products
+{"name": "HURL Test Bad Stock", "price": 1, "stock": -1}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "stock must be >= 0"
 
 # duplicate name (the check is case-insensitive).
 POST https://localhost/api/products
@@ -236,6 +245,15 @@ jsonpath "$.price" == 4.25
 jsonpath "$.code" == "7777"
 jsonpath "$.name" == "HURL Test Inca"
 
+# Update only the stock: the other fields come back unchanged.
+PATCH https://localhost/api/products/{{product_b_id}}
+{"stock": 10}
+HTTP 200
+[Asserts]
+jsonpath "$.stock" == 10
+jsonpath "$.price" == 4.25
+jsonpath "$.code" == "7777"
+
 # Keeping its own name is allowed (the product excludes itself from the
 # duplicate-name check).
 PATCH https://localhost/api/products/{{product_b_id}}
@@ -249,7 +267,7 @@ PATCH https://localhost/api/products/{{product_b_id}}
 {}
 HTTP 400
 [Asserts]
-jsonpath "$.error" == "no fields to update (send code, name and/or price)"
+jsonpath "$.error" == "no fields to update (send code, name, price and/or stock)"
 
 # Another product already uses that name.
 PATCH https://localhost/api/products/{{product_b_id}}

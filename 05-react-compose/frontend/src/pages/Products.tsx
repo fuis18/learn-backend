@@ -7,7 +7,7 @@ const Products = () => {
   const { products, isLoading, error } = useProducts();
 
   return (
-    <main className="container-dynamic">
+    <main className="detail-master">
       <div>
         <ProductsTable data={products} isLoading={isLoading} error={error} />
       </div>

@@ -65,9 +65,9 @@ JSON only, behind TLS through Nginx (`https://localhost/api/...`). Errors are `{
 | Method | Route                  | Description                                                                 |
 | ------ | ---------------------- | --------------------------------------------------------------------------- |
 | GET    | `/api/products`        | List (ordered by id). Filters: `?code=` (digits), `?name=` (case-insensitive exact), `?like=` (ILIKE, `LIMIT 20`) |
-| POST   | `/api/products`        | Create → `201` + `Location`; `code` optional (sequence-generated)           |
+| POST   | `/api/products`        | Create → `201` + `Location`; `code` optional (sequence-generated), `stock` optional (default `0`) |
 | GET    | `/api/products/{id}`   | Detail → `200` / `400` bad id / `404`                                      |
-| PATCH  | `/api/products/{id}`   | Partial update of `code`/`name`/`price`                                    |
+| PATCH  | `/api/products/{id}`   | Partial update of `code`/`name`/`price`/`stock`                            |
 | DELETE | `/api/products/{id}`   | Delete → `204`; `409` when the product has sales (FK)                      |
 
 ### Sales
@@ -88,7 +88,7 @@ JSON only, behind TLS through Nginx (`https://localhost/api/...`). Errors are `{
 | GET    | `/api/sales/{id}/report`      | Current report → `200` / `404`                         |
 | DELETE | `/api/sales/{id}/report`      | Cancel report → `204` / `404`                          |
 
-Validation highlights: `400` on unknown fields, non-digit `code`, blank/whitespace name, negative price, empty sale items, bad/incomplete/inverted filter params; `409` on duplicate name (checked in Go), duplicate `code`, or a sale already reported.
+Validation highlights: `400` on unknown fields, non-digit `code`, blank/whitespace name, negative price, negative stock, empty sale items, bad/incomplete/inverted filter params; `409` on duplicate name (checked in Go), duplicate `code`, or a sale already reported.
 
 ## Environment (`.env`)
 
@@ -141,6 +141,7 @@ Migrations embedded (`//go:embed`), applied alphabetically, tracked in `schema_m
 | `code`  | `TEXT`          | `NOT NULL`, `DEFAULT (nextval('products_code_seq'))::text`, `UNIQUE` (`products_code_key`) |
 | `name`  | `TEXT`          | `NOT NULL`; expression index `products_name_idx ON (lower(name))` (non-unique; duplicate check in Go) |
 | `price` | `NUMERIC(10,2)` | `NOT NULL`, `DEFAULT 0`                                       |
+| `stock` | `INTEGER`       | `NOT NULL`, `DEFAULT 0`                                       |
 
 ### `002_create_sales.sql`
 

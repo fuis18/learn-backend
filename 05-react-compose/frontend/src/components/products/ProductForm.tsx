@@ -37,6 +37,7 @@ const ProductForm = ({ product }: ProductFormProps) => {
       code: product?.code ?? "",
       name: product?.name ?? "",
       price: product?.price ?? 0,
+      stock: product?.stock ?? 0,
     },
   });
 
@@ -73,6 +74,7 @@ const ProductForm = ({ product }: ProductFormProps) => {
           changes.code = parsed.code;
         if (dirtyFields.name) changes.name = parsed.name;
         if (dirtyFields.price) changes.price = parsed.price;
+        if (dirtyFields.stock) changes.stock = parsed.stock;
 
         if (Object.keys(changes).length === 0) {
           close();
@@ -144,6 +146,21 @@ const ProductForm = ({ product }: ProductFormProps) => {
         {form.formState.errors.price && (
           <p className="text-destructive text-sm">
             {form.formState.errors.price.message}
+          </p>
+        )}
+      </div>
+
+      <div className="flex gap-1 flex-col">
+        <Label htmlFor="stock">Stock</Label>
+        <Input
+          id="stock"
+          type="text"
+          inputMode="numeric"
+          {...form.register("stock")}
+        />
+        {form.formState.errors.stock && (
+          <p className="text-destructive text-sm">
+            {form.formState.errors.stock.message}
           </p>
         )}
       </div>
