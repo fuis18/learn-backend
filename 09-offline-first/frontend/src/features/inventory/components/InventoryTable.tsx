@@ -1,3 +1,5 @@
+import { cn } from "cn";
+
 import {
   Table,
   TableBody,
@@ -13,20 +15,27 @@ import type { InventoryTableProps } from "../types/inventory.types";
 import useInventoryTable from "./table/useInventoryTable";
 
 /** The offers of one ingredient (accordion of the ingredients page) or of
- *  one supplier (accordion of the suppliers page). */
+ *  one supplier (accordion of the suppliers page). The variant decides the
+ *  columns (and, with them, the grid the CSS lays them out on). */
 const InventoryTable = ({
   data,
+  variant,
   isLoading,
   isFetching,
   error,
   onRetry,
 }: InventoryTableProps) => {
-  const table = useInventoryTable(data);
+  const table = useInventoryTable(data, variant);
   const rows = table.getRowModel().rows;
 
   return (
     <div>
-      <Table className="inventory-table">
+      <Table
+        className={cn(
+          "inventory-table",
+          variant === "supplier" && "inventory-table--supplier",
+        )}
+      >
         <TableHeader>
           {table.getHeaderGroups().map((headerGroup) => (
             <TableRow key={headerGroup.id}>

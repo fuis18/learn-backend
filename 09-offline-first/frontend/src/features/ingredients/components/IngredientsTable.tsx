@@ -143,6 +143,7 @@ const IngredientsTable = ({
                       >
                         <div className="grid grid-cols-[1fr_min-content] gap-4">
                           <InventoryTable
+                            variant="ingredient"
                             data={inventory.filter(
                               (item) => item.ingredientId === Number(row.id),
                             )}

@@ -18,6 +18,7 @@ const SupplierOffers = ({ supplierId }: SupplierOffersProps) => {
   return (
     <div className="grid grid-cols-[1fr_min-content] gap-4">
       <InventoryTable
+        variant="supplier"
         data={inventory}
         isLoading={isLoading}
         isFetching={isFetching}

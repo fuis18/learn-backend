@@ -11,6 +11,7 @@ import ErrorState from "@/components/ErrorState";
 import { getErrorMessage } from "@/lib/errors";
 import { CURRENCY_FORMATTERS } from "@/config";
 import type { SaleItem } from "@/features/sales/types/sales.types";
+import useSaleDialogTable from "./table/useSaleDialogTable";
 
 interface SaleDialogProps {
   open: boolean;
@@ -21,6 +22,10 @@ interface SaleDialogProps {
   onRetry?: () => void;
 }
 
+/** Stable empty list: the hook runs unconditionally, even while the sale
+ *  is still loading (or failed to load) and there is nothing to show. */
+const EMPTY_SALE_ITEMS: SaleItem[] = [];
+
 const SaleDialog = ({
   open,
   onOpenChange,
@@ -29,6 +34,9 @@ const SaleDialog = ({
   error = null,
   onRetry,
 }: SaleDialogProps) => {
+  const table = useSaleDialogTable(saleItems ?? EMPTY_SALE_ITEMS);
+  const rows = table.getRowModel().rows;
+
   const totalSale =
     saleItems?.reduce(
       (sum, item) => sum + item.price_at_sale * item.quantity,
@@ -58,28 +66,26 @@ const SaleDialog = ({
           <>
             <Table>
               <TableHeader>
-                <TableRow>
-                  <TableHead>Code</TableHead>
-                  <TableHead>Product</TableHead>
-                  <TableHead>Quantity</TableHead>
-                  <TableHead>Price</TableHead>
-                  <TableHead>Total</TableHead>
-                </TableRow>
+                {table.getHeaderGroups().map((headerGroup) => (
+                  <TableRow key={headerGroup.id}>
+                    {headerGroup.headers.map((header) => (
+                      <TableHead key={header.id}>
+                        {header.isPlaceholder ? null : (
+                          <table.FlexRender header={header} />
+                        )}
+                      </TableHead>
+                    ))}
+                  </TableRow>
+                ))}
               </TableHeader>
               <TableBody>
-                {saleItems.map((item) => (
-                  <TableRow key={item.id}>
-                    <TableCell>{item.code}</TableCell>
-                    <TableCell>{item.name}</TableCell>
-                    <TableCell>{item.quantity}</TableCell>
-                    <TableCell>
-                      {CURRENCY_FORMATTERS.USD.format(item.price_at_sale)}
-                    </TableCell>
-                    <TableCell>
-                      {CURRENCY_FORMATTERS.USD.format(
-                        item.price_at_sale * item.quantity,
-                      )}
-                    </TableCell>
+                {rows.map((row) => (
+                  <TableRow key={row.id}>
+                    {row.getAllCells().map((cell) => (
+                      <TableCell key={cell.id}>
+                        <table.FlexRender cell={cell} />
+                      </TableCell>
+                    ))}
                   </TableRow>
                 ))}
               </TableBody>

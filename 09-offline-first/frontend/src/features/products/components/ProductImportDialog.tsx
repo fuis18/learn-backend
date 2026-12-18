@@ -35,19 +35,22 @@ type ImportMode = "excel" | "csv";
 
 const FALLBACK_ERROR = "Error importing products. Check your file.";
 
-const FORMAT_OPTIONS: { value: ImportMode; label: string; description: string }[] =
-  [
-    {
-      value: "excel",
-      label: "Excel",
-      description: "One workbook (.xlsx): Products + ProductItems sheets",
-    },
-    {
-      value: "csv",
-      label: "CSV",
-      description: "Two files: products.csv + products_items.csv",
-    },
-  ];
+const FORMAT_OPTIONS: {
+  value: ImportMode;
+  label: string;
+  description: string;
+}[] = [
+  {
+    value: "excel",
+    label: "Excel",
+    description: "One workbook (.xlsx): Products + ProductItems sheets",
+  },
+  {
+    value: "csv",
+    label: "CSV",
+    description: "Two files: products.csv + products_items.csv",
+  },
+];
 
 const ProductImportDialog = ({
   trigger,
@@ -313,11 +316,6 @@ const ProductImportDialog = ({
                   <p className="text-xs text-success">{itemsFile.name}</p>
                 )}
               </div>
-
-              <p className="text-xs text-muted-foreground">
-                Both files come from the same export. Import is enabled once
-                the two are selected.
-              </p>
             </div>
           )}
 

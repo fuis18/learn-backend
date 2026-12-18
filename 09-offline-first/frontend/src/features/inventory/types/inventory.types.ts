@@ -40,8 +40,14 @@ export interface CreateInventory {
   unitId?: number;
 }
 
+/** Which page hosts the offers table. The ingredients page shows who sells
+ *  each offer, the suppliers page what each offer sells instead. */
+export type InventoryVariant = "ingredient" | "supplier";
+
 export interface InventoryTableProps {
   data: Inventory[];
+  /** Decides the columns: see InventoryVariant. */
+  variant: InventoryVariant;
   isLoading?: boolean;
   isFetching?: boolean;
   error?: Error | null;

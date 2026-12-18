@@ -69,6 +69,12 @@ main {
   grid-template-columns: 2fr 1fr 2fr 2fr 2fr;
 }
 
+/* Ingredient, package, price, price per base unit and the row actions. */
+.inventory-table--supplier > thead > tr,
+.inventory-table--supplier > tbody > tr {
+  grid-template-columns: 3fr 2fr 1fr 2fr 2fr;
+}
+
 /* Expander, ingredient, stock, price per unit and the row actions. */
 .ingredients-table > thead > tr,
 .ingredients-table > tbody > tr {

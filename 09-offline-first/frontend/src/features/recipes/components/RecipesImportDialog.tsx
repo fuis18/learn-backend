@@ -16,11 +16,7 @@ import AlertDialog from "@/components/AlertDialog";
 import { useAlert } from "@/hooks/useAlert";
 import { listIngredients } from "@/features/ingredients/api/ingredients.api";
 import { listUnits } from "@/features/units";
-import {
-  createRecipe,
-  listRecipes,
-  updateRecipe,
-} from "../api/recipes.api";
+import { createRecipe, listRecipes, updateRecipe } from "../api/recipes.api";
 import {
   parseRecipesCsvFiles,
   parseRecipesWorkbook,
@@ -61,13 +57,17 @@ const FORMAT_OPTIONS: {
 ];
 
 const CSV_FIELDS: {
-  key: "recipes" | "steps" | "ingredients";
+  key: "recipes" | "ingredients" | "steps";
   label: string;
   hint: string;
 }[] = [
   { key: "recipes", label: "Recipes file", hint: "recipes.csv" },
+  {
+    key: "ingredients",
+    label: "Ingredients file",
+    hint: "recipe_ingredients.csv",
+  },
   { key: "steps", label: "Steps file", hint: "recipe_steps.csv" },
-  { key: "ingredients", label: "Ingredients file", hint: "recipe_ingredients.csv" },
 ];
 
 const RecipesImportDialog = ({
@@ -102,10 +102,7 @@ const RecipesImportDialog = ({
     setExcelFile(f);
   };
 
-  const selectCsvFile = (
-    key: "recipes" | "steps" | "ingredients",
-    f: File,
-  ) => {
+  const selectCsvFile = (key: "recipes" | "ingredients" | "steps", f: File) => {
     if (getFileExtension(f.name) !== ".csv") {
       setError("Unsupported format. Use .csv");
       return;
@@ -147,23 +144,23 @@ const RecipesImportDialog = ({
         rows: await parseRecipesWorkbook(excelFile as File),
         labels: {
           recipes: "Recipes sheet",
-          steps: "Steps sheet",
           ingredients: "Ingredients sheet",
+          steps: "Steps sheet",
         },
       };
     }
 
-    const files = csvFiles as Record<"recipes" | "steps" | "ingredients", File>;
+    const files = csvFiles as Record<"recipes" | "ingredients" | "steps", File>;
     return {
       rows: await parseRecipesCsvFiles({
         recipes: files.recipes,
-        steps: files.steps,
         ingredients: files.ingredients,
+        steps: files.steps,
       }),
       labels: {
         recipes: files.recipes.name,
-        steps: files.steps.name,
         ingredients: files.ingredients.name,
+        steps: files.steps.name,
       },
     };
   };
@@ -363,11 +360,6 @@ const RecipesImportDialog = ({
                   <p className="text-xs text-muted-foreground">{field.hint}</p>
                 </div>
               ))}
-
-              <p className="text-xs text-muted-foreground">
-                The three files come from the same export. Import is enabled
-                once the three are selected.
-              </p>
             </div>
           )}
 

@@ -1,17 +1,20 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { useTable } from "@tanstack/react-table";
 import { CONFIG } from "@/config";
-import type { Inventory } from "../../types/inventory.types";
+import type { Inventory, InventoryVariant } from "../../types/inventory.types";
 import { features } from "./inventory-features";
-import { inventoryColumns } from "./inventory-columns";
+import { getInventoryColumns } from "./inventory-columns";
 
 /** Table hook for the offers list that renders inside an accordion panel
  *  (ingredients and suppliers pages): no sorting UI, so the columns carry
- *  no sort handlers and the sorted row model never runs. */
-const useInventoryTable = (data: Inventory[]) => {
+ *  no sort handlers and the sorted row model never runs. The variant picks
+ *  the columns of the page hosting the accordion. */
+const useInventoryTable = (data: Inventory[], variant: InventoryVariant) => {
+  const columns = useMemo(() => getInventoryColumns(variant), [variant]);
+
   const table = useTable({
     features,
-    columns: inventoryColumns,
+    columns,
     data,
     getRowId: (row) => String(row.id),
     initialState: {
