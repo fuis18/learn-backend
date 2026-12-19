@@ -27,6 +27,12 @@ podman-compose down -v
 ## Tests
 
 ```sh
+# unit tests (no database needed: the pool is mocked with pgxmock v6) with 100% coverage
+go test -cover ./...
+go test -coverprofile=coverage.out ./... && go tool cover -func=coverage.out
+```
+
+```sh
 podman-compose down -v
 hurl --test test.hurl
 ```

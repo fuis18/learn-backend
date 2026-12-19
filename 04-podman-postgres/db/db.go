@@ -9,12 +9,30 @@ import (
 	"os"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// PgxPool is the subset of *pgxpool.Pool used by the application.
+// Depending on an interface lets tests replace the real pool with a mock.
+type PgxPool interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Begin(ctx context.Context) (pgx.Tx, error)
+	Ping(ctx context.Context) error
+	Close()
+}
+
 // Pool is the global connection pool shared across the application.
 // It must be initialized by calling Connect before executing queries.
-var Pool *pgxpool.Pool
+var Pool PgxPool
+
+// newPool creates the connection pool; tests override it to inject a mock.
+var newPool = func(ctx context.Context, dsn string) (PgxPool, error) {
+	return pgxpool.New(ctx, dsn)
+}
 
 // Connect initializes the global database connection pool using DB_* environment variables.
 func Connect(ctx context.Context) error {
@@ -23,12 +41,9 @@ func Connect(ctx context.Context) error {
 		return nil
 	}
 
-	target, dsn, err := buildDSN()
-	if err != nil {
-		return err
-	}
+	target, dsn := buildDSN()
 
-	pool, err := pgxpool.New(ctx, dsn)
+	pool, err := newPool(ctx, dsn)
 	if err != nil {
 		return fmt.Errorf("db: invalid config for %s: %w", target, err)
 	}
@@ -55,7 +70,7 @@ func Close() {
 
 // buildDSN constructs a secure PostgreSQL connection string (DSN) using net/url
 // to properly escape special characters in credentials from the DB_* environment variables.
-func buildDSN() (target string, dsn string, err error) {
+func buildDSN() (target string, dsn string) {
 	host := env("DB_HOST", "localhost")
 	port := env("DB_PORT", "5432")
 	user := env("DB_USER", "app")
@@ -75,7 +90,7 @@ func buildDSN() (target string, dsn string, err error) {
 
 	// It returns a sanitized, human-readable target string (omitting the password) for safe error logging.
 	target = fmt.Sprintf("%s/%s (sslmode=%s)", u.Host, name, sslmode)
-	return target, u.String(), nil
+	return target, u.String()
 }
 
 // env returns the value of the environment variable for the given key,

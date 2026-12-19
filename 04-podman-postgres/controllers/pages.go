@@ -7,7 +7,19 @@ import (
 	"net/http"
 )
 
-var templates = template.Must(template.ParseFiles("views/index.html"))
+// templates holds the parsed HTML views; it is filled by LoadTemplates.
+var templates *template.Template
+
+// LoadTemplates parses the HTML views from the given files.
+// It must be called once at startup before serving Home.
+func LoadTemplates(files ...string) error {
+	t, err := template.ParseFiles(files...)
+	if err != nil {
+		return err
+	}
+	templates = t
+	return nil
+}
 
 // Home renders the main page.
 func Home(w http.ResponseWriter, r *http.Request) {

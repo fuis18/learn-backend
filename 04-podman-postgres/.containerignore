@@ -3,6 +3,8 @@
 
 # Código no necesario en la imagen
 test.hurl
+*_test.go
+coverage.out
 *.md
 
 # Archivos de build/orquestación
