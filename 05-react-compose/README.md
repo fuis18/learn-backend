@@ -39,6 +39,12 @@ The app with hot reload: http://localhost:5173
 ## Tests
 
 ```sh
+# backend unit tests (no database needed: the pool is mocked with pgxmock v6) with 100% coverage
+cd backend && go test -cover ./...
+go test -coverprofile=coverage.out ./... && go tool cover -func=coverage.out
+```
+
+```sh
 # start from a clean database first
 podman-compose down -v
 podman-compose up -d
