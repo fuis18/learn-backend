@@ -20,6 +20,7 @@ declare module "@tanstack/react-table" {
         code: number | string;
         name: string;
         price: number;
+        stock: number;
       },
       createRow: boolean,
     ) => void;

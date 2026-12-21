@@ -28,6 +28,8 @@ export default function NameCell({
   const meta = table.options.meta;
   const value = getValue() ?? "";
   const [items, setItems] = useState<Product[]>([]);
+  // Item currently highlighted in the dropdown (arrow keys / hover).
+  const [highlighted, setHighlighted] = useState<Product | null>(null);
 
   const ref = useFocusableCell({
     rowIndex: row.index,
@@ -41,19 +43,78 @@ export default function NameCell({
     getProductByLike(value).then(setItems);
   }, [value]);
 
+  const hasProduct = row.original.product_id != null;
+  const carriesProductData =
+    row.original.code !== "" ||
+    row.original.price > 0 ||
+    row.original.stock > 0;
+  const nameInvalid = !hasProduct && carriesProductData;
+
+  // The dropdown check reflects the row's actual binding: the selected
+  // value is controlled with the bound product's name while the row keeps
+  // it, and null once the name is edited (the check disappears) — Base
+  // UI keeps its own selection state otherwise. The value matches the
+  // `value` prop the items render with (the product name).
+  const boundValue = hasProduct ? row.original.name : null;
+
   const confirmProduct = (item: Product, createRow = true) => {
     meta?.upsertProduct?.(row.index, item, createRow);
   };
 
+  // Tab on a highlighted dropdown item accepts it without creating a new
+  // row and moves the focus to the quantity of the row that ends up
+  // holding the product.
+  const acceptHighlightedWithTab = () => {
+    if (!highlighted) return false;
+
+    const rows = table.getRowModel().rows;
+    const existing = rows.find(
+      (r) => r.index !== row.index && r.original.product_id === highlighted.id,
+    );
+
+    confirmProduct(highlighted, false);
+    // The quantity lands on the row holding the product after the upsert:
+    // the current row (filled in place) or the existing one (bumped +1).
+    meta?.focus?.focusCell(
+      existing ? existing.index : row.index,
+      FOCUS_CONFIG.columns.QUANTITY,
+    );
+
+    return true;
+  };
+
   return (
-    <Combobox items={items}>
+    <Combobox
+      items={items}
+      value={boundValue}
+      onValueChange={() => {}}
+      onItemHighlighted={(item) => {
+        setHighlighted((item as Product | null | undefined) ?? null);
+      }}
+    >
       <ComboboxInput
         ref={ref}
         value={value}
+        aria-invalid={nameInvalid || undefined}
         onChange={(e) => {
-          meta?.updateCell?.(row.index, "name", e.target.value);
+          const next = e.target.value;
+
+          // Editing the name of a row that already holds a product breaks
+          // the exact match with it: deselect right away (the check
+          // disappears and the row is left out of the sale) so a stale
+          // name can never be submitted, e.g. 'Insufficient stock for ""'.
+          if (row.original.product_id != null && next !== value) {
+            meta?.updateRow?.(row.index, { product_id: undefined });
+          }
+
+          meta?.updateCell?.(row.index, "name", next);
         }}
         onKeyDown={async (e) => {
+          if (e.key === "Tab" && !e.shiftKey && acceptHighlightedWithTab()) {
+            e.preventDefault();
+            return;
+          }
+
           if (e.key !== "Enter") return;
           e.preventDefault();
 

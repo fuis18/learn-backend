@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { Registry } from "../types/registry.types";
+import AlertDialog from "@/components/AlertDialog";
 import RegistryTable from "./RegistryTable";
 import RegistryOptions from "./RegistryOptions";
 import RegistryDialog from "./RegistryDialog.tsx";
@@ -16,13 +17,21 @@ const RegistryPage = () => {
   const focus = useRegistryFocus();
   const { addRow, deleteRows, updateCell, updateRow, upsertProduct } =
     useRegistryActions(setData, focus);
-  const { submit, successOpen, lastTotal, lastDate, closeSuccess } =
-    useSubmitRegistry({
-      data,
-      total,
-      setData,
-      focus,
-    });
+  const {
+    submit,
+    successOpen,
+    lastTotal,
+    lastDate,
+    closeSuccess,
+    submitTick,
+    errorAlert,
+    closeError,
+  } = useSubmitRegistry({
+    data,
+    total,
+    setData,
+    focus,
+  });
 
   const [selectedRows, setSelectedRows] = useState<Registry[]>([]);
 
@@ -39,6 +48,7 @@ const RegistryPage = () => {
               focus,
               upsertProduct,
               submit,
+              submitTick,
             }}
             onSelectionChange={setSelectedRows}
           />
@@ -64,6 +74,16 @@ const RegistryPage = () => {
         total={lastTotal}
         date={lastDate}
         onClose={closeSuccess}
+      />
+
+      <AlertDialog
+        open={errorAlert.open}
+        onOpenChange={(next) => {
+          if (!next) closeError();
+        }}
+        variant={errorAlert.variant}
+        title={errorAlert.title}
+        description={errorAlert.description}
       />
     </main>
   );

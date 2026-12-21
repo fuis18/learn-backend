@@ -14,7 +14,10 @@ export const SalesPage = () => {
     totalPages,
     totalAmount,
     isLoading,
+    isFetching,
     error,
+    detailLoading,
+    detailError,
     dialogOpen,
     closeDialog,
     openSaleDetail,
@@ -28,6 +31,7 @@ export const SalesPage = () => {
     closeReportDialog,
     submitReport,
     refreshSales,
+    refetch,
   } = useSales();
 
   return (
@@ -41,7 +45,9 @@ export const SalesPage = () => {
       <SalesTable
         data={sales}
         isLoading={isLoading}
+        isFetching={isFetching}
         error={error}
+        onRetry={() => void refetch()}
         onRowClick={openSaleDetail}
         onReport={openReportDialog}
         reportedSaleIds={reportedSaleIds}
@@ -58,6 +64,13 @@ export const SalesPage = () => {
         onOpenChange={closeDialog}
         saleItems={selectedSaleItems}
         saleId={selectedSaleId}
+        isLoading={detailLoading}
+        error={detailError}
+        onRetry={() => {
+          if (selectedSaleId !== null) {
+            void openSaleDetail(selectedSaleId);
+          }
+        }}
         isReported={
           selectedSaleId !== null && reportedSaleIds.has(selectedSaleId)
         }

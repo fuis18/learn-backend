@@ -38,7 +38,7 @@ main {
 
 .registry-table > thead > tr,
 .registry-table > tbody > tr {
-  grid-template-columns: min-content 3fr 3fr 2fr 2fr 2fr;
+  grid-template-columns: min-content 2fr 3fr 3fr 2fr 2fr;
 }
 
 .products-table > thead > tr,

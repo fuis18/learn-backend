@@ -7,13 +7,17 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import ErrorState from "@/components/ErrorState";
+import { getErrorMessage } from "@/lib/errors";
 import type { SalesTableProps } from "@/features/sales/types/sales.types";
 import useSalesTable from "./table/useSalesTable";
 
 const SalesTable = ({
   data,
   isLoading,
+  isFetching,
   error,
+  onRetry,
   onRowClick,
   onReport,
   reportedSaleIds,
@@ -50,11 +54,14 @@ const SalesTable = ({
           </TableRow>
         ) : error ? (
           <TableRow>
-            <TableCell
-              colSpan={colSpan}
-              className="h-24 text-center text-destructive"
-            >
-              {error.message || "Error loading sales"}
+            <TableCell colSpan={colSpan} className="h-24">
+              <ErrorState
+                variant="inline"
+                title="Couldn't load sales"
+                description={getErrorMessage(error, "Error loading sales")}
+                onRetry={onRetry}
+                retrying={isFetching}
+              />
             </TableCell>
           </TableRow>
         ) : rows.length ? (

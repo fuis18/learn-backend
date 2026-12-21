@@ -35,7 +35,9 @@ export interface SaleReport {
 export interface SalesTableProps {
   data: Sale[];
   isLoading?: boolean;
+  isFetching?: boolean;
   error?: Error | null;
+  onRetry?: () => void;
   onRowClick?: (saleId: number) => void;
   onReport: (saleId: number) => void;
   reportedSaleIds?: Set<number>;

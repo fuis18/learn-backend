@@ -10,7 +10,6 @@ import type { SalesDateFilter } from "../api/sales.api";
 import type { Sale, SaleItem } from "../types/sales.types";
 
 const EMPTY_SALES: Sale[] = [];
-const EMPTY_ITEMS: SaleItem[] = [];
 const EMPTY_REPORTED_IDS: number[] = [];
 
 export const useSales = () => {
@@ -26,12 +25,14 @@ export const useSales = () => {
   const [selectedSaleItems, setSelectedSaleItems] = useState<SaleItem[] | null>(
     null,
   );
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<Error | null>(null);
 
   const [reportDialogOpen, setReportDialogOpen] = useState(false);
   const [reportSaleId, setReportSaleId] = useState<number | null>(null);
 
   // Single request: page + count + total + reportedIds share one filter.
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ["sales", "list", page, selectedDate],
     queryFn: () =>
       listSales(CONFIG.LIMIT, (page - 1) * CONFIG.LIMIT, selectedDate),
@@ -56,11 +57,21 @@ export const useSales = () => {
   const openSaleDetail = useCallback(async (saleId: number) => {
     setSelectedSaleId(saleId);
     setDialogOpen(true);
+    setSelectedSaleItems(null);
+    setDetailError(null);
+    setDetailLoading(true);
 
     try {
       setSelectedSaleItems(await getSaleItems(saleId));
-    } catch {
-      setSelectedSaleItems(EMPTY_ITEMS);
+    } catch (err) {
+      // The dialog stays open and shows the failure with a retry action
+      // instead of an empty table that looks like a sale without items.
+      setSelectedSaleItems(null);
+      setDetailError(
+        err instanceof Error ? err : new Error("Could not load the sale."),
+      );
+    } finally {
+      setDetailLoading(false);
     }
   }, []);
 
@@ -68,6 +79,8 @@ export const useSales = () => {
     setDialogOpen(false);
     setSelectedSaleId(null);
     setSelectedSaleItems(null);
+    setDetailLoading(false);
+    setDetailError(null);
   }, []);
 
   const openReportDialog = useCallback((saleId: number) => {
@@ -96,6 +109,7 @@ export const useSales = () => {
     totalAmount,
     reportedSaleIds,
     isLoading,
+    isFetching,
     error: error instanceof Error ? error : null,
     // pagination
     page,
@@ -109,6 +123,8 @@ export const useSales = () => {
     openSaleDetail,
     selectedSaleId,
     selectedSaleItems,
+    detailLoading,
+    detailError,
     // report dialog
     reportDialogOpen,
     openReportDialog,
@@ -116,5 +132,6 @@ export const useSales = () => {
     submitReport,
     // actions
     refreshSales,
+    refetch,
   };
 };

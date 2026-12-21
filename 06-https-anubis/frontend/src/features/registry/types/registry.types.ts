@@ -17,10 +17,13 @@ export interface RegistryTableMeta {
       code: number | string;
       name: string;
       price: number;
+      stock: number;
     },
     createRow: boolean,
   ) => void;
   submit?: () => void;
+  /** Bumped on every Send attempt; Quantity cells show their red border for invalid rows. */
+  submitTick?: number;
 }
 
 export interface RegistryTableProps {
@@ -33,8 +36,10 @@ export interface Registry {
   id: number;
   product_id?: number;
   code: string;
-  quantity: number;
+  /** Amount of units; "" while the cell is emptied (never forced to 0). */
+  quantity: number | "";
   name: string;
   price: number;
+  stock: number;
   total: number;
 }

@@ -1,6 +1,7 @@
 const FOCUS_COLUMNS = {
   CODE: "code",
   NAME: "name",
+  QUANTITY: "quantity",
 } as const;
 
 export const FOCUS_CONFIG = {

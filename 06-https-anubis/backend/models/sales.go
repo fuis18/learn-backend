@@ -33,8 +33,8 @@ type SaleReport struct {
 // CreateSale is the body of POST /api/sales: a total and its line items.
 // The total is recomputed server-side from the items.
 type CreateSale struct {
-	Total float64           `json:"total"`
-	Items []CreateSaleItem  `json:"items"`
+	Total float64          `json:"total"`
+	Items []CreateSaleItem `json:"items"`
 }
 
 // CreateSaleItem is one line of a new sale. Quantity must be a non-negative
@@ -53,10 +53,10 @@ type CreateSaleReport struct {
 // SalesListResponse answers GET /api/sales in a single round trip:
 // the requested page plus count, total and reported ids for the same filter.
 type SalesListResponse struct {
-	Items       []Sale `json:"items"`
-	Count       int    `json:"count"`
+	Items       []Sale  `json:"items"`
+	Count       int     `json:"count"`
 	Total       float64 `json:"total"`
-	ReportedIDs []int  `json:"reportedIds"`
+	ReportedIDs []int   `json:"reportedIds"`
 }
 
 // SalesExport answers GET /api/sales/export: every sale and every sale item

@@ -167,8 +167,10 @@ func GetSaleItems(w http.ResponseWriter, r *http.Request) {
 
 // CreateSale answers POST /api/sales → 201. The body carries the items; the
 // total is recomputed server-side from quantity × price (the client total is
-// advisory only), every product must exist, and the sale + items are written
-// in a single transaction.
+// advisory only), every product must exist, and the sale + items + stock
+// update are written in a single transaction. The sold quantity is subtracted
+// from products.stock by the backend; a sale asking for more units than a
+// product has is rejected with 409 before anything is written.
 func CreateSale(w http.ResponseWriter, r *http.Request) {
 	var input models.CreateSale
 	if err := readJSON(r, &input); err != nil {
@@ -250,6 +252,52 @@ func CreateSale(w http.ResponseWriter, r *http.Request) {
 	// Rollback after Commit answers ErrTxClosed, which is ignored here.
 	defer func() { _ = tx.Rollback(r.Context()) }()
 
+	// Lock every referenced product row and read its stock before writing
+	// anything: FOR UPDATE stops two concurrent sales from draining the same
+	// stock between this check and the UPDATE at the bottom of the loop, and
+	// ORDER BY id gives every transaction the same lock order (no deadlocks).
+	stockRows, err := tx.Query(r.Context(),
+		`SELECT id, name, stock FROM products WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE`, prodIDs)
+	if err != nil {
+		internalError(w, r, "lock products", err)
+		return
+	}
+	type productStock struct {
+		name  string
+		stock int
+	}
+	stocks := make(map[int]productStock, len(prodIDs))
+	for stockRows.Next() {
+		var id int
+		var ps productStock
+		if err := stockRows.Scan(&id, &ps.name, &ps.stock); err != nil {
+			stockRows.Close()
+			internalError(w, r, "scan product stock", err)
+			return
+		}
+		stocks[id] = ps
+	}
+	stockRows.Close()
+	if err := stockRows.Err(); err != nil {
+		internalError(w, r, "iterate product stock", err)
+		return
+	}
+
+	// Not enough stock rejects the whole sale: report every offending line.
+	var problems []string
+	for _, it := range input.Items {
+		if ps, ok := stocks[it.ProductID]; ok && it.Quantity > ps.stock {
+			problems = append(problems, fmt.Sprintf(
+				"insufficient stock for product '%s': requested %d, available %d",
+				ps.name, it.Quantity, ps.stock))
+		}
+	}
+	if len(problems) > 0 {
+		writeJSON(w, http.StatusConflict,
+			map[string]string{"error": strings.Join(problems, "; ")})
+		return
+	}
+
 	var sale models.Sale
 	err = tx.QueryRow(r.Context(),
 		`INSERT INTO sales (total) VALUES ($1)
@@ -261,12 +309,28 @@ func CreateSale(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for _, it := range input.Items {
-		_, err = tx.Exec(r.Context(),
+		if _, err = tx.Exec(r.Context(),
 			`INSERT INTO sales_items (sale_id, product_id, quantity, price_at_sale)
 			 VALUES ($1, $2, $3, $4)`,
-			sale.ID, it.ProductID, it.Quantity, it.Price)
-		if err != nil {
+			sale.ID, it.ProductID, it.Quantity, it.Price); err != nil {
 			internalError(w, r, "insert sale item", err)
+			return
+		}
+
+		// The backend subtracts the sold units from the product stock. The
+		// `stock >= $2` guard cannot fail thanks to the locked check above, but
+		// keeps the invariant explicit at the write site anyway.
+		tag, err := tx.Exec(r.Context(),
+			`UPDATE products SET stock = stock - $2 WHERE id = $1 AND stock >= $2`,
+			it.ProductID, it.Quantity)
+		if err != nil {
+			internalError(w, r, "subtract product stock", err)
+			return
+		}
+		if tag.RowsAffected() == 0 {
+			ps := stocks[it.ProductID]
+			writeJSON(w, http.StatusConflict, map[string]string{
+				"error": fmt.Sprintf("insufficient stock for product '%s'", ps.name)})
 			return
 		}
 	}
