@@ -36,5 +36,11 @@ xh POST http://localhost:8080/api/products nme=Mouse
 ## Tests
 
 ```sh
+# unit tests (no server needed: handlers run on httptest) with 100% coverage
+go test -cover ./...
+go test -coverprofile=coverage.out ./... && go tool cover -func=coverage.out
+```
+
+```sh
 hurl --test test.hurl
 ```
