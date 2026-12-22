@@ -16,9 +16,9 @@ func main() {
 	mux.HandleFunc("GET /health", handleHealth)
 
 	// Server configuration
-	puerto := ":8080"
+	port := ":8080"
 	srv := &http.Server{
-		Addr:              puerto,
+		Addr:              port,
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
