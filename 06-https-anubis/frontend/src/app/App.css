@@ -12,7 +12,7 @@ main {
   padding: 0 1rem;
 }
 
-.detail-master {
+.container-options {
   display: grid;
   grid-template-columns: 1fr min-content;
   gap: 1rem;
