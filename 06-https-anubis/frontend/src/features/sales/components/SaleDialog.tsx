@@ -84,7 +84,7 @@ const SaleDialog = ({
         ) : (
           <>
             <div className="flex-1 min-h-0 overflow-auto">
-              <Table>
+              <Table className="sales-dialog-table">
                 <TableHeader>
                   {table.getHeaderGroups().map((headerGroup) => (
                     <TableRow key={headerGroup.id}>

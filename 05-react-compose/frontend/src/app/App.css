@@ -27,14 +27,14 @@ main {
     padding-inline: 0.5rem;
   }
 
-  > thead > tr,
-  > tbody > tr {
+  thead tr,
+  tbody tr {
     display: grid;
     gap: 1rem;
   }
 }
 
-.products-table > thead > tr,
-.products-table > tbody > tr {
+.products-table thead tr,
+.products-table tbody tr {
   grid-template-columns: 2fr 3fr 2fr 2fr 2fr;
 }

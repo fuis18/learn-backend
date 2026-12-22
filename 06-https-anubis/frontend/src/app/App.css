@@ -20,7 +20,8 @@ main {
 
 .registry-table,
 .products-table,
-.sales-table {
+.sales-table,
+.sales-dialog-table {
   thead th,
   tbody td {
     justify-items: start;
@@ -29,24 +30,29 @@ main {
     padding-inline: 0.5rem;
   }
 
-  > thead > tr,
-  > tbody > tr {
+  thead tr,
+  tbody tr {
     display: grid;
     gap: 1rem;
   }
 }
 
-.registry-table > thead > tr,
-.registry-table > tbody > tr {
+.registry-table thead tr,
+.registry-table tbody tr {
   grid-template-columns: min-content 2fr 3fr 3fr 2fr 2fr;
 }
 
-.products-table > thead > tr,
-.products-table > tbody > tr {
+.products-table thead tr,
+.products-table tbody tr {
   grid-template-columns: 2fr 3fr 2fr 2fr 2fr;
 }
 
-.sales-table > thead > tr,
-.sales-table > tbody > tr {
+.sales-table thead tr,
+.sales-table tbody tr {
   grid-template-columns: 1fr 2fr 2fr 1fr 1fr;
+}
+
+.sales-dialog-table thead tr,
+.sales-dialog-table tbody tr {
+  grid-template-columns: 2fr 3fr 2fr 2fr 2fr;
 }
