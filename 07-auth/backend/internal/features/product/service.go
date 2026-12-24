@@ -2,6 +2,7 @@ package product
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"regexp"
 	"strings"
@@ -13,6 +14,10 @@ import (
 
 // digitsOnly matches a barcode value (numeric content, leading zeros allowed).
 var digitsOnly = regexp.MustCompile(`^[0-9]+$`)
+
+// maxImportRows caps one POST /api/products/import: the whole batch runs
+// in a single transaction, so the file must stay bounded.
+const maxImportRows = 1000
 
 // Service holds the product business rules. It knows validation, the
 // request-scoped logger and the business metrics, but neither net/http
@@ -77,12 +82,149 @@ func (s *Service) Create(ctx context.Context, in Product) (Product, error) {
 	return p, nil
 }
 
+// Import validates every row of the file, decides per row whether it
+// creates a product, updates one or changes nothing, and writes the whole
+// batch as a single repository transaction. Nothing is written when any
+// row is invalid or conflicts: the import is all or nothing.
+func (s *Service) Import(ctx context.Context, items []ImportItem) (ImportResult, error) {
+	if len(items) == 0 {
+		return ImportResult{}, apperr.Invalid("items must contain at least one row")
+	}
+	if len(items) > maxImportRows {
+		return ImportResult{}, apperr.Invalid(
+			fmt.Sprintf("too many rows: %d (max %d)", len(items), maxImportRows))
+	}
+
+	// 1) Every row must be well formed before anything else is checked:
+	// one bad row fails the import, so all the problems are reported at
+	// once with their row number (1-based, the file header not counted).
+	var problems []string
+	codes := make([]string, 0, len(items)) // unique, in row order
+	names := make([]string, 0, len(items)) // unique, in row order
+	seenCodes := make(map[string]int, len(items))
+	seenNames := make(map[string]bool, len(items))
+	for i, it := range items {
+		row := i + 1
+		stock := 0
+		if it.Stock != nil {
+			stock = *it.Stock
+		}
+		if msg := validate(Product{Code: it.Code, Name: it.Name, Price: it.Price, Stock: stock}); msg != "" {
+			problems = append(problems, fmt.Sprintf("row %d: %s", row, msg))
+			continue
+		}
+		if it.Code != "" {
+			if prev, dup := seenCodes[it.Code]; dup {
+				problems = append(problems,
+					fmt.Sprintf("row %d: code %s already used by row %d", row, it.Code, prev))
+				continue
+			}
+			seenCodes[it.Code] = row
+			codes = append(codes, it.Code)
+		}
+		if !seenNames[it.Name] {
+			seenNames[it.Name] = true
+			names = append(names, it.Name)
+		}
+	}
+	if len(problems) > 0 {
+		return ImportResult{}, apperr.Invalid(strings.Join(problems, "; "))
+	}
+
+	// 2) One query for the codes of the file and one for its names: the
+	// rest of the import is decided in memory.
+	existing, err := s.repo.GetByCodes(ctx, codes)
+	if err != nil {
+		return ImportResult{}, err
+	}
+	taken, err := s.repo.NamesTaken(ctx, names)
+	if err != nil {
+		return ImportResult{}, err
+	}
+
+	// Products matched by code belong to the batch: their current names
+	// are free to move, so they never block another row of the file.
+	batchIDs := make(map[int]bool, len(existing))
+	for _, p := range existing {
+		batchIDs[p.ID] = true
+	}
+
+	// 3) Diff every row against the stored product. A name conflict is
+	// either a name another product (outside the batch) already owns or
+	// the same name twice inside the file; both fail the whole import.
+	var conflicts []string
+	creates := make([]Product, 0, len(items))
+	updates := make([]importUpdate, 0, len(items))
+	seenRowNames := make(map[string]int, len(items))
+	skipped := 0
+	for i, it := range items {
+		row := i + 1
+		if prev, dup := seenRowNames[strings.ToLower(it.Name)]; dup {
+			conflicts = append(conflicts,
+				fmt.Sprintf("row %d: name %q already used by row %d", row, it.Name, prev))
+			continue
+		}
+		seenRowNames[strings.ToLower(it.Name)] = row
+		if id, ok := taken[it.Name]; ok && !batchIDs[id] {
+			conflicts = append(conflicts, fmt.Sprintf("row %d: name already exists", row))
+			continue
+		}
+
+		ex, exists := existing[it.Code] // "" never matches: lookups are by code value
+		if !exists {
+			stock := 0
+			if it.Stock != nil {
+				stock = *it.Stock
+			}
+			creates = append(creates,
+				Product{Code: it.Code, Name: it.Name, Price: it.Price, Stock: stock})
+			continue
+		}
+		sameName := ex.Name == it.Name
+		samePrice := ex.Price == it.Price
+		sameStock := it.Stock == nil || ex.Stock == *it.Stock
+		if sameName && samePrice && sameStock {
+			skipped++
+			continue
+		}
+		updates = append(updates,
+			importUpdate{ID: ex.ID, Name: it.Name, Price: it.Price, Stock: it.Stock})
+	}
+	if len(conflicts) > 0 {
+		return ImportResult{}, apperr.Conflict(strings.Join(conflicts, "; "))
+	}
+
+	// 4) Write everything in one transaction (no-op when the file only
+	// repeats what the database already stores).
+	if len(creates) > 0 || len(updates) > 0 {
+		if err := s.repo.BulkImport(ctx, creates, updates); err != nil {
+			return ImportResult{}, err
+		}
+	}
+
+	result := ImportResult{Imported: len(creates), Updated: len(updates), Skipped: skipped}
+
+	// Audit trail: one line per file instead of one per row.
+	logger.From(ctx).Info("products imported",
+		slog.Int("imported", result.Imported),
+		slog.Int("updated", result.Updated),
+		slog.Int("skipped", result.Skipped),
+	)
+
+	// Business metric: products_created_total counts imported rows too.
+	if result.Imported > 0 {
+		metrics.ProductsCreated.Add(float64(result.Imported))
+	}
+
+	return result, nil
+}
+
 // Update validates the patch (each field present is checked on its own,
 // and at least one field must be sent) and applies it.
 func (s *Service) Update(ctx context.Context, id int, patch ProductPatch) (Product, error) {
 	// The checks run in the order the API documents them: a missing name
 	// is reported before the uniqueness check, which is reported before
-	// price and code.
+	// price, code and stock.
 	if v := patch.Name; v != nil {
 		if strings.TrimSpace(*v) == "" {
 			return Product{}, apperr.Invalid("name is required")
@@ -101,8 +243,11 @@ func (s *Service) Update(ctx context.Context, id int, patch ProductPatch) (Produ
 	if v := patch.Code; v != nil && !digitsOnly.MatchString(*v) {
 		return Product{}, apperr.Invalid("code must contain only digits")
 	}
-	if patch.Name == nil && patch.Price == nil && patch.Code == nil {
-		return Product{}, apperr.Invalid("no fields to update (send code, name and/or price)")
+	if v := patch.Stock; v != nil && *v < 0 {
+		return Product{}, apperr.Invalid("stock must be >= 0")
+	}
+	if patch.Name == nil && patch.Price == nil && patch.Code == nil && patch.Stock == nil {
+		return Product{}, apperr.Invalid("no fields to update (send code, name, price and/or stock)")
 	}
 
 	p, err := s.repo.Update(ctx, id, patch)
@@ -143,6 +288,9 @@ func validate(p Product) string {
 	}
 	if p.Price < 0 {
 		return "price must be >= 0"
+	}
+	if p.Stock < 0 {
+		return "stock must be >= 0"
 	}
 	return ""
 }

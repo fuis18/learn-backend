@@ -11,10 +11,14 @@ package logger
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"os"
 	"strings"
 )
+
+// Output is where Setup writes the logs (stdout by default); tests redirect it.
+var Output io.Writer = os.Stdout
 
 // loggerKey is an unexported context key: no other package can collide with it.
 type loggerKey struct{}
@@ -42,11 +46,11 @@ func Setup() *slog.Logger {
 	var handler slog.Handler
 	switch format {
 	case "json":
-		handler = slog.NewJSONHandler(os.Stdout, opts)
+		handler = slog.NewJSONHandler(Output, opts)
 	case "text":
-		handler = slog.NewTextHandler(os.Stdout, opts)
+		handler = slog.NewTextHandler(Output, opts)
 	default:
-		handler = slog.NewTextHandler(os.Stdout, opts)
+		handler = slog.NewTextHandler(Output, opts)
 	}
 
 	l := slog.New(handler)

@@ -7,12 +7,14 @@
 package product
 
 // Product is a catalog item. Code is the barcode: digits only, generated
-// by the database sequence when the client does not send one.
+// by the database sequence when the client does not send one. Stock is how
+// many units are available to sell (the database defaults it to 0).
 type Product struct {
 	ID    int     `json:"id"`
 	Code  string  `json:"code"`
 	Name  string  `json:"name"`
 	Price float64 `json:"price"`
+	Stock int     `json:"stock"`
 }
 
 // ProductPatch is the body of PATCH /api/products: a pointer per field so
@@ -22,6 +24,34 @@ type ProductPatch struct {
 	Code  *string  `json:"code,omitempty"`
 	Name  *string  `json:"name,omitempty"`
 	Price *float64 `json:"price,omitempty"`
+	Stock *int     `json:"stock,omitempty"`
+}
+
+// ImportItem is one row of POST /api/products/import: the parsed file row
+// sent in bulk. Stock is a pointer so an absent stock column can be told
+// apart from an explicit 0: nil keeps the stock of an existing product
+// untouched and starts a new one at the database default (0). An empty
+// Code asks the database to generate one, the same as Create.
+type ImportItem struct {
+	Code  string  `json:"code"`
+	Name  string  `json:"name"`
+	Price float64 `json:"price"`
+	Stock *int    `json:"stock,omitempty"`
+}
+
+// ImportRequest is the body of POST /api/products/import: the items wrap
+// in an object so the shape can grow without breaking old clients.
+type ImportRequest struct {
+	Items []ImportItem `json:"items"`
+}
+
+// ImportResult is the answer of POST /api/products/import: how many rows
+// were created, how many existing products changed and how many were
+// omitted because the stored row already matched the file.
+type ImportResult struct {
+	Imported int `json:"imported"`
+	Updated  int `json:"updated"`
+	Skipped  int `json:"skipped"`
 }
 
 // ListFilter is the lookup input of GET /api/products. The handler fills it

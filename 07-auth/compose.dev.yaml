@@ -7,15 +7,16 @@
 # (A HEALTHCHECK in the Containerfile is not an option: podman builds OCI
 # images by default and silently ignores HEALTHCHECK in that format.)
 #
-# Usage (only what you ask for starts, plus its dependencies):
+# Usage (profiles: only the selected profile starts, plus dependencies):
 #
-#   podman-compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml up -d frontend backend-dev
+#   podman-compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml up -d
 #     -> postgres -> backend-dev(air) -> vite        SPA on http://localhost:5173
-#   podman-compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml up -d backend-dev prometheus
-#     -> postgres -> backend-dev(air) -> prometheus  hack on Go with live metrics
+#   podman-compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml --profile metrics up -d
+#     -> postgres -> backend-dev(air) -> vite + prometheus  hack on Go with live metrics
 #
-# Ask for services by name: a bare `up -d` would also start the production
-# `backend`, `nginx` and `anubis` services declared in compose.yaml.
+# .env.dev sets COMPOSE_PROFILES=dev, so the dev stack is default with that
+# env file and the production services (profile `prod`) stay out. Add
+# `--profile metrics` only when you want Prometheus.
 #
 # NEVER omit `--env-file .env.dev`: podman-compose loads `.env` implicitly, and
 # that file holds the production secrets and PGDATA_VOLUME.
@@ -25,6 +26,7 @@
 # would silently pick it up too.
 services:
   frontend:
+    profiles: [dev]
     image: docker.io/library/node:24-alpine
     container_name: learn-backend-07-frontend-dev
     working_dir: /app
@@ -53,6 +55,7 @@ services:
         condition: service_healthy
 
   backend-dev:
+    profiles: [dev]
     # Dev variant of the backend: golang toolchain + air instead of the
     # from-scratch production image. It is a service of its own rather than
     # an override of `backend`, so it can run side by side with prod:
@@ -79,7 +82,11 @@ services:
       SESSION_TTL: ${SESSION_TTL:-168h}
       LOG_FORMAT: json
       LOG_LEVEL: debug
-    networks: [internal]
+    networks:
+      internal:
+        # DNS alias so Prometheus (prometheus.yml scrapes backend:8080) hits
+        # the dev backend: in the dev stack the prod `backend` is not running.
+        aliases: [backend]
     depends_on:
       postgres:
         condition: service_healthy

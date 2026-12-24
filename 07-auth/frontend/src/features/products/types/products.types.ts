@@ -14,12 +14,32 @@ export interface Product {
   code: string;
   name: string;
   price: number;
+  stock: number;
 }
 
 export interface CreateProduct {
   code?: string;
   name: string;
   price: number;
+  stock: number;
+}
+
+/* ---------- Bulk import (POST /api/products/import) ---------- */
+
+/** One parsed file row sent to the import endpoint. */
+export interface ImportItem {
+  code: string;
+  name: string;
+  price: number;
+  /** null → keep the stock of an existing product, 0 for a new one. */
+  stock: number | null;
+}
+
+/** Counts returned by the import endpoint (all or nothing). */
+export interface ImportResult {
+  imported: number;
+  updated: number;
+  skipped: number;
 }
 
 /* ---------- Validation ---------- */
@@ -32,6 +52,7 @@ export const productSchema = z.object({
   code: optionalCode,
   name: z.string().min(3, "Invalid name").max(30, "Maximum 30 characters"),
   price: z.coerce.number().positive("Invalid price"),
+  stock: z.coerce.number().int("Invalid stock").nonnegative("Invalid stock"),
 });
 
 export type ProductFormInput = z.input<typeof productSchema>;

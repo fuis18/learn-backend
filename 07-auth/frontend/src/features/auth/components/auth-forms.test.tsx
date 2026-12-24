@@ -91,7 +91,7 @@ describe("SignupForm", () => {
     const browser = userEvent.setup();
     renderWithProviders(<SignupForm />, { route: "/register" });
 
-    await browser.type(screen.getByLabelText("Full Name"), "Ada Lovelace");
+    await browser.type(screen.getByLabelText("Username"), "Ada Lovelace");
     await browser.type(screen.getByLabelText("Email"), "ada@example.com");
     await browser.type(screen.getByLabelText("Password"), "password123");
     await browser.type(
@@ -115,7 +115,7 @@ describe("SignupForm", () => {
       { route: "/register" },
     );
 
-    await browser.type(screen.getByLabelText("Full Name"), "  Ada Lovelace  ");
+    await browser.type(screen.getByLabelText("Username"), "  Ada Lovelace  ");
     await browser.type(screen.getByLabelText("Email"), "ada@example.com");
     await browser.type(screen.getByLabelText("Password"), "password123");
     await browser.type(
@@ -141,7 +141,7 @@ describe("SignupForm", () => {
     const browser = userEvent.setup();
     renderWithProviders(<SignupForm />, { route: "/register" });
 
-    await browser.type(screen.getByLabelText("Full Name"), "Ada Lovelace");
+    await browser.type(screen.getByLabelText("Username"), "Ada Lovelace");
     await browser.type(screen.getByLabelText("Email"), "ada@example.com");
     await browser.type(screen.getByLabelText("Password"), "password123");
     await browser.type(

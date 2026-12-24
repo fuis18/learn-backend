@@ -177,6 +177,8 @@ product_a_code: jsonpath "$.code"
 [Asserts]
 jsonpath "$.name" == "HURL Test Cola"
 jsonpath "$.price" == 3.5
+# stock defaults to 0 when not sent
+jsonpath "$.stock" == 0
 jsonpath "$.code" matches "^[0-9]+$"
 header "Location" matches "^/api/products/[0-9]+$"
 
@@ -240,6 +242,13 @@ POST https://localhost/api/products
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "price must be >= 0"
+
+# negative stock.
+POST https://localhost/api/products
+{"name": "HURL Test Bad Stock", "price": 1, "stock": -1}
+HTTP 400
+[Asserts]
+jsonpath "$.error" == "stock must be >= 0"
 
 # duplicate name (the check is case-insensitive).
 POST https://localhost/api/products
@@ -356,6 +365,15 @@ jsonpath "$.price" == 4.25
 jsonpath "$.code" == "7777"
 jsonpath "$.name" == "HURL Test Inca"
 
+# Update only the stock: the other fields come back unchanged.
+PATCH https://localhost/api/products/{{product_b_id}}
+{"stock": 10}
+HTTP 200
+[Asserts]
+jsonpath "$.stock" == 10
+jsonpath "$.price" == 4.25
+jsonpath "$.code" == "7777"
+
 # Keeping its own name is allowed (the product excludes itself from the
 # duplicate-name check).
 PATCH https://localhost/api/products/{{product_b_id}}
@@ -369,7 +387,7 @@ PATCH https://localhost/api/products/{{product_b_id}}
 {}
 HTTP 400
 [Asserts]
-jsonpath "$.error" == "no fields to update (send code, name and/or price)"
+jsonpath "$.error" == "no fields to update (send code, name, price and/or stock)"
 
 # Another product already uses that name.
 PATCH https://localhost/api/products/{{product_b_id}}
@@ -410,6 +428,15 @@ jsonpath "$.error" == "product not found"
 # 8. Sales - create
 # ------------------------------------------------------------------------------
 
+# Give product A stock to sell: creating a sale subtracts the sold quantity
+# from products.stock and rejects the whole sale when it is not enough.
+# (Product B already has 10 units from the stock PATCH in section 7.)
+PATCH https://localhost/api/products/{{product_a_id}}
+{"stock": 5}
+HTTP 200
+[Asserts]
+jsonpath "$.stock" == 5
+
 # The body total (999) is advisory only: the server recomputes it from the
 # items, 2 x 1.5 + 3 x 0.1 = 3.3, rounded to two decimals.
 POST https://localhost/api/sales
@@ -427,6 +454,18 @@ sale_id: jsonpath "$.id"
 jsonpath "$.total" == 3.3
 jsonpath "$.date" matches "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}$"
 header "Location" matches "^/api/sales/[0-9]+$"
+
+# The sale subtracted the sold units from the stock:
+# product A: 5 - 2 = 3 and product B: 10 - 3 = 7.
+GET https://localhost/api/products/{{product_a_id}}
+HTTP 200
+[Asserts]
+jsonpath "$.stock" == 3
+
+GET https://localhost/api/products/{{product_b_id}}
+HTTP 200
+[Asserts]
+jsonpath "$.stock" == 7
 
 # ------------------------------------------------------------------------------
 # 9. Sales - create validation errors
@@ -494,6 +533,20 @@ POST https://localhost/api/sales
 HTTP 400
 [Asserts]
 jsonpath "$.error" startsWith "invalid JSON body"
+
+# Not enough stock: the whole sale is rejected with 409 (product A only has
+# 3 units left after the sale in section 8).
+POST https://localhost/api/sales
+{"items": [{"product_id": {{product_a_id}}, "quantity": 4, "price": 1.5}]}
+HTTP 409
+[Asserts]
+jsonpath "$.error" == "insufficient stock for product 'HURL Test Cola': requested 4, available 3"
+
+# The rejected sale left the stock untouched.
+GET https://localhost/api/products/{{product_a_id}}
+HTTP 200
+[Asserts]
+jsonpath "$.stock" == 3
 
 # ------------------------------------------------------------------------------
 # 10. Sales - list, pagination and date/time filters

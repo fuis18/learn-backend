@@ -48,6 +48,8 @@ func routes(mux *http.ServeMux, h *handlers) {
 	// API: products CRUD (JSON) — session required
 	mux.Handle("GET /api/products", require(h.products.List))
 	mux.Handle("POST /api/products", require(h.products.Create))
+	// Literal segment before {id}: the import is not a product id.
+	mux.Handle("POST /api/products/import", require(h.products.Import))
 	mux.Handle("GET /api/products/{id}", require(h.products.Get))
 	mux.Handle("PATCH /api/products/{id}", require(h.products.Update))
 	mux.Handle("DELETE /api/products/{id}", require(h.products.Delete))

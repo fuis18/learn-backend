@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"auth/internal/platform/apperr"
 	"auth/internal/platform/db"
@@ -26,11 +25,11 @@ const saleItemColumns = `si.id, si.sale_id, si.product_id, si.quantity,
 // owns the transactions, the dynamic WHERE clauses and the translation of
 // constraint violations into *apperr.Error, and it never sees net/http.
 type Repository struct {
-	pool *pgxpool.Pool
+	pool db.PgxPool
 }
 
 // NewRepository binds the repository to the shared connection pool.
-func NewRepository(pool *pgxpool.Pool) *Repository {
+func NewRepository(pool db.PgxPool) *Repository {
 	return &Repository{pool: pool}
 }
 
@@ -230,8 +229,11 @@ func (r *Repository) ExistingProductIDs(ctx context.Context, ids []int32) (map[i
 	return found, nil
 }
 
-// Create writes the sale header and its lines in a single transaction: a
-// partial sale must never be visible.
+// Create writes the sale header, its lines and the stock subtraction in a
+// single transaction: a partial sale must never be visible. It also locks
+// the referenced product rows and rejects the sale up front when any line
+// asks for more units than the product has, so two concurrent sales cannot
+// drain the same stock twice.
 func (r *Repository) Create(ctx context.Context, total float64, items []CreateSaleItem) (Sale, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -239,6 +241,54 @@ func (r *Repository) Create(ctx context.Context, total float64, items []CreateSa
 	}
 	// Rollback after Commit answers ErrTxClosed, which is ignored here.
 	defer func() { _ = tx.Rollback(ctx) }()
+
+	prodIDs := make([]int32, 0, len(items))
+	for _, it := range items {
+		prodIDs = append(prodIDs, int32(it.ProductID))
+	}
+
+	// Lock every referenced product row and read its stock before writing
+	// anything: FOR UPDATE stops two concurrent sales from draining the same
+	// stock between this check and the UPDATE at the bottom of the loop, and
+	// ORDER BY id gives every transaction the same lock order (no deadlocks).
+	stockRows, err := tx.Query(ctx,
+		`SELECT id, name, stock FROM products WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE`, prodIDs)
+	if err != nil {
+		return Sale{}, apperr.Internal("lock products", err)
+	}
+	type productStock struct {
+		name  string
+		stock int
+	}
+	stocks := make(map[int]productStock, len(prodIDs))
+	for stockRows.Next() {
+		var id int
+		var ps productStock
+		if err := stockRows.Scan(&id, &ps.name, &ps.stock); err != nil {
+			stockRows.Close()
+			return Sale{}, apperr.Internal("scan product stock", err)
+		}
+		stocks[id] = ps
+	}
+	stockRows.Close()
+	if err := stockRows.Err(); err != nil {
+		return Sale{}, apperr.Internal("iterate product stock", err)
+	}
+
+	// Not enough stock rejects the whole sale: report every offending line.
+	// The message is built here, next to the locked rows, because only this
+	// transaction sees them — the service never handles stock levels.
+	var problems []string
+	for _, it := range items {
+		if ps, ok := stocks[it.ProductID]; ok && it.Quantity > ps.stock {
+			problems = append(problems, fmt.Sprintf(
+				"insufficient stock for product '%s': requested %d, available %d",
+				ps.name, it.Quantity, ps.stock))
+		}
+	}
+	if len(problems) > 0 {
+		return Sale{}, apperr.Conflict(strings.Join(problems, "; "))
+	}
 
 	var sale Sale
 	if err := tx.QueryRow(ctx,
@@ -254,6 +304,21 @@ func (r *Repository) Create(ctx context.Context, total float64, items []CreateSa
 			 VALUES ($1, $2, $3, $4)`,
 			sale.ID, it.ProductID, it.Quantity, it.Price); err != nil {
 			return Sale{}, apperr.Internal("insert sale item", err)
+		}
+
+		// The backend subtracts the sold units from the product stock. The
+		// `stock >= $2` guard cannot fail thanks to the locked check above, but
+		// keeps the invariant explicit at the write site anyway.
+		tag, err := tx.Exec(ctx,
+			`UPDATE products SET stock = stock - $2 WHERE id = $1 AND stock >= $2`,
+			it.ProductID, it.Quantity)
+		if err != nil {
+			return Sale{}, apperr.Internal("subtract product stock", err)
+		}
+		if tag.RowsAffected() == 0 {
+			ps := stocks[it.ProductID]
+			return Sale{}, apperr.Conflict(
+				fmt.Sprintf("insufficient stock for product '%s'", ps.name))
 		}
 	}
 

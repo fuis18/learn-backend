@@ -67,33 +67,33 @@ Registered in `backend/internal/api/routes.go`. Errors: `{"error": "..."}` mappe
 
 ### Public
 
-| Method | Route                 | Description                                                                    |
-| ------ | --------------------- | ------------------------------------------------------------------------------ |
-| GET    | `/metrics`            | Prometheus exposition; internal network only, never proxied by Nginx           |
-| GET    | `/health`             | PostgreSQL ping (300 ms) → `200` `{"status":"ok",...}` / `503` down            |
-| GET    | `/api/health`         | Same handler under `/api`                                                      |
-| POST   | `/api/auth/register`  | Validate (username ≤80, email, password 8–128) → argon2id hash → `201` + session cookie; `409` duplicate email |
-| POST   | `/api/auth/login`     | `200` + session cookie; `401` generic `invalid email or password` (timing equalizer: dummy hash for unknown emails) |
-| POST   | `/api/auth/logout`    | Deletes the server-side session, clears the cookie (`Max-Age=0`) → `204`       |
+| Method | Route                | Description                                                                                                         |
+| ------ | -------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/metrics`           | Prometheus exposition; internal network only, never proxied by Nginx                                                |
+| GET    | `/health`            | PostgreSQL ping (300 ms) → `200` `{"status":"ok",...}` / `503` down                                                 |
+| GET    | `/api/health`        | Same handler under `/api`                                                                                           |
+| POST   | `/api/auth/register` | Validate (username ≤80, email, password 8–128) → argon2id hash → `201` + session cookie; `409` duplicate email      |
+| POST   | `/api/auth/login`    | `200` + session cookie; `401` generic `invalid email or password` (timing equalizer: dummy hash for unknown emails) |
+| POST   | `/api/auth/logout`   | Deletes the server-side session, clears the cookie (`Max-Age=0`) → `204`                                            |
 
 ### Session-protected (`RequireAuth`, no cookie → `401`)
 
-| Method | Route                        | Description                                                                 |
-| ------ | ---------------------------- | --------------------------------------------------------------------------- |
-| GET    | `/api/auth/me`               | Current user → `200` / `401`                                               |
-| GET    | `/api/products`              | List; filters `?code=` (digits), `?name=` (exact, ci), `?like=` (ci, max 20) |
-| POST   | `/api/products`              | Create → `201` + `Location`; `code` optional (sequence)                     |
-| GET    | `/api/products/{id}`         | Detail → `200` / `400` bad id / `404`                                       |
-| PATCH  | `/api/products/{id}`         | Partial update of `code`/`name`/`price`                                     |
-| DELETE | `/api/products/{id}`         | Delete → `204`; `409` when the product has sales                            |
-| GET    | `/api/sales`                 | Paginated list → `200 {items, count, total, reportedIds}` (`total` excludes reported sales). Params: `limit` 1–100, `offset`, `from`/`to` (`YYYY-MM-DD`), `timeFrom`/`timeTo` (`HH:MM`), always in pairs |
-| POST   | `/api/sales`                 | Create → `201`; server recomputes `total`; single transaction (sale + items) |
-| GET    | `/api/sales/export`          | All sales + items matching the filter, no pagination → `200 {sales, items}`  |
-| GET    | `/api/sales/{id}/items`      | Lines joined with products → `200` / `404`                                  |
-| POST   | `/api/sales/{id}/report`     | Report → `201`; `409` already reported                                      |
-| GET    | `/api/sales/{id}/report`     | Report → `200` / `404`                                                      |
-| DELETE | `/api/sales/{id}/report`     | Cancel → `204` / `404`                                                      |
-| DELETE | `/api/sales/{id}`            | Delete → `204` (items + report cascade)                                     |
+| Method | Route                    | Description                                                                                                                                                                                              |
+| ------ | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/auth/me`           | Current user → `200` / `401`                                                                                                                                                                             |
+| GET    | `/api/products`          | List; filters `?code=` (digits), `?name=` (exact, ci), `?like=` (ci, max 20)                                                                                                                             |
+| POST   | `/api/products`          | Create → `201` + `Location`; `code` optional (sequence)                                                                                                                                                  |
+| GET    | `/api/products/{id}`     | Detail → `200` / `400` bad id / `404`                                                                                                                                                                    |
+| PATCH  | `/api/products/{id}`     | Partial update of `code`/`name`/`price`                                                                                                                                                                  |
+| DELETE | `/api/products/{id}`     | Delete → `204`; `409` when the product has sales                                                                                                                                                         |
+| GET    | `/api/sales`             | Paginated list → `200 {items, count, total, reportedIds}` (`total` excludes reported sales). Params: `limit` 1–100, `offset`, `from`/`to` (`YYYY-MM-DD`), `timeFrom`/`timeTo` (`HH:MM`), always in pairs |
+| POST   | `/api/sales`             | Create → `201`; server recomputes `total`; single transaction (sale + items)                                                                                                                             |
+| GET    | `/api/sales/export`      | All sales + items matching the filter, no pagination → `200 {sales, items}`                                                                                                                              |
+| GET    | `/api/sales/{id}/items`  | Lines joined with products → `200` / `404`                                                                                                                                                               |
+| POST   | `/api/sales/{id}/report` | Report → `201`; `409` already reported                                                                                                                                                                   |
+| GET    | `/api/sales/{id}/report` | Report → `200` / `404`                                                                                                                                                                                   |
+| DELETE | `/api/sales/{id}/report` | Cancel → `204` / `404`                                                                                                                                                                                   |
+| DELETE | `/api/sales/{id}`        | Delete → `204` (items + report cascade)                                                                                                                                                                  |
 
 ### Auth security model
 
@@ -112,21 +112,19 @@ DB_PASSWORD=PasswordSecure123app
 DB_NAME=app
 PGDATA_VOLUME=learn-backend-07-pgdata
 SESSION_TTL=168h
+COMPOSE_PROFILES=prod
 ```
-
-| Variable          | Value                    | Description                                                                  |
-| ----------------- | ------------------------ | ---------------------------------------------------------------------------- |
-| `DB_USER`         | `app`                    | PostgreSQL role → `POSTGRES_USER`, backend DSN user                          |
-| `DB_PASSWORD`     | `PasswordSecure123app`   | DB password (fixture; applied by PostgreSQL only on first volume init)        |
-| `DB_NAME`         | `app`                    | Database name → `POSTGRES_DB`                                                |
-| `PGDATA_VOLUME`   | `learn-backend-07-pgdata`| Explicit volume name — keeps prod and dev databases isolated                 |
-| `SESSION_TTL`     | `168h`                   | Session lifetime (Go duration, default also `168h`)                          |
 
 ### `.env.dev` (development overlay)
 
-Same variables with `DB_USER=fuis18` and `PGDATA_VOLUME=learn-backend-07-pgdata-dev`. The dev stack runs over plain `http://localhost:5173`, so the cookie is not `Secure` there.
+Same variables with `DB_USER=fuis18` and `PGDATA_VOLUME=learn-backend-07-pgdata-dev`.
+The dev stack runs over plain `http://localhost:5173`, so the cookie is not `Secure` there.
 
-**Rules:** the dev stack must pass `--env-file .env.dev` explicitly (otherwise Compose loads `.env`); Compose fails fast with `${VAR:?...}`; `.env.local` is git-ignored for real secrets; the host `go run .` loads only `.env.dev`.
+**Rules:**
+
+1. The dev stack must pass `--env-file .env.dev` explicitly (otherwise Compose loads `.env`).
+2. Compose fails fast with `${VAR:?...}`.
+3. `.env.local` is git-ignored for real secrets; the host `go run .` loads only `.env.dev`.
 
 Also set by Compose: backend `DB_HOST=postgres`, `DB_PORT=5432`, `DB_SSLMODE=disable`, `SESSION_COOKIE_SECURE=true` (prod), `LOG_FORMAT=json`, `LOG_LEVEL=debug`; frontend `API_PROXY_TARGET`.
 
@@ -161,35 +159,35 @@ Migrations embedded (`//go:embed`), applied alphabetically, one transaction per 
 
 ### `001_create_users.sql`
 
-| Column          | Type           | Notes                                    |
-| --------------- | -------------- | ---------------------------------------- |
-| `id`            | `BIGINT IDENTITY` | `PRIMARY KEY`                         |
-| `username`      | `TEXT`         | `NOT NULL`                               |
-| `email`         | `TEXT`         | `NOT NULL`, `UNIQUE`                     |
-| `password_hash` | `TEXT`         | `NOT NULL` (argon2id PHC)                |
-| `created_at`    | `TIMESTAMPTZ`  | `NOT NULL`, `DEFAULT now()`              |
+| Column          | Type              | Notes                       |
+| --------------- | ----------------- | --------------------------- |
+| `id`            | `BIGINT IDENTITY` | `PRIMARY KEY`               |
+| `username`      | `TEXT`            | `NOT NULL`                  |
+| `email`         | `TEXT`            | `NOT NULL`, `UNIQUE`        |
+| `password_hash` | `TEXT`            | `NOT NULL` (argon2id PHC)   |
+| `created_at`    | `TIMESTAMPTZ`     | `NOT NULL`, `DEFAULT now()` |
 
 - Unique index `users_email_lower_key ON users (lower(email))` — case-insensitive uniqueness.
 
 ### `002_create_sessions.sql`
 
-| Column        | Type           | Notes                                                  |
-| ------------- | -------------- | ------------------------------------------------------ |
-| `token_hash`  | `BYTEA`        | `PRIMARY KEY` — SHA-256 of the opaque cookie token      |
-| `user_id`     | `BIGINT`       | `NOT NULL`, FK → `users(id)` `ON DELETE CASCADE`        |
-| `created_at`  | `TIMESTAMPTZ`  | `NOT NULL`, `DEFAULT NOW()`                            |
-| `expires_at`  | `TIMESTAMPTZ`  | `NOT NULL`                                             |
+| Column       | Type          | Notes                                              |
+| ------------ | ------------- | -------------------------------------------------- |
+| `token_hash` | `BYTEA`       | `PRIMARY KEY` — SHA-256 of the opaque cookie token |
+| `user_id`    | `BIGINT`      | `NOT NULL`, FK → `users(id)` `ON DELETE CASCADE`   |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL`, `DEFAULT NOW()`                        |
+| `expires_at` | `TIMESTAMPTZ` | `NOT NULL`                                         |
 
 - Indexes on `sessions(user_id)` and `sessions(expires_at)` (expiry cleanup).
 
 ### `003_create_products.sql`
 
-| Column  | Type            | Notes                                                       |
-| ------- | --------------- | ----------------------------------------------------------- |
-| `id`    | `SERIAL`        | `PRIMARY KEY`                                               |
+| Column  | Type            | Notes                                                                                      |
+| ------- | --------------- | ------------------------------------------------------------------------------------------ |
+| `id`    | `SERIAL`        | `PRIMARY KEY`                                                                              |
 | `code`  | `TEXT`          | `NOT NULL`, `DEFAULT (nextval('products_code_seq'))::text`, `UNIQUE` (`products_code_key`) |
-| `name`  | `TEXT`          | `NOT NULL`; index `products_name_idx ON (lower(name))` (non-unique) |
-| `price` | `NUMERIC(10,2)` | `NOT NULL`, `DEFAULT 0`                                     |
+| `name`  | `TEXT`          | `NOT NULL`; index `products_name_idx ON (lower(name))` (non-unique)                        |
+| `price` | `NUMERIC(10,2)` | `NOT NULL`, `DEFAULT 0`                                                                    |
 
 ### `004_create_sales.sql`
 
@@ -199,12 +197,12 @@ Migrations embedded (`//go:embed`), applied alphabetically, one transaction per 
 
 ### `005_create_sale_reports.sql`
 
-| Column        | Type           | Notes                                                 |
-| ------------- | -------------- | ----------------------------------------------------- |
-| `id`          | `BIGINT IDENTITY` | `PRIMARY KEY`                                      |
-| `sale_id`     | `BIGINT`       | `NOT NULL`, `UNIQUE` (one report per sale), FK → `sales` `ON DELETE CASCADE` |
-| `reason`      | `TEXT`         | `NOT NULL`                                            |
-| `reported_at` | `TIMESTAMPTZ`  | `NOT NULL`, `DEFAULT NOW()`                           |
+| Column        | Type              | Notes                                                                        |
+| ------------- | ----------------- | ---------------------------------------------------------------------------- |
+| `id`          | `BIGINT IDENTITY` | `PRIMARY KEY`                                                                |
+| `sale_id`     | `BIGINT`          | `NOT NULL`, `UNIQUE` (one report per sale), FK → `sales` `ON DELETE CASCADE` |
+| `reason`      | `TEXT`            | `NOT NULL`                                                                   |
+| `reported_at` | `TIMESTAMPTZ`     | `NOT NULL`, `DEFAULT NOW()`                                                  |
 
 No views in this phase.
 
@@ -214,26 +212,30 @@ No views in this phase.
 
 Networks: `edge`, `internal`. Volumes: `pgdata` (name from `PGDATA_VOLUME`), `promdata`.
 
-| Service      | Image / build                                          | Ports                | Networks        | Depends on                     |
-| ------------ | ------------------------------------------------------ | -------------------- | --------------- | ------------------------------ |
-| `nginx`      | root `Containerfile` (node build → `nginx:alpine-slim`)| `80:80`, `443:443`   | edge, internal  | `anubis`; mounts `./certs` (ro) |
-| `anubis`     | `ghcr.io/techarohq/anubis:v1.28.2`                     | — (internal `:8923`) | edge, internal  | `backend` (`service_healthy`)  |
-| `backend`    | `golang:1.27-alpine` build → `FROM scratch`            | — (internal 8080)    | internal        | `postgres` (`service_healthy`) |
-| `prometheus` | `prom/prometheus:v3.16.0`                              | `127.0.0.1:9090`     | internal        | 15 d retention, scrapes `backend:8080` |
-| `postgres`   | `postgres:18-alpine`                                   | — (internal 5432)    | internal        | healthcheck `pg_isready`       |
+| Service      | Image / build                                           | Ports                | Networks       | Depends on                             |
+| ------------ | ------------------------------------------------------- | -------------------- | -------------- | -------------------------------------- |
+| `nginx`      | root `Containerfile` (node build → `nginx:alpine-slim`) | `80:80`, `443:443`   | edge, internal | `anubis`; mounts `./certs` (ro)        |
+| `anubis`     | `ghcr.io/techarohq/anubis:v1.28.2`                      | — (internal `:8923`) | edge, internal | `backend` (`service_healthy`)          |
+| `backend`    | `golang:1.27-alpine` build → `FROM scratch`             | — (internal 8080)    | internal       | `postgres` (`service_healthy`)         |
+| `prometheus` | `prom/prometheus:v3.16.0`                               | `127.0.0.1:9090`     | internal       | 15 d retention, scrapes `backend:8080` |
+| `postgres`   | `postgres:18-alpine`                                    | — (internal 5432)    | internal       | healthcheck `pg_isready`               |
 
 ### `compose.dev.yaml` (development overlay)
 
 ```sh
-podman-compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml up frontend backend-dev
+podman-compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml up
+# with Prometheus
+podman-compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml --profile metrics up
 ```
 
-| Service       | Image / build                                | Ports              | Volumes                                             |
-| ------------- | -------------------------------------------- | ------------------ | --------------------------------------------------- |
-| `frontend`    | `node:24-alpine` (`corepack && pnpm dev`)    | `127.0.0.1:5173`   | `./frontend:/app` + `frontend_node_modules`         |
-| `backend-dev` | `Containerfile.dev` (golang + air)           | `127.0.0.1:8080`   | `./backend:/app` + `go_mod_cache`, `go_build_cache` |
+| Service       | Image / build                             | Ports            | Volumes                                             |
+| ------------- | ----------------------------------------- | ---------------- | --------------------------------------------------- |
+| `frontend`    | `node:24-alpine` (`corepack && pnpm dev`) | `127.0.0.1:5173` | `./frontend:/app` + `frontend_node_modules`         |
+| `backend-dev` | `Containerfile.dev` (golang + air)        | `127.0.0.1:8080` | `./backend:/app` + `go_mod_cache`, `go_build_cache` |
 
-Always name the services explicitly: a bare `up -d` would also start the production `backend`/`nginx`/`anubis`.
+Profiles: `prod` runs `nginx`/`anubis`/`backend`, `dev` runs `frontend`/`backend-dev`, `metrics` runs `prometheus`. `postgres` has no profile and starts as a dependency. `backend-dev` has the network alias `backend` so `prometheus.yml` scrapes it in dev too.
+
+The default profile comes from `COMPOSE_PROFILES` in the env file: `.env` sets `prod` (bare `podman-compose up` starts production), `.env.dev` sets `dev`. `metrics` is always opt-in with `--profile metrics`.
 
 ### Request flow
 
@@ -246,18 +248,18 @@ browser → nginx :443 (TLS) → Anubis (PoW) → nginx :8080 (SPA / /api proxy)
 
 ### Go packages (`backend/internal/`)
 
-| Package             | Role                                                                                 |
-| ------------------- | ------------------------------------------------------------------------------------ |
-| `api/`              | `api.go` composition root (repo → service → handler, middleware chain), `routes.go` (all routes) |
-| `features/auth/`    | config (env), handler (`RequireAuth`, cookies), `password.go` (argon2id), `session.go` (token + SHA-256), repository, service (timing-equalizer) |
-| `features/health/`  | ping with 300 ms budget → 200/503                                                     |
-| `features/product/` | handler → service (validation/conflicts) → repository (search limit 20)               |
-| `features/sales/`   | filters, total recompute, reports, transactional create                               |
-| `platform/apperr/`  | `Error{Kind}` → HTTP status mapping                                                   |
-| `platform/db/`      | pgxpool, DSN, `.env.dev` loader, embedded migrations, PG error helpers, query tracer  |
-| `platform/httpx/`   | `WriteJSON`, `ReadJSON` (`DisallowUnknownFields`), `PathID`, `WriteError`             |
-| `platform/logger/`  | `slog` setup, request-scoped logger in context                                        |
-| `platform/middleware/` | `RequestID` → `Logger` → `Recover`                                                 |
-| `platform/metrics/` | `promhttp` handler, `Instrument` RED middleware, business counters, DB pool collector  |
+| Package                | Role                                                                                                                                             |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `api/`                 | `api.go` composition root (repo → service → handler, middleware chain), `routes.go` (all routes)                                                 |
+| `features/auth/`       | config (env), handler (`RequireAuth`, cookies), `password.go` (argon2id), `session.go` (token + SHA-256), repository, service (timing-equalizer) |
+| `features/health/`     | ping with 300 ms budget → 200/503                                                                                                                |
+| `features/product/`    | handler → service (validation/conflicts) → repository (search limit 20)                                                                          |
+| `features/sales/`      | filters, total recompute, reports, transactional create                                                                                          |
+| `platform/apperr/`     | `Error{Kind}` → HTTP status mapping                                                                                                              |
+| `platform/db/`         | pgxpool, DSN, `.env.dev` loader, embedded migrations, PG error helpers, query tracer                                                             |
+| `platform/httpx/`      | `WriteJSON`, `ReadJSON` (`DisallowUnknownFields`), `PathID`, `WriteError`                                                                        |
+| `platform/logger/`     | `slog` setup, request-scoped logger in context                                                                                                   |
+| `platform/middleware/` | `RequestID` → `Logger` → `Recover`                                                                                                               |
+| `platform/metrics/`    | `promhttp` handler, `Instrument` RED middleware, business counters, DB pool collector                                                            |
 
 Layering: `handler → service → repository → PostgreSQL` — handlers never write SQL, services never touch `net/http`/pgx, repositories never choose status codes. Middleware order: `RequestID(Logger(Instrument(Recover(mux))))`.

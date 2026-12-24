@@ -22,7 +22,10 @@ echo "net.ipv4.ip_unprivileged_port_start=80" | sudo tee /etc/sysctl.d/20-unpriv
 
 ```sh
 # lift postgres -> backend-dev (air) -> vite
-podman-compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml up frontend backend-dev
+podman-compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml up
+
+# with Prometheus (metrics UI on http://localhost:9090)
+podman-compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml --profile metrics up
 
 # The app with HMR: edit on the host and the browser updates automatically
 http://localhost:5173
@@ -31,8 +34,10 @@ http://localhost:5173
 ### Production
 
 ```sh
-# start the production stack
+# start the production stack (the default: .env sets COMPOSE_PROFILES=prod)
 podman-compose up
+# the production stack plus Prometheus
+podman-compose --profile metrics up
 # rebuild the images
 podman-compose build
 
@@ -42,6 +47,13 @@ podman-compose down
 podman-compose down -v
 ```
 
+Profiles:
+
+- `prod` (nginx, anubis, backend; default with `.env`),
+- `dev` (frontend, backend-dev; default with `.env.dev`),
+- `metrics` (prometheus; opt-in with `--profile metrics`).
+- `postgres` has no profile and starts as a dependency.
+
 The app: https://localhost · Prometheus: http://localhost:9090
 
 ## Tests
@@ -49,7 +61,12 @@ The app: https://localhost · Prometheus: http://localhost:9090
 Unit tests (no database needed):
 
 ```sh
-cd backend && go test ./...
+# backend unit tests (the pool is mocked with pgxmock v6)
+cd backend && go test -cover ./...
+go test -coverprofile=coverage.out ./... && go tool cover -func=coverage.out
+```
+
+```sh
 cd frontend && pnpm test
 ```
 

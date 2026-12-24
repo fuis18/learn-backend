@@ -30,14 +30,21 @@ const RegistryPage = () => {
       description: getErrorMessage(error, fallback),
     });
 
-  const { submit, successOpen, lastTotal, lastDate, closeSuccess, isSubmitting } =
-    useSubmitRegistry({
-      data,
-      total,
-      setData,
-      focus,
-      onError: reportError,
-    });
+  const {
+    submit,
+    successOpen,
+    lastTotal,
+    lastDate,
+    closeSuccess,
+    isSubmitting,
+    submitTick,
+  } = useSubmitRegistry({
+    data,
+    total,
+    setData,
+    focus,
+    onError: reportError,
+  });
 
   const [selectedRows, setSelectedRows] = useState<Registry[]>([]);
 
@@ -55,6 +62,7 @@ const RegistryPage = () => {
               upsertProduct,
               submit,
               reportError: (error) => reportError(error),
+              submitTick,
             }}
             onSelectionChange={setSelectedRows}
           />

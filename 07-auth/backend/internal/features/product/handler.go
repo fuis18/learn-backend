@@ -73,6 +73,23 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusCreated, created)
 }
 
+// Import answers POST /api/products/import with the counts of the whole
+// batch (200, not 201: it is an operation over many rows, not one row).
+func (h *Handler) Import(w http.ResponseWriter, r *http.Request) {
+	var req ImportRequest
+	if err := httpx.ReadJSON(r, &req); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	result, err := h.svc.Import(r.Context(), req.Items)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, result)
+}
+
 // Update answers PATCH /api/products/{id} with the row after the patch.
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	id, err := httpx.PathID(r)

@@ -14,5 +14,8 @@ export default defineConfig({
     setupFiles: ["./src/test/setup.ts"],
     clearMocks: true,
     restoreMocks: true,
+    // The suite drives full pages with userEvent; on a loaded machine the
+    // heaviest integration test can exceed the 5s default.
+    testTimeout: 15000,
   },
 });

@@ -13,11 +13,8 @@ import { Label } from "@/components/ui/label";
 import AlertDialog from "@/components/AlertDialog";
 import { useAlert } from "@/hooks/useAlert";
 import { getErrorMessage } from "@/lib/errors";
-import {
-  createProduct,
-  getProductByCode,
-  updateProduct,
-} from "@/features/products/api/products.api";
+import { importProducts } from "@/features/products/api/products.api";
+import type { ImportItem } from "@/features/products/types/products.types";
 import { parseProductsFile } from "../utils/parseProductsFile";
 
 interface ImportProductDialogProps {
@@ -89,43 +86,30 @@ const ImportProductDialog = ({
     try {
       const rows = await parseProductsFile(file);
 
-      let imported = 0;
-      let updated = 0;
-      let skipped = 0;
+      // Every row travels in one request: the backend validates the
+      // whole file, detects the new/updated/unchanged rows and writes
+      // the batch in a single transaction (all or nothing).
+      const items: ImportItem[] = rows.map((row) => ({
+        code: row.code.trim(),
+        name: row.name,
+        price: Number(row.price),
+        // The file may carry an optional stock column: without it the
+        // existing stock stays untouched and new products start at 0 (the
+        // database default too).
+        stock:
+          row.stock == null || row.stock.trim() === ""
+            ? null
+            : Number(row.stock),
+      }));
 
-      for (const row of rows) {
-        const code = row.code.trim();
-        const name = row.name;
-        const price = Number(row.price);
-        const existing = await getProductByCode(code);
-
-        if (existing) {
-          const sameName = existing.name === name;
-          const samePrice = existing.price === price;
-
-          if (sameName && samePrice) {
-            skipped++;
-            continue;
-          }
-
-          await updateProduct(existing.id, {
-            ...(!sameName && { name }),
-            ...(!samePrice && { price }),
-          });
-          updated++;
-          continue;
-        }
-
-        await createProduct({ code, name, price });
-        imported++;
-      }
+      const result = await importProducts(items);
 
       setOpen(false);
       setFile(null);
       show({
         variant: "success",
         title: "Import completed",
-        description: `${imported} imported, ${updated} updated, ${skipped} omitted (no changes).`,
+        description: `${result.imported} imported, ${result.updated} updated, ${result.skipped} omitted (no changes).`,
       });
       onImportSuccess?.();
     } catch (err) {

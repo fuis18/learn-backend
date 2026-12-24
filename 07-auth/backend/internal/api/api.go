@@ -8,12 +8,11 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"auth/internal/features/auth"
 	"auth/internal/features/health"
 	"auth/internal/features/product"
 	"auth/internal/features/sales"
+	"auth/internal/platform/db"
 	"auth/internal/platform/metrics"
 	"auth/internal/platform/middleware"
 )
@@ -26,7 +25,7 @@ import (
 // signing key is read here. Every other failure of the wiring is reported the
 // same way, so main can treat "the API could not be built" as a startup
 // error without knowing what is inside.
-func NewHandler(pool *pgxpool.Pool) (http.Handler, error) {
+func NewHandler(pool db.PgxPool) (http.Handler, error) {
 	cfg, err := auth.ConfigFromEnv()
 	if err != nil {
 		return nil, fmt.Errorf("auth config: %w", err)

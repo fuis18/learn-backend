@@ -8,7 +8,7 @@ export async function exportProductsCsv(): Promise<string | null> {
   ]);
 
   const csv = Papa.unparse(products, {
-    columns: ["id", "code", "name", "price"],
+    columns: ["id", "code", "name", "price", "stock"],
   });
 
   return saveFileAs({
@@ -22,7 +22,7 @@ export async function exportProductsExcel(): Promise<string | null> {
   const [products, XLSX] = await Promise.all([listProducts(), import("xlsx")]);
 
   const worksheet = XLSX.utils.json_to_sheet(products, {
-    header: ["id", "code", "name", "price"],
+    header: ["id", "code", "name", "price", "stock"],
   });
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, "Products");

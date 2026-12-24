@@ -14,6 +14,8 @@ import { getErrorMessage } from "@/lib/errors";
 import ViewReportDialog from "./ViewReportDialog";
 import { CURRENCY_FORMATTERS } from "@/config";
 import type { SaleItem } from "@/features/sales/types/sales.types";
+import useSaleDialogTable from "./table/useSaleDialogTable";
+import { saleCellClass } from "./table/sale-dialog-columns";
 
 interface SaleDialogProps {
   open: boolean;
@@ -26,6 +28,8 @@ interface SaleDialogProps {
   onRetry?: () => void;
   onSalesUpdated?: () => Promise<void> | void;
 }
+
+const EMPTY_SALE_ITEMS: SaleItem[] = [];
 
 const SaleDialog = ({
   open,
@@ -40,6 +44,9 @@ const SaleDialog = ({
 }: SaleDialogProps) => {
   const [reportOpen, setReportOpen] = useState(false);
 
+  const table = useSaleDialogTable(saleItems ?? EMPTY_SALE_ITEMS);
+  const rows = table.getRowModel().rows;
+
   const totalSale =
     saleItems?.reduce(
       (sum, item) => sum + item.price_at_sale * item.quantity,
@@ -47,7 +54,6 @@ const SaleDialog = ({
     ) ?? 0;
 
   const handleOpenChange = (next: boolean) => {
-    // Cerrar el detalle también cierra el reporte que esté encima.
     if (!next) setReportOpen(false);
     onOpenChange(next);
   };
@@ -58,7 +64,7 @@ const SaleDialog = ({
         open={open}
         onOpenChange={handleOpenChange}
         title="Sale details"
-        className="max-w-lg max-h-[80vh] flex flex-col min-w-min"
+        className="sm:max-w-lg max-h-[80vh] flex flex-col"
       >
         {error ? (
           <ErrorState
@@ -74,34 +80,37 @@ const SaleDialog = ({
           <p className="text-muted-foreground">Loading...</p>
         ) : (
           <>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Code</TableHead>
-                  <TableHead>Product</TableHead>
-                  <TableHead>Quantity</TableHead>
-                  <TableHead>Price</TableHead>
-                  <TableHead>Total</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {saleItems.map((item) => (
-                  <TableRow key={item.id}>
-                    <TableCell>{item.code}</TableCell>
-                    <TableCell>{item.name}</TableCell>
-                    <TableCell>{item.quantity}</TableCell>
-                    <TableCell>
-                      {CURRENCY_FORMATTERS.USD.format(item.price_at_sale)}
-                    </TableCell>
-                    <TableCell>
-                      {CURRENCY_FORMATTERS.USD.format(
-                        item.price_at_sale * item.quantity,
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <div className="flex-1 min-h-0 overflow-auto">
+              <Table className="sales-dialog-table">
+                <TableHeader>
+                  {table.getHeaderGroups().map((headerGroup) => (
+                    <TableRow key={headerGroup.id}>
+                      {headerGroup.headers.map((header) => (
+                        <TableHead key={header.id}>
+                          {header.isPlaceholder ? null : (
+                            <table.FlexRender header={header} />
+                          )}
+                        </TableHead>
+                      ))}
+                    </TableRow>
+                  ))}
+                </TableHeader>
+                <TableBody>
+                  {rows.map((row) => (
+                    <TableRow key={row.id}>
+                      {row.getAllCells().map((cell) => (
+                        <TableCell
+                          key={cell.id}
+                          className={saleCellClass(cell.column.id)}
+                        >
+                          <table.FlexRender cell={cell} />
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
 
             <div className="flex justify-between items-center border-t pt-3">
               {isReported && saleId !== null ? (

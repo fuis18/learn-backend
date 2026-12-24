@@ -1,7 +1,5 @@
 export const AUTH_UNAUTHORIZED_EVENT = "auth:unauthorized";
-/** A request could not reach the API (offline, DNS, proxy without upstream). */
 export const API_UNREACHABLE_EVENT = "api:unreachable";
-/** The API answered, even if the answer was an error status. */
 export const API_REACHABLE_EVENT = "api:reachable";
 
 export type ApiErrorKind = "http" | "network" | "parse";
@@ -20,7 +18,6 @@ export class ApiError extends Error {
     this.kind = kind;
   }
 
-  /** `fetch` itself rejected: the request never reached the server. */
   static network() {
     return new ApiError(NETWORK_ERROR_MESSAGE, 0, "network");
   }

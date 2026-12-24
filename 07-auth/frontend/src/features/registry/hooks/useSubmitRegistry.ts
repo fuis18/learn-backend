@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { EMPTY_REGISTRY_ROW } from "../types/constants.ts";
 import { submitRegistrySale } from "../service/registry.service";
 import type { RegistryFocus } from "./useRegistryFocus";
@@ -20,26 +21,40 @@ export const useSubmitRegistry = ({
   focus,
   onError,
 }: Params) => {
+  const queryClient = useQueryClient();
   const [successOpen, setSuccessOpen] = useState(false);
   const [lastTotal, setLastTotal] = useState(0);
   const [lastDate, setLastDate] = useState<Date | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   // Guards against a double click firing two sales before React re-renders.
   const submittingRef = useRef(false);
+  // Bumped on every Send attempt: the Quantity cells reveal their red
+  // border for the rows that fail validation, each one with its message.
+  const [submitTick, setSubmitTick] = useState(0);
 
   const submit = async () => {
     if (submittingRef.current) return;
 
     submittingRef.current = true;
     setIsSubmitting(true);
+    setSubmitTick((tick) => tick + 1);
 
     try {
-      const success = await submitRegistrySale(data, total);
+      const result = await submitRegistrySale(data, total);
 
-      if (!success) {
-        onError(null, "Add at least one valid product before sending.");
+      if (!result.success) {
+        // A registry with no sellable line has no message of its own: the
+        // fallback tells the user why nothing went out.
+        onError(
+          null,
+          result.message ?? "Add at least one valid product before sending.",
+        );
         return;
       }
+
+      // The backend subtracted the sold units from products.stock: refresh the
+      // cached products so the Products page shows the updated stock.
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
 
       setLastTotal(total);
       setLastDate(new Date());
@@ -66,5 +81,6 @@ export const useSubmitRegistry = ({
     lastDate,
     closeSuccess,
     isSubmitting,
+    submitTick,
   };
 };

@@ -9,13 +9,31 @@ import (
 	"os"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 )
 
+// PgxPool is the subset of *pgxpool.Pool used by the application (the
+// repositories, the health ping and the Prometheus pool collector).
+// Depending on an interface lets tests replace the real pool with a mock.
+type PgxPool interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Begin(ctx context.Context) (pgx.Tx, error)
+	Ping(ctx context.Context) error
+	Stat() *pgxpool.Stat
+	Close()
+}
+
 // Pool is the global connection pool shared across the application.
 // It must be initialized by calling Connect before executing queries.
-var Pool *pgxpool.Pool
+var Pool PgxPool
+
+// openPool creates the connection pool; tests override it to inject a mock.
+var openPool = newPool
 
 // Connect initializes the global database connection pool using DB_* environment variables.
 func Connect(ctx context.Context) error {
@@ -26,12 +44,9 @@ func Connect(ctx context.Context) error {
 
 	loadDevEnv()
 
-	target, dsn, err := buildDSN()
-	if err != nil {
-		return err
-	}
+	target, dsn := buildDSN()
 
-	pool, err := newPool(ctx, dsn)
+	pool, err := openPool(ctx, dsn)
 	if err != nil {
 		return fmt.Errorf("db: invalid config for %s: %w", target, err)
 	}
@@ -59,7 +74,7 @@ func Close() {
 // newPool parses the DSN, attaches the query tracer and creates the pool.
 // The tracer is always attached: it logs each statement at DEBUG level, so
 // it stays silent unless LOG_LEVEL=debug is set.
-func newPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
+func newPool(ctx context.Context, dsn string) (PgxPool, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		return nil, err
@@ -70,7 +85,7 @@ func newPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 
 // buildDSN constructs a secure PostgreSQL connection string (DSN) using net/url
 // to properly escape special characters in credentials from the DB_* environment variables.
-func buildDSN() (target string, dsn string, err error) {
+func buildDSN() (target string, dsn string) {
 	host := env("DB_HOST", "localhost")
 	port := env("DB_PORT", "5432")
 	user := env("DB_USER", "app")
@@ -90,7 +105,7 @@ func buildDSN() (target string, dsn string, err error) {
 
 	// It returns a sanitized, human-readable target string (omitting the password) for safe error logging.
 	target = fmt.Sprintf("%s/%s (sslmode=%s)", u.Host, name, sslmode)
-	return target, u.String(), nil
+	return target, u.String()
 }
 
 // loadDevEnv loads the development env file so `go run .` works on the host
