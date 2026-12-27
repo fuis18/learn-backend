@@ -1,6 +1,7 @@
 import { apiFetch } from "@/lib/api";
 import type {
   CreateProduct,
+  ImportResult,
   Product,
   UpdateProduct,
 } from "../types/products.types";
@@ -23,6 +24,17 @@ export const updateProduct = (id: number, data: UpdateProduct) =>
   apiFetch<Product>(`${RESOURCE}/${id}`, {
     method: "PATCH",
     body: JSON.stringify(data),
+  });
+
+// POST /api/products/import → 200 with the counts of the whole batch.
+// Every product travels in one request: the backend validates the batch,
+// diffs it against the stored products (upsert by code, else name) and
+// writes everything in a single transaction (all or nothing). Stock is
+// never sent: it is read-only and computed by the server.
+export const importProducts = (products: CreateProduct[]) =>
+  apiFetch<ImportResult>(`${RESOURCE}/import`, {
+    method: "POST",
+    body: JSON.stringify({ products }),
   });
 
 // Lookups run in SQL on the backend (?code=, ?name=, ?like=): only the

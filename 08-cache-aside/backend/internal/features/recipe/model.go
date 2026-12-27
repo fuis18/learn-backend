@@ -101,7 +101,7 @@ type RecipeInput struct {
 // straight from the query string, the service passes it through and the
 // repository turns it into SQL:
 //
-//      Like != ""  → name contains "like" (ILIKE, capped at searchLimit rows)
+//	Like != ""  → name contains "like" (ILIKE, capped at searchLimit rows)
 //
 // With Like empty it returns the whole catalog: the recipes page lists all
 // recipes, while the product bundle combobox uses ?like= to pick a plate.

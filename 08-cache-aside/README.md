@@ -22,7 +22,10 @@ echo "net.ipv4.ip_unprivileged_port_start=80" | sudo tee /etc/sysctl.d/20-unpriv
 
 ```sh
 # lift postgres -> backend-dev (air) -> vite
-podman-compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml up frontend backend-dev
+podman-compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml up
+
+# with Prometheus + Grafana (http://localhost:9090, http://localhost:3000)
+podman-compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml --profile metrics up
 
 # The app with HMR: edit on the host and the browser updates automatically
 http://localhost:5173
@@ -33,6 +36,8 @@ http://localhost:5173
 ```sh
 # start the production stack
 podman-compose up
+# the production stack plus Prometheus + Grafana
+podman-compose --profile metrics up
 # rebuild the images
 podman-compose build
 
@@ -44,12 +49,19 @@ podman-compose down -v
 
 The app: https://localhost · Prometheus: http://localhost:9090 · Grafana: http://localhost:3000 (admin/admin)
 
+Profiles:
+
+- `prod` (nginx, anubis, backend; default with `.env`),
+- `dev` (frontend, backend-dev; default with `.env.dev`)
+- `metrics` (prometheus, grafana; opt-in with `--profile metrics`).
+- `postgres` has no profile and starts as a dependency.
+
 Observability only:
 
 ```sh
-podman-compose up prometheus grafana
+podman-compose --profile metrics up prometheus grafana
 # development stack (same Grafana, dev backend metrics)
-podman-compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml up -d prometheus grafana
+podman-compose --env-file .env.dev -f compose.yaml -f compose.dev.yaml --profile metrics up prometheus grafana
 ```
 
 ## Tests
@@ -67,4 +79,4 @@ End-to-end (start the production stack first):
 hurl --test --insecure test.hurl
 ```
 
-The suite registers a throwaway account and exercises units, ingredients, inventory, products (including the price cache), sales (including stock movement) and reports through the public TLS entrypoint.
+The suite registers a throwaway account and exercises units, ingredients, inventory, products (including the price cache, the derived `stock` and the bulk import), sales (including the stock movement and its `409` on shortage) and reports through the public TLS entrypoint. It seeds its own data and deletes it at the end, so it can be re-run (a fresh database is recommended).

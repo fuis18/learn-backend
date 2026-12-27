@@ -4,6 +4,10 @@
 
 - **Cache-aside / read-through caching** — expensive derivations are stored instead of computed on every read.
 - **Write-through invalidation (no TTL)** — the cache lives in PostgreSQL as denormalized columns (`recipes.total_price`, `products.price`); every write that can stale them recalculates them **inside the same transaction** — reads never aggregate, and there is nothing to expire.
+- **A cache the database maintains itself** — `products.stock` is the third derived column, but instead of Go code refreshing it, a view (`product_stock`) plus 6 **statement-level triggers** recompute it inside PostgreSQL on every write to ingredients, units, recipes, recipe steps or bundle lines. Writes that bypass the API cannot leave it stale, and nothing refreshes `products` itself — that is exactly what keeps the trigger from recursing.
+- **One formula, two paths** — `platform/stock.Demand()` (what a sale reserves) and the `product_stock` view (what a reader sees) must compute the same per-portion need: a recipe line in a bundle counts portions (`quantity / serving_size`), subrecipes expand recursively, and every quantity converts through `units.base_multiplier` behind a unit-type guard. If the two ever disagreed, sales would be accepted that should `409` — or refused when there was stock.
+- **Read-only by construction** — a derived value is never accepted in a request body: `stock` is an unknown field for create, PATCH and import, so no client can overwrite what the triggers compute.
+- **All-or-nothing bulk import** — `POST /api/products/import` validates the whole batch (rows, duplicate codes, name clashes, references) before writing anything: one bad row rejects the file with `row N: …` rather than importing half of it.
 - **Recursive recalculation** — `AffectedCTE` expands affected seeds through the reverse subrecipe graph (path-array cycle guard) so only touched rows are updated.
 - **Signed cookies (HMAC)** — the session cookie now carries an HMAC signature so forged values are rejected before any database lookup.
 - **New domain resources** — `units`, `ingredients`, `inventory`, `recipes`, `product_items` (5 APIs in the client).
@@ -24,3 +28,10 @@
 8. What is the difference between `increase(products_created_total[1h])` and a gauge?
 9. Why are Prometheus and Grafana bound to `127.0.0.1` while the app is publicly reachable?
 10. What does `down -v` destroy that a plain `down` keeps — including Grafana dashboards?
+11. Why does `products.price` get refreshed by Go inside the write transaction while `products.stock` is refreshed by triggers in the database — what does each approach buy?
+12. Why is there no trigger on `products` itself, and what would break if there were one?
+13. Why are the six triggers statement-level instead of row-level?
+14. Why must `Demand()` and the `product_stock` view stay formula-identical? Describe the bug if they drift apart.
+15. Why is `stock` rejected as an unknown field instead of silently ignored on create/PATCH/import?
+16. Why does the bulk import validate every row before writing any row at all?
+17. Why does the view `FLOOR` the derived stock instead of letting the `INTEGER` column round it — what would a raw value of 12.5 become each way, and where do the fractional amounts stay visible?

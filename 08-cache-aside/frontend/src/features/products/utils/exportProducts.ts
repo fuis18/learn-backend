@@ -3,7 +3,7 @@ import { listProducts } from "../api/products.api";
 
 type Product = Awaited<ReturnType<typeof listProducts>>[number];
 
-const PRODUCT_COLUMNS = ["id", "code", "name", "price"] as const;
+const PRODUCT_COLUMNS = ["id", "code", "name", "price", "stock"] as const;
 
 // One row per bundle line: the import reads these two tables back, resolves
 // `item` by name inside `line_type` and rebuilds the bundle. An ingredient
@@ -23,6 +23,7 @@ const toProductRow = (product: Product) => ({
   code: product.code,
   name: product.name,
   price: product.price,
+  stock: product.stock,
 });
 
 const toItemRows = (product: Product) =>

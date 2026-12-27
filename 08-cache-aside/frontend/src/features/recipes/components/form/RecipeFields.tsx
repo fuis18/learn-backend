@@ -61,25 +61,24 @@ const RecipeFields = () => {
         )}
       </div>
 
-      <div className="flex flex-col gap-1">
-        <Label htmlFor="recipe-serving-size">Servings</Label>
-        <Input
-          id="recipe-serving-size"
-          type="number"
-          min={1}
-          step={1}
-          className="sm:max-w-40"
-          aria-invalid={!!errors.servingSize}
-          {...register("servingSize", { valueAsNumber: true })}
-        />
-        {errors.servingSize && (
-          <p className="text-destructive text-sm">
-            {errors.servingSize.message}
-          </p>
-        )}
-      </div>
-
       <div className="grid gap-3 sm:grid-cols-2">
+        <div className="flex flex-col gap-1">
+          <Label htmlFor="recipe-serving-size">Servings</Label>
+          <Input
+            id="recipe-serving-size"
+            type="number"
+            min={1}
+            step={1}
+            aria-invalid={!!errors.servingSize}
+            {...register("servingSize", { valueAsNumber: true })}
+          />
+          {errors.servingSize && (
+            <p className="text-destructive text-sm">
+              {errors.servingSize.message}
+            </p>
+          )}
+        </div>
+
         <div className="flex flex-col gap-1">
           <Label htmlFor="recipe-level">Difficulty</Label>
           <Controller
@@ -115,24 +114,24 @@ const RecipeFields = () => {
             <p className="text-destructive text-sm">{errors.level.message}</p>
           )}
         </div>
+      </div>
 
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="recipe-tags">Tags</Label>
-          <Controller
-            control={control}
-            name="tags"
-            render={({ field }) => (
-              <TagsInput
-                id="recipe-tags"
-                value={field.value ?? []}
-                onChange={field.onChange}
-              />
-            )}
-          />
-          {errors.tags && (
-            <p className="text-destructive text-sm">{errors.tags.message}</p>
+      <div className="flex flex-col gap-1">
+        <Label htmlFor="recipe-tags">Tags</Label>
+        <Controller
+          control={control}
+          name="tags"
+          render={({ field }) => (
+            <TagsInput
+              id="recipe-tags"
+              value={field.value ?? []}
+              onChange={field.onChange}
+            />
           )}
-        </div>
+        />
+        {errors.tags && (
+          <p className="text-destructive text-sm">{errors.tags.message}</p>
+        )}
       </div>
     </section>
   );

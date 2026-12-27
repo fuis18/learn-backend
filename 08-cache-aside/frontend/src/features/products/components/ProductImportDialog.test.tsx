@@ -5,11 +5,11 @@ import { renderWithProviders } from "@/test/utils";
 import type { Recipe } from "@/features/recipes/types/recipes.types";
 import type { Ingredient } from "@/features/ingredients/types/ingredients.types";
 import type { Unit } from "@/features/units";
-import type { Product } from "../types/products.types";
 import ProductImportDialog from "./ProductImportDialog";
 import * as productsApi from "../api/products.api";
 import * as recipesApi from "@/features/recipes/api/recipes.api";
 import * as ingredientsApi from "@/features/ingredients/api/ingredients.api";
+import * as unitsApi from "@/features/units/api/units.api";
 
 vi.mock("../api/products.api", () => ({
   listProducts: vi.fn(),
@@ -20,6 +20,7 @@ vi.mock("../api/products.api", () => ({
   createProduct: vi.fn(),
   updateProduct: vi.fn(),
   deleteProduct: vi.fn(),
+  importProducts: vi.fn(),
 }));
 
 vi.mock("@/features/recipes/api/recipes.api", () => ({
@@ -41,12 +42,26 @@ vi.mock("@/features/ingredients/api/ingredients.api", () => ({
   deleteIngredient: vi.fn(),
 }));
 
+vi.mock("@/features/units/api/units.api", () => ({
+  listUnits: vi.fn(),
+}));
+
 const gram: Unit = {
   id: 2,
   name: "Gram",
   abbreviation: "g",
   baseMultiplier: 1,
   unitType: "MASS",
+  isPrimary: true,
+};
+
+// The primary unit of type UNITS: every recipe line binds to it.
+const portion: Unit = {
+  id: 7,
+  name: "Portión",
+  abbreviation: "porc",
+  baseMultiplier: 1,
+  unitType: "UNITS",
   isPrimary: true,
 };
 
@@ -74,25 +89,12 @@ const rice: Ingredient = {
   presentationCount: 2,
 };
 
-const createdProduct: Product = {
-  id: 50,
-  code: "100",
-  name: "Ceviche combo",
-  items: [],
-  price: 9.9,
-};
-
 function csvFile(text: string, name: string): File {
   return new File([text], name, { type: "text/csv" });
 }
 
-async function renderOpenDialog(currentData: Product[] = []) {
-  renderWithProviders(
-    <ProductImportDialog
-      currentData={currentData}
-      trigger={<button type="button">Open import</button>}
-    />,
-  );
+async function renderOpenDialog() {
+  renderWithProviders(<ProductImportDialog trigger={<button type="button">Open import</button>} />);
   await userEvent.click(await screen.findByText("Open import"));
   expect(await screen.findByText("Import products")).toBeInTheDocument();
   return screen.getByRole("button", { name: "Import" });
@@ -102,7 +104,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(recipesApi.listRecipes).mockResolvedValue([ceviche]);
   vi.mocked(ingredientsApi.listIngredients).mockResolvedValue([rice]);
-  vi.mocked(productsApi.createProduct).mockResolvedValue(createdProduct);
+  vi.mocked(unitsApi.listUnits).mockResolvedValue([gram, portion]);
+  vi.mocked(productsApi.importProducts).mockResolvedValue({
+    imported: 1,
+    updated: 0,
+    skipped: 0,
+  });
 });
 
 describe("ProductImportDialog", () => {
@@ -156,31 +163,38 @@ describe("ProductImportDialog", () => {
 
     expect(await screen.findByText("Import completed")).toBeInTheDocument();
     expect(
-      screen.getByText("1 product(s) imported, 0 skipped (duplicates)."),
+      screen.getByText("1 imported, 0 updated, 0 omitted (no changes)."),
     ).toBeInTheDocument();
 
-    expect(productsApi.createProduct).toHaveBeenCalledTimes(1);
-    expect(productsApi.createProduct).toHaveBeenCalledWith({
-      code: "100",
-      name: "Ceviche combo",
-      items: [
-        {
-          lineType: "recipe",
-          recipeId: ceviche.id,
-          ingredientId: 0,
-          quantity: 2,
-        },
-        {
-          lineType: "ingredient",
-          recipeId: 0,
-          ingredientId: rice.id,
-          quantity: 5000,
-        },
-      ],
-    });
+    // The whole file travels in ONE request; the server answers with the
+    // counts. Every line carries its unitId: the recipe line the primary
+    // unit of type UNITS, the ingredient line the ingredient's own unit.
+    expect(productsApi.importProducts).toHaveBeenCalledTimes(1);
+    expect(productsApi.importProducts).toHaveBeenCalledWith([
+      {
+        code: "100",
+        name: "Ceviche combo",
+        items: [
+          {
+            lineType: "recipe",
+            recipeId: ceviche.id,
+            ingredientId: 0,
+            quantity: 2,
+            unitId: portion.id,
+          },
+          {
+            lineType: "ingredient",
+            recipeId: 0,
+            ingredientId: rice.id,
+            quantity: 5000,
+            unitId: gram.id,
+          },
+        ],
+      },
+    ]);
   });
 
-  it("shows the real reason a row is rejected without creating anything", async () => {
+  it("shows the real reason a row is rejected without importing anything", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const importButton = await renderOpenDialog();
     await userEvent.click(screen.getByRole("radio", { name: /Two files/ }));
@@ -211,7 +225,7 @@ describe("ProductImportDialog", () => {
     ).toBeInTheDocument();
 
     expect(screen.getByText("Import products")).toBeInTheDocument();
-    expect(productsApi.createProduct).not.toHaveBeenCalled();
+    expect(productsApi.importProducts).not.toHaveBeenCalled();
     errorSpy.mockRestore();
   });
 

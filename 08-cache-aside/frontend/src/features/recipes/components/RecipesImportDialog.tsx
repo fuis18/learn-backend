@@ -56,18 +56,18 @@ const FORMAT_OPTIONS: {
   {
     value: "csv",
     label: "CSV",
-    description: "Three files: recipes + steps + ingredients",
+    description: "Three files: recipes + ingredients + steps",
   },
 ];
 
 const CSV_FIELDS: {
-  key: "recipes" | "steps" | "ingredients";
+  key: "recipes" | "ingredients" | "steps";
   label: string;
   hint: string;
 }[] = [
   { key: "recipes", label: "Recipes file", hint: "recipes.csv" },
-  { key: "steps", label: "Steps file", hint: "recipe_steps.csv" },
   { key: "ingredients", label: "Ingredients file", hint: "recipe_ingredients.csv" },
+  { key: "steps", label: "Steps file", hint: "recipe_steps.csv" },
 ];
 
 const RecipesImportDialog = ({

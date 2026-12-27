@@ -2,6 +2,7 @@ package product
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"regexp"
 	"strings"
@@ -79,6 +80,135 @@ func (s *Service) Create(ctx context.Context, in ProductInput) (Product, error) 
 
 // Update validates the patch (name + items, both required and replaced
 // wholesale) and applies it.
+
+const maxImportRows = 1000
+
+// Import validates and upserts a batch of bundle products (all-or-nothing).
+func (s *Service) Import(ctx context.Context, items []ImportItem) (ImportResult, error) {
+	if len(items) == 0 {
+		return ImportResult{}, apperr.Invalid("products must contain at least one row")
+	}
+	if len(items) > maxImportRows {
+		return ImportResult{}, apperr.Invalid(fmt.Sprintf("too many rows: %d (max %d)", len(items), maxImportRows))
+	}
+
+	var problems []string
+	codes := make([]string, 0, len(items))
+	names := make([]string, 0, len(items))
+	seenCodes := make(map[string]int, len(items))
+	seenNames := make(map[string]int, len(items))
+	for i, it := range items {
+		row := i + 1
+		if msg := validateInput(ProductInput{Code: it.Code, Name: it.Name, Items: it.Items}); msg != "" {
+			problems = append(problems, fmt.Sprintf("row %d: %s", row, msg))
+			continue
+		}
+		if it.Code != "" {
+			if prev, dup := seenCodes[it.Code]; dup {
+				problems = append(problems, fmt.Sprintf("row %d: code %s already used by row %d", row, it.Code, prev))
+				continue
+			}
+			seenCodes[it.Code] = row
+			codes = append(codes, it.Code)
+		}
+		ln := strings.ToLower(strings.TrimSpace(it.Name))
+		if prev, dup := seenNames[ln]; dup {
+			problems = append(problems, fmt.Sprintf("row %d: name %q already used by row %d", row, it.Name, prev))
+			continue
+		}
+		seenNames[ln] = row
+		names = append(names, it.Name)
+	}
+	if len(problems) > 0 {
+		return ImportResult{}, apperr.Invalid(strings.Join(problems, "; "))
+	}
+
+	// Validate refs (existence + unit rules) for all rows.
+	for i, it := range items {
+		if err := s.validateRefs(ctx, it.Items); err != nil {
+			// wrap row number when it's a validation/conflict style message
+			return ImportResult{}, apperr.Invalid(fmt.Sprintf("row %d: %s", i+1, err.Error()))
+		}
+	}
+
+	existingByCode, err := s.repo.GetByCodes(ctx, codes)
+	if err != nil {
+		return ImportResult{}, err
+	}
+	taken, err := s.repo.NamesTaken(ctx, names)
+	if err != nil {
+		return ImportResult{}, err
+	}
+	// Names belonging to products matched by code are free to move.
+	batchIDs := make(map[int]bool, len(existingByCode))
+	for _, p := range existingByCode {
+		batchIDs[p.ID] = true
+	}
+
+	var conflicts []string
+	creates := make([]ProductInput, 0, len(items))
+	updates := make([]importUpdate, 0, len(items))
+	skipped := 0
+	for i, it := range items {
+		row := i + 1
+		nameKey := it.Name
+		if id, ok := taken[nameKey]; ok && !batchIDs[id] {
+			// also check case-insensitively by scanning taken keys
+		}
+		// case-insensitive name conflict check
+		conflict := false
+		for n, id := range taken {
+			if strings.EqualFold(n, it.Name) && !batchIDs[id] {
+				conflicts = append(conflicts, fmt.Sprintf("row %d: name already exists", row))
+				conflict = true
+				break
+			}
+		}
+		if conflict {
+			continue
+		}
+
+		ex, exists := existingByCode[it.Code]
+		if !exists {
+			creates = append(creates, ProductInput{Code: it.Code, Name: it.Name, Items: it.Items})
+			continue
+		}
+		if sameProduct(ex, it) {
+			skipped++
+			continue
+		}
+		updates = append(updates, importUpdate{ID: ex.ID, Name: it.Name, Items: it.Items})
+	}
+	if len(conflicts) > 0 {
+		return ImportResult{}, apperr.Conflict(strings.Join(conflicts, "; "))
+	}
+
+	if len(creates) > 0 || len(updates) > 0 {
+		if err := s.repo.BulkImport(ctx, creates, updates); err != nil {
+			return ImportResult{}, err
+		}
+	}
+
+	result := ImportResult{Imported: len(creates), Updated: len(updates), Skipped: skipped}
+	logger.From(ctx).Info("products imported", slog.Int("imported", result.Imported), slog.Int("updated", result.Updated), slog.Int("skipped", result.Skipped))
+	if result.Imported > 0 {
+		metrics.ProductsCreated.Add(float64(result.Imported))
+	}
+	return result, nil
+}
+
+func sameProduct(p Product, it ImportItem) bool {
+	if p.Name != it.Name || len(p.Items) != len(it.Items) {
+		return false
+	}
+	for i := range it.Items {
+		a, b := p.Items[i], it.Items[i]
+		if a.LineType != b.LineType || a.RecipeID != b.RecipeID || a.IngredientID != b.IngredientID || a.UnitID != b.UnitID || a.Quantity != b.Quantity {
+			return false
+		}
+	}
+	return true
+}
 func (s *Service) Update(ctx context.Context, id int, in ProductUpdate) (Product, error) {
 	if msg := validateUpdate(in); msg != "" {
 		return Product{}, apperr.Invalid(msg)
@@ -126,12 +256,26 @@ func (s *Service) Delete(ctx context.Context, id int) error {
 func (s *Service) validateRefs(ctx context.Context, items []ProductItemInput) error {
 	recipeIDs := make([]int, 0, len(items))
 	ingredientIDs := make([]int, 0, len(items))
+	unitIDs := make([]int, 0, len(items))
 	for _, item := range items {
 		if item.LineType == "recipe" && item.RecipeID > 0 {
 			recipeIDs = appendUnique(recipeIDs, item.RecipeID)
 		}
 		if item.LineType == "ingredient" && item.IngredientID > 0 {
 			ingredientIDs = appendUnique(ingredientIDs, item.IngredientID)
+		}
+		if item.UnitID > 0 {
+			unitIDs = appendUnique(unitIDs, item.UnitID)
+		}
+	}
+
+	unitTypes, err := s.repo.UnitTypes(ctx, unitIDs)
+	if err != nil {
+		return err
+	}
+	for _, id := range unitIDs {
+		if _, ok := unitTypes[id]; !ok {
+			return apperr.Invalid("unit not found")
 		}
 	}
 
@@ -146,6 +290,10 @@ func (s *Service) validateRefs(ctx context.Context, items []ProductItemInput) er
 			}
 		}
 	}
+	ingUnitTypes, err := s.repo.IngredientUnitTypes(ctx, ingredientIDs)
+	if err != nil {
+		return err
+	}
 	if len(ingredientIDs) > 0 {
 		existing, err := s.repo.ExistingIngredientIDs(ctx, ingredientIDs)
 		if err != nil {
@@ -154,6 +302,20 @@ func (s *Service) validateRefs(ctx context.Context, items []ProductItemInput) er
 		for _, id := range ingredientIDs {
 			if !existing[id] {
 				return apperr.Invalid("ingredient not found")
+			}
+		}
+	}
+	for _, item := range items {
+		ut := unitTypes[item.UnitID]
+		switch item.LineType {
+		case "recipe":
+			if ut != "UNITS" {
+				return apperr.Invalid("recipe line unit must be a count unit (UNITS)")
+			}
+		case "ingredient":
+			it := ingUnitTypes[item.IngredientID]
+			if it != "" && ut != it {
+				return apperr.Invalid("ingredient line unit must match the ingredient unit type")
 			}
 		}
 	}
@@ -209,6 +371,9 @@ func validateItems(items []ProductItemInput) string {
 		}
 		if item.Quantity <= 0 {
 			return "item quantity must be > 0"
+		}
+		if item.UnitID <= 0 {
+			return "item unitId is required"
 		}
 	}
 	return ""

@@ -96,6 +96,10 @@ const PackageCombobox = ({
               id: i.id,
               name: i.name,
               price: i.pricePerUnit,
+              // The ingredient's own unit: the default (and the type filter)
+              // of the line's unit selector.
+              unitId: i.unitId,
+              unitType: i.unit.unitType,
             })),
           )
           .catch((err) => {

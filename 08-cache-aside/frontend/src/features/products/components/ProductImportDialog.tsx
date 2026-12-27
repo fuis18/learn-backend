@@ -16,18 +16,16 @@ import AlertDialog from "@/components/AlertDialog";
 import { useAlert } from "@/hooks/useAlert";
 import { listRecipes } from "@/features/recipes/api/recipes.api";
 import { listIngredients } from "@/features/ingredients/api/ingredients.api";
-import type { Product } from "../types/products.types";
-import { createProduct } from "../api/products.api";
+import { listUnits } from "@/features/units/api/units.api";
 import {
   parseProductsCsvFiles,
   parseProductsWorkbook,
 } from "../utils/parseProductsFile";
-import { buildProductImports } from "../utils/importProducts";
+import { runProductImport } from "../utils/importProducts";
 import { formatImportError, getFileExtension } from "@/lib/importFile";
 
 interface ProductImportDialogProps {
   trigger?: ReactElement;
-  currentData: Product[];
   onImportSuccess?: () => void;
 }
 
@@ -51,7 +49,6 @@ const FORMAT_OPTIONS: { value: ImportMode; label: string; description: string }[
 
 const ProductImportDialog = ({
   trigger,
-  currentData,
   onImportSuccess,
 }: ProductImportDialogProps) => {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -120,10 +117,6 @@ const ProductImportDialog = ({
     setLoading(true);
     setError(null);
 
-    // Everything is parsed, resolved and validated before the first POST so a
-    // bad row never leaves a half-imported catalog behind.
-    let created = 0;
-
     try {
       const rows =
         mode === "excel"
@@ -133,15 +126,19 @@ const ProductImportDialog = ({
               items: itemsFile as File,
             });
 
-      const [recipes, ingredients] = await Promise.all([
+      const [recipes, ingredients, units] = await Promise.all([
         listRecipes(),
         listIngredients(),
+        listUnits(),
       ]);
 
-      const { pending, skipped } = buildProductImports(rows, {
-        currentData,
+      // Every product travels in one request: the backend validates the
+      // whole batch, upserts by code (else name) and writes everything in a
+      // single transaction (all or nothing).
+      const result = await runProductImport(rows, {
         recipes,
         ingredients,
+        units,
         labels:
           mode === "excel"
             ? { products: "Products sheet", items: "ProductItems sheet" }
@@ -151,28 +148,18 @@ const ProductImportDialog = ({
               },
       });
 
-      for (const product of pending) {
-        await createProduct(product);
-        created++;
-      }
-
       setOpen(false);
       reset();
       void queryClient.invalidateQueries({ queryKey: ["products"] });
       show({
         variant: "success",
         title: "Import completed",
-        description: `${created} product(s) imported, ${skipped} skipped (duplicates).`,
+        description: `${result.imported} imported, ${result.updated} updated, ${result.skipped} omitted (no changes).`,
       });
       onImportSuccess?.();
     } catch (err) {
       console.error(err);
-      const message = formatImportError(err, FALLBACK_ERROR);
-      setError(
-        created > 0
-          ? `${message} ${created} product(s) were already created; import again to add the rest (duplicates are skipped).`
-          : message,
-      );
+      setError(formatImportError(err, FALLBACK_ERROR));
     } finally {
       setLoading(false);
     }

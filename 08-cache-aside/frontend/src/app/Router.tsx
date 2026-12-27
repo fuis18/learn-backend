@@ -1,3 +1,4 @@
+import { lazy } from "react";
 import { BrowserRouter, Navigate, Routes, Route } from "react-router";
 import App from "./App.tsx";
 
@@ -7,11 +8,18 @@ import {
   SignInPage,
   SignUpPage,
 } from "@/features/auth";
-import { ProductsPage } from "@/features/products";
-import { RegistryPage } from "@/features/registry";
-import { SalesPage } from "@/features/sales";
-import { IngredientsPage } from "@/features/ingredients";
-import { RecipesPage } from "@/features/recipes";
+
+// Pages are loaded on demand so each route ships its own chunk and the
+// initial bundle only contains the shell, auth and the first screen.
+const RegistryPage = lazy(() => import("@/features/registry/components/RegistryPage"));
+const ProductsPage = lazy(() => import("@/features/products/components/ProductsPage"));
+const SalesPage = lazy(() =>
+  import("@/features/sales/components/SalesPage").then((m) => ({
+    default: m.SalesPage,
+  })),
+);
+const IngredientsPage = lazy(() => import("@/features/ingredients/components/IngredientsPage"));
+const RecipesPage = lazy(() => import("@/features/recipes/components/RecipesPage"));
 
 function Router() {
   return (

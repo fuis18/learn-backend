@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS inventory (
     ingredient_id INTEGER NOT NULL,
     package_quantity NUMERIC(12, 4) NOT NULL DEFAULT 1,
     unit_id INTEGER NOT NULL,
-    price NUMERIC(10, 2) NOT NULL DEFAULT 0,
+    price NUMERIC(12, 2) NOT NULL DEFAULT 0,
     CONSTRAINT inventory_price_nonnegative CHECK (price >= 0),
     CONSTRAINT inventory_package_quantity_positive CHECK (package_quantity > 0),
     CONSTRAINT inventory_ingredient_id_fkey FOREIGN KEY (ingredient_id)

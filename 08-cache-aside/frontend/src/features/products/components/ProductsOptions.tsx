@@ -3,20 +3,17 @@ import ProductDialog from "./ProductDialog";
 import { Button } from "@/components/ui/button";
 import ProductExportDialog from "./ProductExportDialog";
 import ProductImportDialog from "./ProductImportDialog";
-import type { Product } from "../types/products.types";
 
 interface ProductsOptionsProps {
-  products: Product[];
   reloadAll: () => Promise<void>;
 }
 
-const ProductsOptions = ({ products, reloadAll }: ProductsOptionsProps) => {
+const ProductsOptions = ({ reloadAll }: ProductsOptionsProps) => {
   return (
     <ButtonGroup orientation="vertical" className="h-fit">
       <ProductDialog />
 
       <ProductImportDialog
-        currentData={products}
         onImportSuccess={() => void reloadAll()}
         trigger={
           <Button type="button" variant="outline" className="px-0">

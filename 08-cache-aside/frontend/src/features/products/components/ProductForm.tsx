@@ -1,14 +1,22 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useFieldArray, useForm } from "react-hook-form";
+import { Controller, useFieldArray, useForm } from "react-hook-form";
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useFormDialog } from "@/components/FormDialog";
 import { getErrorMessage } from "@/lib/errors";
 import { CURRENCY_FORMATTERS } from "@/config";
+import { useUnits } from "@/features/units";
 
 import {
   productSchema,
@@ -38,6 +46,13 @@ const ProductForm = ({ product }: ProductFormProps) => {
   const { close, show } = useFormDialog();
   const queryClient = useQueryClient();
   const isEdit = !!product;
+  const { units, isLoading: unitsLoading, error: unitsError } = useUnits();
+
+  // The primary unit of type UNITS (porciones/cantidad): the fixed unit of
+  // every recipe line, since a plate is sold by portion, not by weight.
+  const unitsPrimary = units.find(
+    (unit) => unit.unitType === "UNITS" && unit.isPrimary,
+  );
 
   const form = useForm<ProductFormInput, unknown, ProductFormValues>({
     resolver: zodResolver(productSchema),
@@ -50,6 +65,7 @@ const ProductForm = ({ product }: ProductFormProps) => {
           recipeId: item.recipeId,
           ingredientId: item.ingredientId,
           quantity: item.quantity,
+          unitId: item.unitId,
         })) ?? [],
     },
   });
@@ -91,6 +107,12 @@ const ProductForm = ({ product }: ProductFormProps) => {
       recipeId: option.type === "recipe" ? option.id : 0,
       ingredientId: option.type === "ingredient" ? option.id : 0,
       quantity: 1,
+      // An ingredient line defaults to the ingredient's own unit; a recipe
+      // line is bound to the primary unit of type UNITS (porciones).
+      unitId:
+        option.type === "ingredient"
+          ? (option.unitId ?? 0)
+          : (unitsPrimary?.id ?? 0),
     };
     append(input);
     setLines((prev) => [...prev, option]);
@@ -183,6 +205,9 @@ const ProductForm = ({ product }: ProductFormProps) => {
         <PackageCombobox
           ariaLabel="Add package item"
           ariaInvalid={!!form.formState.errors.items}
+          // Every line needs its unitId, so no line can be added before the
+          // units catalog is available.
+          disabled={unitsLoading || !!unitsError}
           onSelect={addLine}
           onError={(err) =>
             show({
@@ -195,9 +220,14 @@ const ProductForm = ({ product }: ProductFormProps) => {
             })
           }
         />
+        {unitsError && (
+          <p className="text-destructive text-sm">
+            The units catalog could not be loaded.
+          </p>
+        )}
         {form.formState.errors.items && (
           <p className="text-destructive text-sm">
-            {form.formState.errors.items.message}
+            {form.formState.errors.items.message ?? "Check the item lines"}
           </p>
         )}
 
@@ -212,10 +242,36 @@ const ProductForm = ({ product }: ProductFormProps) => {
               const quantity = Number(items?.[index]?.quantity) || 0;
               const lineTotal = unitPrice * quantity;
 
+              const item = items?.[index];
+              const lineType = item?.lineType ?? lines[index]?.type;
+              // The unit the line is currently bound to: the one stored on
+              // the item (edit) or the default assigned when it was added.
+              const currentUnit = units.find(
+                (unit) => unit.id === Number(item?.unitId ?? 0),
+              );
+              // Ingredient lines only list units of the ingredient's own
+              // unit type (the type of the bound unit).
+              const lineUnitType =
+                lines[index]?.unitType ?? currentUnit?.unitType;
+              const unitOptions = units
+                .filter((unit) => unit.unitType === lineUnitType)
+                .map((unit) => ({
+                  value: unit.id,
+                  label: `${unit.name} (${unit.abbreviation})`,
+                }));
+              // A recipe line never shows a picker: it is fixed to a unit of
+              // type UNITS (the stored one, else the primary).
+              const recipeUnit =
+                currentUnit?.unitType === "UNITS" ? currentUnit : unitsPrimary;
+              const unitError = (
+                form.formState.errors.items as unknown as
+                  Record<number, { unitId?: { message?: string } }> | undefined
+              )?.[index]?.unitId?.message;
+
               return (
                 <div
                   key={field.key}
-                  className="grid gap-2 sm:grid-cols-[minmax(0,3fr)_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center rounded-lg border border-border p-2"
+                  className="grid gap-2 sm:grid-cols-[minmax(0,3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center rounded-lg border border-border p-2"
                 >
                   <span className="min-w-min truncate">
                     {lines[index]?.name ?? "—"}
@@ -231,6 +287,75 @@ const ProductForm = ({ product }: ProductFormProps) => {
                       valueAsNumber: true,
                     })}
                   />
+
+                  {lineType === "recipe" ? (
+                    <Input
+                      readOnly
+                      disabled
+                      aria-label={`Item ${index + 1} unit`}
+                      value={
+                        recipeUnit
+                          ? `${recipeUnit.name} (${recipeUnit.abbreviation})`
+                          : "quantity/porciones"
+                      }
+                      className="bg-muted/40"
+                    />
+                  ) : (
+                    <Controller
+                      control={form.control}
+                      name={`items.${index}.unitId`}
+                      render={({ field: unitField }) => {
+                        const selected = Number(unitField.value ?? 0);
+                        return (
+                          <Select<number>
+                            items={unitOptions}
+                            value={selected > 0 ? selected : null}
+                            onValueChange={(value) =>
+                              unitField.onChange(value ?? 0)
+                            }
+                          >
+                            <SelectTrigger
+                              type="button"
+                              className="w-full"
+                              aria-label={`Item ${index + 1} unit`}
+                              aria-invalid={!!unitError || undefined}
+                            >
+                              <SelectValue
+                                placeholder={
+                                  unitsLoading
+                                    ? "Loading units…"
+                                    : "Select a unit"
+                                }
+                              />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {unitOptions.length === 0 ? (
+                                <SelectItem value={-1} disabled>
+                                  {unitsLoading
+                                    ? "Loading units…"
+                                    : "No units available"}
+                                </SelectItem>
+                              ) : (
+                                unitOptions.map((option) => (
+                                  <SelectItem
+                                    key={option.value}
+                                    value={option.value}
+                                  >
+                                    {option.label}
+                                  </SelectItem>
+                                ))
+                              )}
+                            </SelectContent>
+                          </Select>
+                        );
+                      }}
+                    />
+                  )}
+                  {unitError && (
+                    <p className="text-destructive text-xs col-span-full">
+                      {unitError}
+                    </p>
+                  )}
 
                   <span className="text-sm text-muted-foreground text-right">
                     {priceFormatter.format(lineTotal)}
@@ -250,6 +375,13 @@ const ProductForm = ({ product }: ProductFormProps) => {
             })
           )}
         </div>
+      </div>
+
+      <div className="flex gap-1 flex-col">
+        <Label>Stock</Label>
+        <span className="text-sm font-medium">
+          {product ? String(product.stock) : "0"}
+        </span>
       </div>
 
       <div className="flex gap-1 flex-col">

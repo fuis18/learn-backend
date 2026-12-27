@@ -39,29 +39,37 @@ type Querier interface {
 
 // demandSQL expands the sold bundles into the ingredients they consume.
 //
-// lines scales every product line by the number of bundles sold; occurrences
-// walks the subrecipe graph downward (path array included, so a cycle cannot
-// spin forever) to expand recipe lines; recipe_usage converts each recipe
-// ingredient to the ingredient's base unit — a line whose unit type does not
-// match the ingredient's is not convertible and contributes nothing, the same
-// rule the cost cache applies; product_usage covers ingredient lines, whose
-// quantity is already expressed in base units.
+// sold_lines scales every product line by the number of bundles sold.
+// occurrences walks the subrecipe graph downward (path array guards cycles).
+// For recipe lines the line quantity means PORCIONES, so each occurrence is
+// scaled by (line.quantity / recipe.serving_size) * sold_qty. recipe_usage
+// converts each recipe ingredient to the ingredient's base unit — a line whose
+// unit type does not match the ingredient's contributes nothing (same rule as
+// the cost/price caches). product_usage covers direct ingredient lines and
+// converts through the line's own unit_id.
 const demandSQL = `
 WITH RECURSIVE
-lines AS (
+sold_lines AS (
 	SELECT
 		pi.line_type,
 		pi.recipe_id,
 		pi.ingredient_id,
-		pi.quantity * sold.qty AS amount
+		pi.unit_id,
+		pi.quantity,
+		pi.quantity * sold.qty AS amount,
+		sold.qty AS sold_qty
 	FROM product_items pi
 	JOIN unnest($1::int[], $2::int[]) AS sold(product_id, qty)
 	  ON sold.product_id = pi.product_id
 ),
 occurrences AS (
-	SELECT l.recipe_id AS id, l.amount AS qty, ARRAY[l.recipe_id] AS path
-	FROM lines l
-	WHERE l.line_type = 'recipe' AND l.recipe_id IS NOT NULL
+	SELECT
+		sl.recipe_id AS id,
+		(sl.quantity / NULLIF(r.serving_size, 0)) * sl.sold_qty AS qty,
+		ARRAY[sl.recipe_id] AS path
+	FROM sold_lines sl
+	JOIN recipes r ON r.id = sl.recipe_id
+	WHERE sl.line_type = 'recipe' AND sl.recipe_id IS NOT NULL
 
 	UNION ALL
 
@@ -86,10 +94,14 @@ recipe_usage AS (
 	GROUP BY ri.ingredient_id
 ),
 product_usage AS (
-	SELECT l.ingredient_id, SUM(l.amount) AS amount
-	FROM lines l
-	WHERE l.line_type = 'ingredient' AND l.ingredient_id IS NOT NULL
-	GROUP BY l.ingredient_id
+	SELECT sl.ingredient_id, SUM(sl.amount * lu.base_multiplier) AS amount
+	FROM sold_lines sl
+	JOIN units lu ON lu.id = sl.unit_id
+	JOIN ingredients ing ON ing.id = sl.ingredient_id
+	JOIN units iu ON iu.id = ing.unit_id
+	WHERE sl.line_type = 'ingredient' AND sl.ingredient_id IS NOT NULL
+	  AND lu.unit_type = iu.unit_type
+	GROUP BY sl.ingredient_id
 ),
 usage AS (
 	SELECT ingredient_id, amount FROM recipe_usage

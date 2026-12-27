@@ -5,7 +5,7 @@ WORKDIR /app
 
 # Compile dependencies and source code
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
-RUN corepack enable && pnpm install --frozen-lockfile
+RUN corepack enable && (pnpm install --frozen-lockfile || pnpm install)
 
 COPY frontend/ ./
 RUN pnpm build

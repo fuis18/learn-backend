@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"cache-aside/internal/platform/apperr"
 	"cache-aside/internal/platform/db"
@@ -27,11 +26,11 @@ const saleItemColumns = `si.id, si.sale_id, si.product_id, si.quantity,
 // owns the transactions, the dynamic WHERE clauses and the translation of
 // constraint violations into *apperr.Error, and it never sees net/http.
 type Repository struct {
-	pool *pgxpool.Pool
+	pool db.PgxPool
 }
 
 // NewRepository binds the repository to the shared connection pool.
-func NewRepository(pool *pgxpool.Pool) *Repository {
+func NewRepository(pool db.PgxPool) *Repository {
 	return &Repository{pool: pool}
 }
 

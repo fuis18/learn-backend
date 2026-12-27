@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"cache-aside/internal/platform/apperr"
 	"cache-aside/internal/platform/cost"
@@ -32,11 +31,11 @@ type rowScanner interface {
 // Repository reads and writes recipes, their ingredients and their steps.
 // It is the only file of the slice that knows pgx and SQL.
 type Repository struct {
-	pool *pgxpool.Pool
+	pool db.PgxPool
 }
 
 // NewRepository binds the repository to the shared connection pool.
-func NewRepository(pool *pgxpool.Pool) *Repository {
+func NewRepository(pool db.PgxPool) *Repository {
 	return &Repository{pool: pool}
 }
 

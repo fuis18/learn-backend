@@ -2,8 +2,9 @@ CREATE TABLE IF NOT EXISTS product_items (
     id           SERIAL PRIMARY KEY,
     product_id   INTEGER NOT NULL,
     line_type    TEXT NOT NULL,
-    recipe_id    INTEGER,
     ingredient_id INTEGER,
+    recipe_id    INTEGER,
+    unit_id      INTEGER NOT NULL,
     quantity     NUMERIC(12, 4) NOT NULL DEFAULT 1 CHECK (quantity > 0),
     position     INTEGER NOT NULL,
 
@@ -13,8 +14,10 @@ CREATE TABLE IF NOT EXISTS product_items (
         REFERENCES recipes (id) ON DELETE CASCADE,
     CONSTRAINT product_items_ingredient_id_fkey FOREIGN KEY (ingredient_id)
         REFERENCES ingredients (id) ON DELETE RESTRICT,
+    CONSTRAINT product_items_unit_id_fkey FOREIGN KEY (unit_id)
+        REFERENCES units (id),
 
-    CONSTRAINT product_items_line_type_check CHECK (line_type IN ('recipe', 'ingredient')),
+    CONSTRAINT product_items_line_type_check CHECK (line_type IN ('ingredient', 'recipe')),
     CONSTRAINT product_items_ref_check CHECK (
         (line_type = 'recipe' AND recipe_id IS NOT NULL AND ingredient_id IS NULL)
         OR (line_type = 'ingredient' AND ingredient_id IS NOT NULL AND recipe_id IS NULL)

@@ -19,6 +19,7 @@ type Product struct {
 	Name  string        `json:"name"`
 	Items []ProductItem `json:"items"`
 	Price float64       `json:"price"`
+	Stock float64       `json:"stock"`
 }
 
 // ProductItem is one line of a bundle. Exactly one of RecipeID /
@@ -27,15 +28,17 @@ type Product struct {
 // UnitPrice × Quantity. Both are computed by the repository so the service
 // never recomputes them.
 type ProductItem struct {
-	ID             int     `json:"id"`
-	LineType       string  `json:"lineType"`
-	RecipeID       int     `json:"recipeId"`
-	RecipeName     string  `json:"recipeName,omitempty"`
-	IngredientID   int     `json:"ingredientId"`
-	IngredientName string  `json:"ingredientName,omitempty"`
-	Quantity       float64 `json:"quantity"`
-	UnitPrice      float64 `json:"unitPrice"`
-	LineTotal      float64 `json:"lineTotal"`
+	ID               int     `json:"id"`
+	LineType         string  `json:"lineType"`
+	RecipeID         int     `json:"recipeId"`
+	RecipeName       string  `json:"recipeName,omitempty"`
+	IngredientID     int     `json:"ingredientId"`
+	IngredientName   string  `json:"ingredientName,omitempty"`
+	Quantity         float64 `json:"quantity"`
+	UnitID           int     `json:"unitId"`
+	UnitAbbreviation string  `json:"unitAbbreviation,omitempty"`
+	UnitPrice        float64 `json:"unitPrice"`
+	LineTotal        float64 `json:"lineTotal"`
 }
 
 // ProductItemInput is one line of a create/update body. The service validates
@@ -46,6 +49,7 @@ type ProductItemInput struct {
 	RecipeID     int     `json:"recipeId"`
 	IngredientID int     `json:"ingredientId"`
 	Quantity     float64 `json:"quantity"`
+	UnitID       int     `json:"unitId"`
 }
 
 // ProductInput is the body of POST /api/products.
@@ -78,4 +82,24 @@ type ListFilter struct {
 	Code string
 	Name string
 	Like string
+}
+
+// ImportResult reports how many rows of a bulk import changed the database.
+type ImportResult struct {
+	Imported int `json:"imported"`
+	Updated  int `json:"updated"`
+	Skipped  int `json:"skipped"`
+}
+
+// ImportItem is one row of POST /api/products/import. Stock and price are
+// derived by the system and are never accepted here.
+type ImportItem struct {
+	Code  string             `json:"code"`
+	Name  string             `json:"name"`
+	Items []ProductItemInput `json:"items"`
+}
+
+// ImportRequest is the body of POST /api/products/import.
+type ImportRequest struct {
+	Products []ImportItem `json:"products"`
 }

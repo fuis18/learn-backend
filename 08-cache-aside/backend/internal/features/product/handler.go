@@ -111,3 +111,18 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// Import answers POST /api/products/import with the counts of the batch.
+func (h *Handler) Import(w http.ResponseWriter, r *http.Request) {
+	var req ImportRequest
+	if err := httpx.ReadJSON(r, &req); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	result, err := h.svc.Import(r.Context(), req.Products)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, result)
+}

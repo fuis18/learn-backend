@@ -17,7 +17,7 @@ const ProductsPage = () => {
           onRetry={() => void refetch()}
         />
       </div>
-      <ProductsOptions products={products} reloadAll={reloadAll} />
+      <ProductsOptions reloadAll={reloadAll} />
     </main>
   );
 };
