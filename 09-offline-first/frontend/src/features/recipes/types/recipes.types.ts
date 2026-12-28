@@ -83,6 +83,38 @@ export interface RecipeInput {
   steps: StepInput[];
 }
 
+/* ---------- Bulk import (POST /api/recipes with { values }) ---------- */
+
+/** A subrecipe step of the import body points at its target by name. */
+export type RecipeImportStep =
+  | {
+      type: "instruction";
+      instruction: string;
+      durationMin: number;
+      notes?: string;
+    }
+  | {
+      type: "subrecipe";
+      subRecipeName: string;
+      durationMin?: number;
+      notes?: string;
+    };
+
+export interface RecipeImportItem {
+  name: string;
+  description: string;
+  servingSize: number;
+  level: DifficultyLevel;
+  tags: string[];
+  ingredients: IngredientInput[];
+  steps: RecipeImportStep[];
+}
+
+export interface RecipeImportResult {
+  imported: number;
+  skipped: number;
+}
+
 /* ---------- Components ---------- */
 export interface RecipesTableProps {
   data: Recipe[];

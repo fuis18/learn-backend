@@ -12,23 +12,26 @@ main {
   padding: 0 1rem;
 }
 
-.container-options {
+.container-options,
+.detail-master {
   display: grid;
-  grid-template-columns: 1fr min-content;
   gap: 1rem;
 }
 
+.container-options {
+  grid-template-columns: 1fr min-content;
+}
+
 .detail-master {
-  display: grid;
   grid-template-columns: 2fr 3fr;
-  gap: 1rem;
 }
 
 .registry-table,
 .products-table,
 .inventory-table,
 .sales-table,
-.recipes-table {
+.recipes-table,
+.sales-dialog-table {
   thead th,
   tbody td {
     justify-items: start;
@@ -56,11 +59,16 @@ main {
 
 .registry-table > thead > tr,
 .registry-table > tbody > tr {
-  grid-template-columns: min-content 5fr 4fr 10fr 4fr 4fr;
+  grid-template-columns: min-content 2fr 3fr 3fr 2fr 2fr;
 }
 .products-table > thead > tr,
 .products-table > tbody > tr {
-  grid-template-columns: 2fr 3fr 2fr 2fr;
+  grid-template-columns: 2fr 3fr 2fr 2fr 2fr;
+}
+
+.sales-dialog-table > thead > tr,
+.sales-dialog-table > tbody > tr {
+  grid-template-columns: 2fr 3fr 2fr 2fr 2fr;
 }
 
 /* Package, price, price per base unit, supplier and the row actions. */

@@ -2,6 +2,8 @@ import { apiFetch } from "@/lib/api";
 import type {
   CreateIngredient,
   Ingredient,
+  IngredientImportItem,
+  IngredientImportResult,
   StockInput,
   UpdateIngredient,
 } from "../types/ingredients.types";
@@ -32,12 +34,22 @@ export const getIngredientByName = async (name: string) => {
 export const getIngredientByLike = (name: string) =>
   apiFetch<Ingredient[]>(`${RESOURCE}?like=${encodeURIComponent(name)}`);
 
-// POST /api/ingredients → 201
-export const createIngredient = (data: CreateIngredient) =>
-  apiFetch<Ingredient>(RESOURCE, {
+// POST /api/ingredients: one item → 201, or a batch ({ values }) → 200 with
+// the counts. It is one insert operation: a single object is the create body
+// and an array travels wrapped in `values` so the backend can tell them
+// apart without a second endpoint.
+export function createIngredient(data: CreateIngredient): Promise<Ingredient>;
+export function createIngredient(
+  values: IngredientImportItem[],
+): Promise<IngredientImportResult>;
+export function createIngredient(
+  data: CreateIngredient | IngredientImportItem[],
+): Promise<Ingredient | IngredientImportResult> {
+  return apiFetch<Ingredient | IngredientImportResult>(RESOURCE, {
     method: "POST",
-    body: JSON.stringify(data),
+    body: JSON.stringify(Array.isArray(data) ? { values: data } : data),
   });
+}
 
 // PATCH /api/ingredients/{id} → updates only the fields sent
 export const updateIngredient = (id: number, data: UpdateIngredient) =>

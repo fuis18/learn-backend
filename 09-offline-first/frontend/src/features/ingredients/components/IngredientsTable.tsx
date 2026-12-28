@@ -12,6 +12,7 @@ import PagTable from "@/components/PaginationTable";
 import ErrorState from "@/components/ErrorState";
 import { getErrorMessage } from "@/lib/errors";
 import InventoryTable from "@/features/inventory/components/InventoryTable";
+import InventoryDialog from "@/features/inventory/components/InventoryDialog";
 import AddStockDialog from "./AddStockDialog";
 import type { IngredientsTableProps } from "../types/ingredients.types";
 import useIngredientsTable from "./table/useIngredientsTable";
@@ -152,7 +153,16 @@ const IngredientsTable = ({
                             error={inventoryError}
                             onRetry={onInventoryRetry}
                           />
-                          <AddStockDialog ingredient={row.original} />
+                          {/* The two actions of the panel: a new offer for
+                              this ingredient (the form already knows which
+                              one) and more stock of it. */}
+                          <div className="flex flex-col gap-2">
+                            <InventoryDialog
+                              defaultIngredientId={Number(row.id)}
+                              defaultIngredientName={row.original.name}
+                            />
+                            <AddStockDialog ingredient={row.original} />
+                          </div>
                         </div>
                       </div>
                     </TableCell>

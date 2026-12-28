@@ -2,15 +2,15 @@ import { fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/utils";
-import type { Recipe } from "../types/recipes.types";
+import type { Recipe } from "@/features/recipes/types/recipes.types";
 import type { Ingredient } from "@/features/ingredients/types/ingredients.types";
 import type { Unit } from "@/features/units";
 import RecipesImportDialog from "./RecipesImportDialog";
-import * as recipesApi from "../api/recipes.api";
+import * as recipesApi from "@/features/recipes/api/recipes.api";
 import * as ingredientsApi from "@/features/ingredients/api/ingredients.api";
 import * as unitsApi from "@/features/units/api/units.api";
 
-vi.mock("../api/recipes.api", () => ({
+vi.mock("@/features/recipes/api/recipes.api", () => ({
   listRecipes: vi.fn(),
   getRecipe: vi.fn(),
   getRecipeByLike: vi.fn(),
@@ -83,20 +83,6 @@ const baseRecipe: Recipe = {
   totalDurationMin: 0,
 };
 
-const tartRecipe: Recipe = {
-  id: 42,
-  name: "Tart",
-  description: "A tart",
-  servingSize: 4,
-  level: "Easy",
-  tags: ["dessert"],
-  ingredients: [],
-  steps: [],
-  totalPrice: 4,
-  pricePerServing: 1,
-  totalDurationMin: 0,
-};
-
 function csvFile(text: string, name: string): File {
   return new File([text], name, { type: "text/csv" });
 }
@@ -120,8 +106,10 @@ beforeEach(() => {
   vi.mocked(recipesApi.listRecipes).mockResolvedValue([baseRecipe]);
   vi.mocked(ingredientsApi.listIngredients).mockResolvedValue([rice]);
   vi.mocked(unitsApi.listUnits).mockResolvedValue([gram, kilogram, unit]);
-  vi.mocked(recipesApi.createRecipe).mockResolvedValue(tartRecipe);
-  vi.mocked(recipesApi.updateRecipe).mockResolvedValue(tartRecipe);
+  vi.mocked(recipesApi.createRecipe).mockImplementation(async (values) => ({
+    imported: values.length,
+    skipped: 0,
+  }));
 });
 
 describe("RecipesImportDialog", () => {
@@ -144,7 +132,7 @@ describe("RecipesImportDialog", () => {
     expect(importButton).toBeEnabled();
   });
 
-  it("imports the three csv files, creating first and rewriting subrecipes after", async () => {
+  it("imports the three csv files in one request resolving subrecipes by name", async () => {
     const importButton = await renderOpenDialog();
     await userEvent.click(screen.getByRole("radio", { name: /Three files/ }));
 
@@ -187,39 +175,31 @@ describe("RecipesImportDialog", () => {
       screen.getByText("1 recipe(s) imported, 0 skipped (duplicates)."),
     ).toBeInTheDocument();
 
-    // First phase: created without the subrecipe step (its id did not exist).
+    // The whole batch travels in ONE request; subrecipe steps name their
+    // target so the server resolves existing and same-batch recipes.
     expect(recipesApi.createRecipe).toHaveBeenCalledTimes(1);
-    expect(recipesApi.createRecipe).toHaveBeenCalledWith({
-      name: "Tart",
-      description: "A tart",
-      servingSize: 4,
-      level: "Easy",
-      tags: ["dessert"],
-      ingredients: [
-        {
-          ingredientId: rice.id,
-          quantity: 500,
-          unitId: gram.id,
-          notes: "rinsed",
-          optional: false,
-        },
-      ],
-      steps: [
-        { type: "instruction", instruction: "Chill", durationMin: 10, notes: "" },
-      ],
-    });
-
-    // Second phase: the subrecipe step is added once the ids are known.
-    expect(recipesApi.updateRecipe).toHaveBeenCalledTimes(1);
-    expect(recipesApi.updateRecipe).toHaveBeenCalledWith(
-      tartRecipe.id,
-      expect.objectContaining({
+    expect(recipesApi.createRecipe).toHaveBeenCalledWith([
+      {
+        name: "Tart",
+        description: "A tart",
+        servingSize: 4,
+        level: "Easy",
+        tags: ["dessert"],
+        ingredients: [
+          {
+            ingredientId: rice.id,
+            quantity: 500,
+            unitId: gram.id,
+            notes: "rinsed",
+            optional: false,
+          },
+        ],
         steps: [
-          { type: "subrecipe", subRecipeId: baseRecipe.id, durationMin: 5, notes: "" },
+          { type: "subrecipe", subRecipeName: "Base", durationMin: 5, notes: "" },
           { type: "instruction", instruction: "Chill", durationMin: 10, notes: "" },
         ],
-      }),
-    );
+      },
+    ]);
   });
 
   it("shows the real reason a row is rejected without creating anything", async () => {

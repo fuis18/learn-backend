@@ -51,7 +51,7 @@ const AddStockDialog = ({ ingredient }: AddStockDialogProps) => (
     className="max-w-2xl sm:max-w-2xl"
     trigger={
       <Button type="button" variant="outline">
-        + Add
+        Add stock
       </Button>
     }
   >

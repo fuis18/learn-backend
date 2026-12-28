@@ -1,5 +1,10 @@
 import { apiFetch } from "@/lib/api";
-import type { Recipe, RecipeInput } from "../types/recipes.types";
+import type {
+  Recipe,
+  RecipeImportItem,
+  RecipeImportResult,
+  RecipeInput,
+} from "../types/recipes.types";
 
 const RESOURCE = "/recipes";
 
@@ -13,9 +18,21 @@ export const getRecipeByLike = (name: string) =>
 // GET /api/recipes/{id}
 export const getRecipe = (id: number) => apiFetch<Recipe>(`${RESOURCE}/${id}`);
 
-// POST /api/recipes → 201
-export const createRecipe = (data: RecipeInput) =>
-  apiFetch<Recipe>(RESOURCE, { method: "POST", body: JSON.stringify(data) });
+// POST /api/recipes: one recipe → 201, or a batch ({ values }) → 200 with the
+// counts. It is one insert operation: a single object is the create body and
+// an array travels wrapped in `values`, so there is no second endpoint.
+export function createRecipe(data: RecipeInput): Promise<Recipe>;
+export function createRecipe(
+  values: RecipeImportItem[],
+): Promise<RecipeImportResult>;
+export function createRecipe(
+  data: RecipeInput | RecipeImportItem[],
+): Promise<Recipe | RecipeImportResult> {
+  return apiFetch<Recipe | RecipeImportResult>(RESOURCE, {
+    method: "POST",
+    body: JSON.stringify(Array.isArray(data) ? { values: data } : data),
+  });
+}
 
 // PUT /api/recipes/{id} → replaces the whole recipe
 export const updateRecipe = (id: number, data: RecipeInput) =>

@@ -4,13 +4,13 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/utils";
-import type { Ingredient } from "../types/ingredients.types";
+import type { Ingredient } from "@/features/ingredients/types/ingredients.types";
 import type { Unit } from "@/features/units";
 import IngredientImportDialog from "./IngredientImportDialog";
-import * as ingredientsApi from "../api/ingredients.api";
+import * as ingredientsApi from "@/features/ingredients/api/ingredients.api";
 import * as unitsApi from "@/features/units/api/units.api";
 
-vi.mock("../api/ingredients.api", () => ({
+vi.mock("@/features/ingredients/api/ingredients.api", () => ({
   listIngredients: vi.fn(),
   getIngredient: vi.fn(),
   createIngredient: vi.fn(),
@@ -98,8 +98,8 @@ async function renderOpenDialog(currentData: Ingredient[] = []) {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(unitsApi.listUnits).mockResolvedValue(units);
-  vi.mocked(ingredientsApi.createIngredient).mockResolvedValue(
-    existingIngredient(99, "Imported", gram),
+  vi.mocked(ingredientsApi.createIngredient).mockImplementation(
+    async (values) => ({ imported: values.length, skipped: 0 }),
   );
 });
 
@@ -131,17 +131,11 @@ describe("IngredientImportDialog", () => {
       ),
     ).toBeInTheDocument();
 
-    expect(ingredientsApi.createIngredient).toHaveBeenCalledTimes(2);
-    expect(ingredientsApi.createIngredient).toHaveBeenNthCalledWith(1, {
-      name: "Milk",
-      stock: 2000,
-      unitId: milliliter.id,
-    });
-    expect(ingredientsApi.createIngredient).toHaveBeenNthCalledWith(2, {
-      name: "Egg",
-      stock: 240,
-      unitId: unit.id,
-    });
+    expect(ingredientsApi.createIngredient).toHaveBeenCalledTimes(1);
+    expect(ingredientsApi.createIngredient).toHaveBeenCalledWith([
+      { name: "Milk", stock: 2000, unitId: milliliter.id },
+      { name: "Egg", stock: 240, unitId: unit.id },
+    ]);
   });
 
   it("resolves the unit from a unitId column", async () => {
@@ -153,11 +147,9 @@ describe("IngredientImportDialog", () => {
 
     expect(await screen.findByText("Import completed")).toBeInTheDocument();
     expect(ingredientsApi.createIngredient).toHaveBeenCalledTimes(1);
-    expect(ingredientsApi.createIngredient).toHaveBeenCalledWith({
-      name: "Sugar",
-      stock: 0,
-      unitId: gram.id,
-    });
+    expect(ingredientsApi.createIngredient).toHaveBeenCalledWith([
+      { name: "Sugar", stock: 0, unitId: gram.id },
+    ]);
   });
 
   it("falls back to the primary unit of the unit_type column", async () => {
@@ -172,17 +164,11 @@ describe("IngredientImportDialog", () => {
     await userEvent.click(importButton);
 
     expect(await screen.findByText("Import completed")).toBeInTheDocument();
-    expect(ingredientsApi.createIngredient).toHaveBeenCalledTimes(2);
-    expect(ingredientsApi.createIngredient).toHaveBeenNthCalledWith(1, {
-      name: "Quinoa",
-      stock: 0,
-      unitId: gram.id,
-    });
-    expect(ingredientsApi.createIngredient).toHaveBeenNthCalledWith(2, {
-      name: "Soy sauce",
-      stock: 0,
-      unitId: milliliter.id,
-    });
+    expect(ingredientsApi.createIngredient).toHaveBeenCalledTimes(1);
+    expect(ingredientsApi.createIngredient).toHaveBeenCalledWith([
+      { name: "Quinoa", stock: 0, unitId: gram.id },
+      { name: "Soy sauce", stock: 0, unitId: milliliter.id },
+    ]);
   });
 
   it("rejects a non-primary unit without creating anything", async () => {
@@ -236,6 +222,9 @@ describe("IngredientImportDialog", () => {
     await userEvent.click(importButton);
 
     expect(await screen.findByText("Import completed")).toBeInTheDocument();
-    expect(ingredientsApi.createIngredient).toHaveBeenCalledTimes(expected);
+    expect(ingredientsApi.createIngredient).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(ingredientsApi.createIngredient).mock.calls[0][0]).toHaveLength(
+      expected,
+    );
   });
 });

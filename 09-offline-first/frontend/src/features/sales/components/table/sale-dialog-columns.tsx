@@ -11,6 +11,14 @@ const priceFormatter = CURRENCY_FORMATTERS.USD;
 // joined by the API and optional on the payload), how many units, what each
 // cost and what the line adds up to. The list never sorts or pages, so the
 // columns are a plain module-level constant.
+
+const CELL_CLASSES: Record<string, string> = {
+  name: "whitespace-normal wrap-anywhere",
+};
+
+export const saleCellClass = (columnId: string): string | undefined =>
+  CELL_CLASSES[columnId];
+
 export const saleDialogColumns = columnHelper.columns([
   columnHelper.accessor("code", {
     header: "Code",

@@ -8,4 +8,5 @@ import type { NavItem } from "@/components/Header";
 export const adminNavItems: NavItem[] = [
   { label: "Suppliers", to: "/suppliers" },
   { label: "Sale reports", to: "/sale-reports" },
+  { label: "Data", to: "/data" },
 ];

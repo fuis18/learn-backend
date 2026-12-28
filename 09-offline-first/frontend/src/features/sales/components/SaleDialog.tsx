@@ -12,6 +12,7 @@ import { getErrorMessage } from "@/lib/errors";
 import { CURRENCY_FORMATTERS } from "@/config";
 import type { SaleItem } from "@/features/sales/types/sales.types";
 import useSaleDialogTable from "./table/useSaleDialogTable";
+import { saleCellClass } from "./table/sale-dialog-columns";
 
 interface SaleDialogProps {
   open: boolean;
@@ -48,7 +49,7 @@ const SaleDialog = ({
       open={open}
       onOpenChange={onOpenChange}
       title="Sale details"
-      className="max-w-lg max-h-[80vh] flex flex-col min-w-min"
+      className="sm:max-w-lg max-h-[80vh] flex flex-col"
     >
         {error ? (
           <ErrorState
@@ -64,32 +65,37 @@ const SaleDialog = ({
           <p className="text-muted-foreground">Loading...</p>
         ) : (
           <>
-            <Table>
-              <TableHeader>
-                {table.getHeaderGroups().map((headerGroup) => (
-                  <TableRow key={headerGroup.id}>
-                    {headerGroup.headers.map((header) => (
-                      <TableHead key={header.id}>
-                        {header.isPlaceholder ? null : (
-                          <table.FlexRender header={header} />
-                        )}
-                      </TableHead>
-                    ))}
-                  </TableRow>
-                ))}
-              </TableHeader>
-              <TableBody>
-                {rows.map((row) => (
-                  <TableRow key={row.id}>
-                    {row.getAllCells().map((cell) => (
-                      <TableCell key={cell.id}>
-                        <table.FlexRender cell={cell} />
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <div className="flex-1 min-h-0 overflow-auto">
+              <Table className="sales-dialog-table">
+                <TableHeader>
+                  {table.getHeaderGroups().map((headerGroup) => (
+                    <TableRow key={headerGroup.id}>
+                      {headerGroup.headers.map((header) => (
+                        <TableHead key={header.id}>
+                          {header.isPlaceholder ? null : (
+                            <table.FlexRender header={header} />
+                          )}
+                        </TableHead>
+                      ))}
+                    </TableRow>
+                  ))}
+                </TableHeader>
+                <TableBody>
+                  {rows.map((row) => (
+                    <TableRow key={row.id}>
+                      {row.getAllCells().map((cell) => (
+                        <TableCell
+                          key={cell.id}
+                          className={saleCellClass(cell.column.id)}
+                        >
+                          <table.FlexRender cell={cell} />
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
 
             <div className="flex justify-end items-center border-t pt-3">
               <span className="font-semibold">

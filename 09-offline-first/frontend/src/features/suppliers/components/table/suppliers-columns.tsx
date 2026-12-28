@@ -1,6 +1,5 @@
 import { createColumnHelper } from "@tanstack/react-table";
 import { ChevronDown } from "lucide-react";
-import { toPeruDay, toPeruTime } from "@/lib/date";
 import type { Supplier } from "../../types/suppliers.types";
 import type { SuppliersFeatures } from "./suppliers-features";
 import SupplierDialog from "../SupplierDialog";
@@ -42,14 +41,6 @@ export const suppliersColumns = columnHelper.columns([
   columnHelper.accessor("phone", {
     header: "Phone",
     cell: (info) => info.getValue() || "—",
-  }),
-  columnHelper.display({
-    id: "created",
-    header: "Created at",
-    cell: (info) => {
-      const created = new Date(info.row.original.created_at);
-      return `${toPeruDay(created)} ${toPeruTime(created)}`;
-    },
   }),
   columnHelper.display({
     id: "actions",

@@ -1,10 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Recipe } from "@/features/recipes/types/recipes.types";
 import type { Ingredient } from "@/features/ingredients/types/ingredients.types";
 import type { Unit } from "@/features/units";
-import type { Product } from "../types/products.types";
-import { buildProductImports, type ProductImportContext } from "./importProducts";
+import { createProduct } from "../api/products.api";
+import {
+  buildProductImports,
+  runProductImport,
+  type ProductImportContext,
+} from "./importProducts";
 import type { ProductImportRows } from "./parseProductsFile";
+
+vi.mock("../api/products.api", () => ({
+  createProduct: vi.fn(),
+}));
 
 const gram: Unit = {
   id: 2,
@@ -12,6 +20,15 @@ const gram: Unit = {
   abbreviation: "g",
   baseMultiplier: 1,
   unitType: "MASS",
+  isPrimary: true,
+};
+
+const portion: Unit = {
+  id: 7,
+  name: "Portión",
+  abbreviation: "porc",
+  baseMultiplier: 1,
+  unitType: "UNITS",
   isPrimary: true,
 };
 
@@ -47,16 +64,16 @@ const rows = (overrides: Partial<ProductImportRows> = {}): ProductImportRows => 
 const ctx = (
   overrides: Partial<ProductImportContext> = {},
 ): ProductImportContext => ({
-  currentData: [],
   recipes: [ceviche],
   ingredients: [rice],
+  units: [gram, portion],
   labels: { products: "products.csv", items: "products_items.csv" },
   ...overrides,
 });
 
 describe("buildProductImports", () => {
   it("groups item rows into their product and resolves references by name", () => {
-    const { pending, skipped } = buildProductImports(
+    const pending = buildProductImports(
       rows({
         products: [
           { id: "1", code: "100", name: "Ceviche combo", price: "9.90" },
@@ -85,23 +102,26 @@ describe("buildProductImports", () => {
       ctx(),
     );
 
-    expect(skipped).toBe(0);
     expect(pending).toEqual([
       {
         code: "100",
         name: "Ceviche combo",
         items: [
           {
+            // A recipe line is measured in the primary unit of type UNITS.
             lineType: "recipe",
             recipeId: ceviche.id,
             ingredientId: 0,
             quantity: 2,
+            unitId: portion.id,
           },
           {
+            // An ingredient line uses the ingredient's own unit.
             lineType: "ingredient",
             recipeId: 0,
             ingredientId: rice.id,
             quantity: 1,
+            unitId: gram.id,
           },
         ],
       },
@@ -109,7 +129,7 @@ describe("buildProductImports", () => {
   });
 
   it("infers the line type when it is not informed", () => {
-    const { pending } = buildProductImports(
+    const pending = buildProductImports(
       rows({
         products: [{ name: "Fish plate" }],
         items: [{ product_name: "Fish plate", item: "Classic Ceviche" }],
@@ -121,32 +141,8 @@ describe("buildProductImports", () => {
       lineType: "recipe",
       recipeId: ceviche.id,
       quantity: 1,
+      unitId: portion.id,
     });
-  });
-
-  it("skips products that already exist", () => {
-    const existing: Product = {
-      id: 50,
-      code: "100",
-      name: "Old combo",
-      items: [],
-      price: 1,
-    };
-
-    const { pending, skipped } = buildProductImports(
-      rows({
-        products: [
-          { name: "Old combo" },
-          { name: "New combo" },
-        ],
-        items: [{ product_name: "New combo", item: "Classic Ceviche" }],
-      }),
-      ctx({ currentData: [existing] }),
-    );
-
-    expect(skipped).toBe(1);
-    expect(pending).toHaveLength(1);
-    expect(pending[0].name).toBe("New combo");
   });
 
   it("reports the row of an item whose product is unknown", () => {
@@ -194,5 +190,83 @@ describe("buildProductImports", () => {
         ctx(),
       ),
     ).toThrow('Row 1 (products_items.csv): invalid quantity "-2"');
+  });
+});
+
+describe("runProductImport", () => {
+  it("sends the whole batch in ONE request, with a unitId per line", async () => {
+    vi.mocked(createProduct).mockResolvedValue({
+      imported: 1,
+      updated: 1,
+      skipped: 1,
+    });
+
+    const rowsWithTwoProducts = rows({
+      products: [
+        { id: "1", code: "100", name: "Ceviche combo", price: "9.90" },
+        { id: "2", name: "Fish plate" },
+      ],
+      items: [
+        {
+          product_code: "100",
+          product_name: "Ceviche combo",
+          line_type: "recipe",
+          item: "Classic Ceviche",
+          quantity: "2",
+        },
+        {
+          product_name: "Fish plate",
+          line_type: "ingredient",
+          item: "Rice sack 5 kg",
+          quantity: "1",
+        },
+      ],
+    });
+
+    const result = await runProductImport(rowsWithTwoProducts, ctx());
+
+    // One call for the whole file — never a per-row loop.
+    expect(createProduct).toHaveBeenCalledTimes(1);
+    expect(createProduct).toHaveBeenCalledWith([
+      {
+        code: "100",
+        name: "Ceviche combo",
+        items: [
+          {
+            lineType: "recipe",
+            recipeId: ceviche.id,
+            ingredientId: 0,
+            quantity: 2,
+            unitId: portion.id,
+          },
+        ],
+      },
+      {
+        name: "Fish plate",
+        items: [
+          {
+            lineType: "ingredient",
+            recipeId: 0,
+            ingredientId: rice.id,
+            quantity: 1,
+            unitId: gram.id,
+          },
+        ],
+      },
+    ]);
+    // The counts come back from the server, not from the client.
+    expect(result).toEqual({ imported: 1, updated: 1, skipped: 1 });
+  });
+
+  it("does not call the API when the file fails validation", async () => {
+    await expect(
+      runProductImport(
+        rows({
+          products: [{ name: "Empty bundle" }],
+        }),
+        ctx(),
+      ),
+    ).rejects.toThrow('"Empty bundle": no items found for this product');
+    expect(createProduct).not.toHaveBeenCalled();
   });
 });

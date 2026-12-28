@@ -3,7 +3,12 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/utils";
-import type { Recipe, RecipeInput } from "../types/recipes.types";
+import type {
+  Recipe,
+  RecipeImportItem,
+  RecipeImportResult,
+  RecipeInput,
+} from "../types/recipes.types";
 import type { Ingredient } from "@/features/ingredients";
 import type { Unit } from "@/features/units";
 import RecipesPage from "./RecipesPage";
@@ -319,11 +324,18 @@ beforeEach(() => {
   vi.mocked(recipesApi.listRecipes).mockImplementation(async () =>
     structuredClone(recipes),
   );
-  vi.mocked(recipesApi.createRecipe).mockImplementation(async (input) => {
-    const recipe = toRecipe(recipes.length + 1, input);
-    recipes = [...recipes, recipe];
-    return structuredClone(recipe);
-  });
+  vi.mocked(recipesApi.createRecipe).mockImplementation(
+    (async (input: RecipeInput | RecipeImportItem[]) => {
+      if (Array.isArray(input)) {
+        return { imported: input.length, skipped: 0 };
+      }
+      const recipe = toRecipe(recipes.length + 1, input);
+      recipes = [...recipes, recipe];
+      return structuredClone(recipe);
+    }) as unknown as (
+      values: RecipeImportItem[],
+    ) => Promise<RecipeImportResult>,
+  );
   vi.mocked(recipesApi.updateRecipe).mockImplementation(async (id, input) => {
     const recipe = toRecipe(id, input);
     recipes = recipes.map((item) => (item.id === id ? recipe : item));

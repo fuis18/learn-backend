@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { UnitType } from "@/features/units";
 
 export interface ProductsTableProps {
   data: Product[];
@@ -23,6 +24,8 @@ export interface ProductItem {
   ingredientId: number;
   ingredientName?: string;
   quantity: number;
+  unitId: number;
+  unitAbbreviation?: string;
   unitPrice: number;
   lineTotal: number;
 }
@@ -33,6 +36,7 @@ export interface Product {
   name: string;
   items: ProductItem[];
   price: number;
+  stock: number;
 }
 
 export interface ProductItemInput {
@@ -40,6 +44,16 @@ export interface ProductItemInput {
   recipeId: number;
   ingredientId: number;
   quantity: number;
+  unitId: number;
+}
+
+/* ---------- Bulk import (POST /api/products with { values }) ---------- */
+
+/** Counts returned by the import endpoint (all or nothing). */
+export interface ImportResult {
+  imported: number;
+  updated: number;
+  skipped: number;
 }
 
 export interface CreateProduct {
@@ -64,6 +78,7 @@ const itemSchema = z.object({
   recipeId: z.coerce.number().int().nonnegative(),
   ingredientId: z.coerce.number().int().nonnegative(),
   quantity: z.coerce.number().positive("Quantity must be > 0"),
+  unitId: z.coerce.number().int().positive("Unit is required"),
 });
 
 export const productSchema = z.object({
@@ -85,4 +100,6 @@ export interface PackageOption {
   id: number;
   name: string;
   price: number;
+  unitId?: number;
+  unitType?: UnitType;
 }

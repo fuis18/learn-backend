@@ -1,3 +1,4 @@
+import { lazy } from "react";
 import { BrowserRouter, Navigate, Routes, Route } from "react-router";
 import App from "./App.tsx";
 import AdminApp from "./AdminApp.tsx";
@@ -8,13 +9,21 @@ import {
   SignInPage,
   SignUpPage,
 } from "@/features/auth";
-import { ProductsPage } from "@/features/products";
-import { RegistryPage } from "@/features/registry";
-import { SalesPage } from "@/features/sales";
-import { IngredientsPage } from "@/features/ingredients";
-import { RecipesPage } from "@/features/recipes";
-import { SaleReportsPage } from "@/features/sale-reports";
-import { SuppliersPage } from "@/features/suppliers";
+
+// Pages are loaded on demand so each route ships its own chunk and the
+// initial bundle only contains the shell, auth and the first screen.
+const RegistryPage = lazy(() => import("@/features/registry/components/RegistryPage"));
+const ProductsPage = lazy(() => import("@/features/products/components/ProductsPage"));
+const SalesPage = lazy(() =>
+  import("@/features/sales/components/SalesPage").then((m) => ({
+    default: m.SalesPage,
+  })),
+);
+const IngredientsPage = lazy(() => import("@/features/ingredients/components/IngredientsPage"));
+const RecipesPage = lazy(() => import("@/features/recipes/components/RecipesPage"));
+const SaleReportsPage = lazy(() => import("@/features/sale-reports/components/SaleReportsPage"));
+const SuppliersPage = lazy(() => import("@/features/suppliers/components/SuppliersPage"));
+const DataPage = lazy(() => import("@/features/data/components/DataPage"));
 
 /**
  * Detect the admin subdomain. The SPA bundle is the same for both
@@ -57,6 +66,7 @@ function Router() {
               <Route path="/" element={<Navigate to="/suppliers" replace />} />
               <Route path="/sale-reports" element={<SaleReportsPage />} />
               <Route path="/suppliers" element={<SuppliersPage />} />
+              <Route path="/data" element={<DataPage />} />
               {/* Fallback inside the admin shell: anything else stays on the
                   admin home rather than escaping to the main app. */}
               <Route

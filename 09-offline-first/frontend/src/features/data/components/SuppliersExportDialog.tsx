@@ -4,7 +4,7 @@ import ExportDialog from "@/components/ExportDialog";
 import {
   exportSuppliersCsv,
   exportSuppliersExcel,
-} from "../utils/exportSuppliers";
+} from "@/features/suppliers/utils/exportSuppliers";
 
 interface SuppliersExportDialogProps {
   trigger?: ReactElement;

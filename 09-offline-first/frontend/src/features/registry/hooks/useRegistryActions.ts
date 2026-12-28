@@ -1,4 +1,4 @@
-import { EMPTY_REGISTRY_ROW } from "../types/constants";
+import { EMPTY_REGISTRY_ROW, isEmptyRegistryRow } from "../types/constants";
 import type { Registry } from "../types/registry.types";
 import type { RegistryFocus } from "./useRegistryFocus";
 
@@ -28,7 +28,8 @@ export const useRegistryActions = (
 
   const calculateTotal = (row: Registry) => ({
     ...row,
-    total: row.quantity * row.price,
+    // "" (empty amount) counts as 0 for the row total.
+    total: Number(row.quantity) * row.price,
   });
 
   const updateCell = <K extends keyof Registry>(
@@ -63,6 +64,7 @@ export const useRegistryActions = (
       code: number | string;
       name: string;
       price: number;
+      stock: number;
     },
     createRow: boolean,
   ) => {
@@ -76,7 +78,7 @@ export const useRegistryActions = (
         return prev.map((row, i) => {
           // increase existing row
           if (i === existingIndex) {
-            const quantity = row.quantity + 1;
+            const quantity = Number(row.quantity) + 1;
             return {
               ...row,
               quantity,
@@ -96,6 +98,19 @@ export const useRegistryActions = (
         });
       }
 
+      // SAME ROW → this row already holds the clicked product (the dropdown
+      // item with the check mark): add one more unit instead of selecting it
+      // again, which used to reset the quantity to 1 and append another
+      // empty row.
+      if (prev[rowIndex]?.product_id === product.id) {
+        return prev.map((row, i) => {
+          if (i !== rowIndex) return row;
+
+          const quantity = Number(row.quantity) + 1;
+          return { ...row, quantity, total: quantity * row.price };
+        });
+      }
+
       // DOES NOT EXIST → use current row
       const updated = prev.map((row, i) =>
         i === rowIndex
@@ -105,14 +120,28 @@ export const useRegistryActions = (
               code: String(product.code),
               name: product.name,
               price: product.price,
+              stock: product.stock,
               quantity: 1,
               total: product.price,
             }
           : row,
       );
 
-      // ONLY HERE is a new row created
+      // ONLY HERE is a new row created — but only when no empty row sits
+      // after this one already. Re-picking a product (e.g. after deleting
+      // letters of its name) used to append a fresh empty row every time
+      // and left the table full of them: focus the empty row instead.
       if (createRow) {
+        const emptyIndex = updated.reduce(
+          (found, row, i) => (i > rowIndex && isEmptyRegistryRow(row) ? i : found),
+          -1,
+        );
+
+        if (emptyIndex !== -1) {
+          focus.focusCell(emptyIndex);
+          return updated;
+        }
+
         const nextIndex = updated.length;
         focus.focusCell(nextIndex);
 

@@ -1,6 +1,7 @@
 import { apiFetch } from "@/lib/api";
 import type {
   CreateProduct,
+  ImportResult,
   Product,
   UpdateProduct,
 } from "../types/products.types";
@@ -14,9 +15,23 @@ export const listProducts = () => apiFetch<Product[]>(RESOURCE);
 export const getProduct = (id: number) =>
   apiFetch<Product>(`${RESOURCE}/${id}`);
 
-// POST /api/products → 201
-export const createProduct = (data: CreateProduct) =>
-  apiFetch<Product>(RESOURCE, { method: "POST", body: JSON.stringify(data) });
+// POST /api/products: one product → 201, or a batch ({ values }) → 200 with
+// the counts. It is one insert operation: a single object is the create body
+// and an array travels wrapped in `values`; the backend validates the batch,
+// upserts by code (else name) and writes everything in a single transaction
+// (all or nothing). Stock is never sent: it is computed by the server.
+export function createProduct(data: CreateProduct): Promise<Product>;
+export function createProduct(
+  values: CreateProduct[],
+): Promise<ImportResult>;
+export function createProduct(
+  data: CreateProduct | CreateProduct[],
+): Promise<Product | ImportResult> {
+  return apiFetch<Product | ImportResult>(RESOURCE, {
+    method: "POST",
+    body: JSON.stringify(Array.isArray(data) ? { values: data } : data),
+  });
+}
 
 // PATCH /api/products/{id} → replaces name and items (code is immutable)
 export const updateProduct = (id: number, data: UpdateProduct) =>

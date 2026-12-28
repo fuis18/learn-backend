@@ -6,7 +6,6 @@ export interface Supplier {
   name: string;
   contact_email: string;
   phone: string;
-  created_at: string;
 }
 
 /** GET /api/admin/suppliers/{id}: the row plus how many inventory offers
@@ -19,6 +18,33 @@ export interface SupplierInput {
   name: string;
   contact_email: string;
   phone: string;
+}
+
+/* ---------- Bulk import (POST /api/admin/suppliers with { values }) ---------- */
+
+/** One purchase offer nested in a supplier import row. */
+export interface SupplierImportOffer {
+  ingredientId: number;
+  packageQuantity: number;
+  unitId: number;
+  price: number;
+}
+
+/**
+ * One import row: a new supplier (name, contact_email, phone) or an existing
+ * target (id) whose `offers` are added.
+ */
+export interface SupplierImportItem {
+  id?: number;
+  name?: string;
+  contact_email?: string;
+  phone?: string;
+  offers?: SupplierImportOffer[];
+}
+
+export interface SupplierImportResult {
+  imported: number;
+  skipped: number;
 }
 
 /* ---------- Validation ---------- */

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/utils";
 import type { Unit } from "@/features/units";
-import type { Inventory } from "@/features/inventory";
+import type { Inventory, Quote } from "@/features/inventory";
 import type { Ingredient } from "../types/ingredients.types";
 import IngredientsPage from "./IngredientsPage";
 import * as ingredientsApi from "../api/ingredients.api";
@@ -145,6 +145,16 @@ beforeEach(() => {
   vi.mocked(inventoryApi.listInventory).mockResolvedValue(
     structuredClone(offers),
   );
+  // StockQuoteSection (inside AddStockDialog) debounces a quote call and
+  // chains .then on whatever this mock returns: without a value the timer
+  // would crash on undefined after the test finished.
+  vi.mocked(inventoryApi.quoteInventory).mockResolvedValue({
+    ingredientId: flour.id,
+    ingredientName: flour.name,
+    needed: 1,
+    unit: gram.abbreviation,
+    candidates: [],
+  } satisfies Quote);
   vi.mocked(suppliersApi.listSuppliers).mockResolvedValue([]);
   vi.mocked(unitsApi.listUnits).mockResolvedValue(
     structuredClone([gram, kilogram, milliliter]),
@@ -197,7 +207,7 @@ describe("IngredientsPage", () => {
     expect(within(panel).getByRole("button", { name: "+ Add" })).toBeInTheDocument();
   });
 
-  it("shows the on-hand stock and the Add stock action in the panel", async () => {
+  it("shows the on-hand stock in the row and the Add stock action in the panel", async () => {
     const browser = userEvent.setup();
     renderPage();
 
@@ -206,7 +216,14 @@ describe("IngredientsPage", () => {
 
     const panel = screen.getByTestId("ingredient-offers-row");
 
-    expect(within(panel).getByText("50,000 g")).toBeInTheDocument();
+    // The on-hand stock lives in the row's own cell — the panel lists the
+    // offers of the ingredient — while the panel carries the action that
+    // adds to it.
+    const row = screen.getByText("All-purpose flour").closest("tr");
+    expect(row).not.toBeNull();
+    expect(
+      within(row as HTMLElement).getByText("50,000 g"),
+    ).toBeInTheDocument();
     expect(
       within(panel).getByRole("button", { name: "Add stock" }),
     ).toBeInTheDocument();

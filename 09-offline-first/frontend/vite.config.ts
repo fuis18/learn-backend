@@ -47,7 +47,23 @@ export default defineConfig({
           groups: [
             {
               name: "vendor-react",
-              test: /node_modules[\\/](react|react-dom|react-router)/,
+              test: /node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?(react|react-dom|react-router|scheduler)[\\/]/,
+            },
+            {
+              name: "vendor-query",
+              test: /node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?@tanstack[\\/]/,
+            },
+            {
+              name: "vendor-ui",
+              test: /node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?(@base-ui|@floating-ui)[\\/]/,
+            },
+            {
+              name: "vendor-forms",
+              test: /node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?(react-hook-form|@hookform|react-day-picker|date-fns|@date-fns)[\\/]/,
+            },
+            {
+              name: "vendor-zod",
+              test: /node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?zod[\\/]/,
             },
           ],
         },

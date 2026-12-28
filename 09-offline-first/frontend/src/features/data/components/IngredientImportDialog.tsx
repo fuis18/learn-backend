@@ -14,10 +14,13 @@ import { Label } from "@/components/ui/label";
 import AlertDialog from "@/components/AlertDialog";
 import { useAlert } from "@/hooks/useAlert";
 import { listUnits } from "@/features/units";
-import type { CreateIngredient, Ingredient } from "../types/ingredients.types";
-import { ingredientSchema } from "../types/ingredients.types";
-import { createIngredient } from "../api/ingredients.api";
-import { parseIngredientsFile } from "../utils/parseIngredientsFile";
+import type {
+  CreateIngredient,
+  Ingredient,
+} from "@/features/ingredients/types/ingredients.types";
+import { ingredientSchema } from "@/features/ingredients/types/ingredients.types";
+import { createIngredient } from "@/features/ingredients/api/ingredients.api";
+import { parseIngredientsFile } from "@/features/ingredients/utils/parseIngredientsFile";
 import {
   formatImportError,
   isAcceptedFile,
@@ -85,10 +88,9 @@ const IngredientImportDialog = ({
     setLoading(true);
     setError(null);
 
-    // Rows are validated and resolved first, then created: a bad row must not
-    // leave a half-imported catalog behind in the database.
-    let created = 0;
-
+    // Rows are validated and resolved first; every new ingredient then
+    // travels in a single request so a bad row never leaves a half-imported
+    // catalog behind in the database.
     try {
       const [rows, units] = await Promise.all([
         parseIngredientsFile(file),
@@ -175,30 +177,26 @@ const IngredientImportDialog = ({
         pending.push(parsed.data);
       });
 
-      for (const ingredient of pending) {
-        await createIngredient(ingredient);
-        created++;
-      }
+      const result =
+        pending.length > 0
+          ? await createIngredient(pending)
+          : { imported: 0, skipped };
 
       setOpen(false);
       setFile(null);
       void queryClient.invalidateQueries({ queryKey: ["ingredients"] });
       void queryClient.invalidateQueries({ queryKey: ["inventory"] });
       void queryClient.invalidateQueries({ queryKey: ["recipes"] });
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
       show({
         variant: "success",
         title: "Import completed",
-        description: `${created} ingredient(s) imported, ${skipped} skipped (duplicate names).`,
+        description: `${result.imported} ingredient(s) imported, ${skipped} skipped (duplicate names).`,
       });
       onImportSuccess?.();
     } catch (err) {
       console.error(err);
-      const message = formatImportError(err, FALLBACK_ERROR);
-      setError(
-        created > 0
-          ? `${message} ${created} ingredient(s) were already created; import again to add the rest (duplicates are skipped).`
-          : message,
-      );
+      setError(formatImportError(err, FALLBACK_ERROR));
     } finally {
       setLoading(false);
     }

@@ -3,8 +3,6 @@ import type { RecipeInput } from "../types/recipes.types";
 import useRecipes from "../hooks/useRecipes";
 import RecipesForm from "./RecipesForm";
 import RecipesTable from "./RecipesTable";
-import RecipesImportDialog from "./RecipesImportDialog";
-import RecipesExportDialog from "./RecipesExportDialog";
 
 const RecipesPage = () => {
   const {
@@ -51,23 +49,6 @@ const RecipesPage = () => {
           </div>
 
           <div className="flex flex-wrap items-end gap-2">
-            <RecipesImportDialog
-              onImportSuccess={() => void refetch()}
-              trigger={
-                <Button type="button" variant="outline">
-                  Import
-                </Button>
-              }
-            />
-
-            <RecipesExportDialog
-              trigger={
-                <Button type="button" variant="outline">
-                  Export
-                </Button>
-              }
-            />
-
             <Button type="button" onClick={startCreate}>
               New recipe
             </Button>

@@ -2,6 +2,8 @@ import { apiFetch } from "@/lib/api";
 import type {
   Supplier,
   SupplierDetail,
+  SupplierImportItem,
+  SupplierImportResult,
   SupplierInput,
 } from "../types/suppliers.types";
 
@@ -14,12 +16,22 @@ export const listSuppliers = () => apiFetch<Supplier[]>(RESOURCE);
 export const getSupplier = (id: number) =>
   apiFetch<SupplierDetail>(`${RESOURCE}/${id}`);
 
-// POST /api/admin/suppliers → 201 with the created supplier
-export const createSupplier = (data: SupplierInput) =>
-  apiFetch<Supplier>(RESOURCE, {
+// POST /api/admin/suppliers: one supplier → 201, or a batch ({ values }) →
+// 200 with the counts. It is one insert operation: a single object is the
+// create body and an array travels wrapped in `values`; the backend writes
+// suppliers and their offers in a single transaction.
+export function createSupplier(data: SupplierInput): Promise<Supplier>;
+export function createSupplier(
+  values: SupplierImportItem[],
+): Promise<SupplierImportResult>;
+export function createSupplier(
+  data: SupplierInput | SupplierImportItem[],
+): Promise<Supplier | SupplierImportResult> {
+  return apiFetch<Supplier | SupplierImportResult>(RESOURCE, {
     method: "POST",
-    body: JSON.stringify(data),
+    body: JSON.stringify(Array.isArray(data) ? { values: data } : data),
   });
+}
 
 // PATCH /api/admin/suppliers/{id} → 200 with the row after a full edit
 export const updateSupplier = (id: number, data: SupplierInput) =>

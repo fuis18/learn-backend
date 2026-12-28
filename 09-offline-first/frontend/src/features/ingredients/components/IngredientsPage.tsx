@@ -4,7 +4,7 @@ import useIngredients from "../hooks/useIngredients";
 import { useInventory } from "@/features/inventory";
 
 const IngredientsPage = () => {
-  const { ingredients, isLoading, isFetching, error, reloadAll, refetch } =
+  const { ingredients, isLoading, isFetching, error, refetch } =
     useIngredients();
   const {
     inventory,
@@ -30,10 +30,7 @@ const IngredientsPage = () => {
           onInventoryRetry={() => void inventoryRefetch()}
         />
       </div>
-      <IngredientsOptions
-        data={ingredients}
-        loadIngredients={reloadAll}
-      />
+      <IngredientsOptions />
     </main>
   );
 };
