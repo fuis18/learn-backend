@@ -193,6 +193,32 @@ var (
 	})
 )
 
+// ---- Cache metrics (phase 8: cache-aside) ----
+
+var (
+	// cacheHits counts cache-aside lookups served from memory, by catalog.
+	// hits / (hits + misses) is the hit ratio a dashboard can plot.
+	cacheHits = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "cache_hits_total",
+		Help: "Cache-aside lookups served from memory, by catalog.",
+	}, []string{"catalog"})
+
+	// cacheMisses counts lookups that had to go to the database. The cache
+	// package increments both, so a service never forgets to instrument a
+	// read path.
+	cacheMisses = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "cache_misses_total",
+		Help: "Cache-aside lookups that missed and were served by the database, by catalog.",
+	}, []string{"catalog"})
+)
+
+// CacheHit records one cache-aside lookup served from memory. Called by
+// the cache package itself.
+func CacheHit(catalog string) { cacheHits.WithLabelValues(catalog).Inc() }
+
+// CacheMiss records one cache-aside lookup that went to the database.
+func CacheMiss(catalog string) { cacheMisses.WithLabelValues(catalog).Inc() }
+
 // ---- Database pool metrics ----
 
 type poolCollector struct{}

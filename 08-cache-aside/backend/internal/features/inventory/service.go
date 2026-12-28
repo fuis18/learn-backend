@@ -2,34 +2,83 @@ package inventory
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 
 	"cache-aside/internal/platform/apperr"
+	"cache-aside/internal/platform/cache"
 	"cache-aside/internal/platform/logger"
 	"cache-aside/internal/platform/metrics"
 )
 
+// repository is the narrow surface the service needs. The concrete
+// *Repository implements it; tests can use an in-memory fake.
+type repository interface {
+	List(ctx context.Context, f ListFilter) ([]Inventory, error)
+	Get(ctx context.Context, id int) (Inventory, error)
+	Create(ctx context.Context, in InventoryInput) (Inventory, error)
+	Update(ctx context.Context, id int, patch InventoryPatch) (Inventory, error)
+	Delete(ctx context.Context, id int) error
+	IngredientUnit(ctx context.Context, id int) (int, string, error)
+	UnitType(ctx context.Context, id int) (string, error)
+}
+
 // Service holds the inventory business rules. It knows validation and the
 // request-scoped logger, but neither net/http (it receives a context, not a
 // request) nor pgx (it only talks to the repository). Every failure it
-// reports is an *apperr.Error.
+// reports is an *apperr.Error. Reads go through a cache-aside store
+// (phase 8).
 type Service struct {
-	repo *Repository
+	repo repository
+	// Two stores: whole lists and single rows, both registered under the
+	// catalog name so Invalidate("inventory") drops both.
+	lists *cache.Cache[[]Inventory]
+	items *cache.Cache[Inventory]
 }
 
-// NewService wires the service to its repository.
-func NewService(repo *Repository) *Service {
-	return &Service{repo: repo}
+// NewService wires the service to its repository and creates the catalog
+// caches.
+func NewService(repo repository) *Service {
+	return &Service{
+		repo:  repo,
+		lists: cache.New[[]Inventory]("inventory", cache.DefaultTTL()),
+		items: cache.New[Inventory]("inventory", cache.DefaultTTL()),
+	}
 }
 
-// List returns the inventory presentations matching f.
+// clear drops both stores of the inventory catalog.
+func (s *Service) clear() {
+	s.lists.Clear()
+	s.items.Clear()
+}
+
+// List returns the inventory presentations matching f, through the cache.
+// The filter is part of the cache key, so each combination has its entry.
 func (s *Service) List(ctx context.Context, f ListFilter) ([]Inventory, error) {
-	return s.repo.List(ctx, f)
+	key := fmt.Sprintf("list:%q", f.Like)
+	if items, ok := s.lists.Get(key); ok {
+		return items, nil
+	}
+	items, err := s.repo.List(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	s.lists.Set(key, items)
+	return items, nil
 }
 
-// Get returns one inventory presentation by id.
+// Get returns one inventory presentation by id, through the cache.
 func (s *Service) Get(ctx context.Context, id int) (Inventory, error) {
-	return s.repo.Get(ctx, id)
+	key := fmt.Sprintf("id:%d", id)
+	if item, ok := s.items.Get(key); ok {
+		return item, nil
+	}
+	item, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return Inventory{}, err
+	}
+	s.items.Set(key, item)
+	return item, nil
 }
 
 // Create validates the payload, resolves the default unit when none was sent
@@ -63,6 +112,7 @@ func (s *Service) Create(ctx context.Context, in InventoryInput) (Inventory, err
 		slog.Int("unit_id", item.UnitID),
 	)
 	metrics.InventoryCreated.Inc()
+	s.invalidate()
 	return item, nil
 }
 
@@ -121,6 +171,7 @@ func (s *Service) Update(ctx context.Context, id int, patch InventoryPatch) (Inv
 		slog.Float64("package_quantity", item.PackageQuantity),
 		slog.Int("unit_id", item.UnitID),
 	)
+	s.invalidate()
 	return item, nil
 }
 
@@ -129,8 +180,18 @@ func (s *Service) Delete(ctx context.Context, id int) error {
 	if err := s.repo.Delete(ctx, id); err != nil {
 		return err
 	}
+	s.invalidate()
 	logger.From(ctx).Info("inventory item deleted", slog.Int("id", id))
 	return nil
+}
+
+// invalidate drops the inventory catalog and the two caches a presentation
+// can stale: a price, package or unit change can move the ingredient's
+// cheapest price per base unit, and that number is what recipes and products
+// cache.
+func (s *Service) invalidate() {
+	s.clear()
+	cache.Invalidate("recipe", "product")
 }
 
 // ingredientUnit turns a missing ingredient reference into a 400 instead of

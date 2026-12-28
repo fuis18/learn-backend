@@ -95,7 +95,6 @@ func assertError(t *testing.T, rec *httptest.ResponseRecorder, status int, want 
 var (
 	sqlSalesAgg    = regexp.QuoteMeta("(SELECT COUNT(*) FROM sales s")
 	sqlSalesPage   = regexp.QuoteMeta("FROM sales s ORDER BY s.date DESC, s.id DESC LIMIT $1 OFFSET $2")
-	sqlSalesPaged  = regexp.QuoteMeta("LIMIT $3 OFFSET $4")
 	sqlExportSales = regexp.QuoteMeta("FROM sales s ORDER BY s.date DESC, s.id DESC")
 	sqlExportItems = regexp.QuoteMeta("JOIN products p ON p.id = si.product_id ORDER BY si.sale_id, si.id")
 	sqlSaleExists  = regexp.QuoteMeta("SELECT EXISTS(SELECT 1 FROM sales WHERE id = $1)")

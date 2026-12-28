@@ -24,11 +24,6 @@ const columns = "id, code, name, price, stock"
 // integer constant.
 const searchLimit = 20
 
-// rowScanner is the small part of pgx.Row/pgx.Rows the helpers need.
-type rowScanner interface {
-	Scan(dest ...any) error
-}
-
 // Repository reads and writes the products table and its bundle lines. It is
 // the only file of the slice that knows pgx, SQL and PostgreSQL error codes,
 // and it never sees net/http.

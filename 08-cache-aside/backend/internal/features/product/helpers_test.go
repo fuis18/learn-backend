@@ -132,11 +132,6 @@ func idRows(id int) *pgxmock.Rows {
 	return pgxmock.NewRows([]string{"id"}).AddRow(id)
 }
 
-// prod builds a Product without items.
-func prod(id int, code, name string, price, stock float64) Product {
-	return Product{ID: id, Code: code, Name: name, Price: price, Stock: stock}
-}
-
 // keyboard is the product most tests read: in stock, one flour line.
 var keyboard = Product{
 	ID: 1, Code: "1001", Name: "Keyboard", Price: 50.5, Stock: 3,
@@ -200,13 +195,4 @@ func queueIngredientRefs(m pgxmock.PgxPoolIface, unitID, ingredientID int, unitT
 		WillReturnRows(pgxmock.NewRows([]string{"id", "unit_type"}).AddRow(ingredientID, unitType))
 	m.ExpectQuery(sqlIngredients).WithArgs([]int{ingredientID}).
 		WillReturnRows(idRows(ingredientID))
-}
-
-// queueRecipeRefs queues the lookups of a recipe line: the unit's type (a
-// recipe line is counted, so it must be a UNITS unit) and the recipe itself.
-func queueRecipeRefs(m pgxmock.PgxPoolIface, unitID, recipeID int) {
-	m.ExpectQuery(sqlUnitTypes).WithArgs([]int{unitID}).
-		WillReturnRows(pgxmock.NewRows([]string{"id", "unit_type"}).AddRow(unitID, "UNITS"))
-	m.ExpectQuery(sqlRecipes).WithArgs([]int{recipeID}).
-		WillReturnRows(idRows(recipeID))
 }

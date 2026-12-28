@@ -35,11 +35,17 @@ func TestMain(m *testing.M) {
 	// api.NewHandler reads the session configuration from the environment:
 	// pin it to "unset" so a developer's local SESSION_* values cannot make
 	// the wiring tests fail.
-	os.Setenv("SESSION_SECRET", strings.Repeat("s", 64))
-	os.Setenv("SESSION_TTL", "")
-	os.Setenv("SESSION_COOKIE_NAME", "")
-	os.Setenv("SESSION_COOKIE_SECURE", "")
+	mustSetenv("SESSION_SECRET", strings.Repeat("s", 64))
+	mustSetenv("SESSION_TTL", "")
+	mustSetenv("SESSION_COOKIE_NAME", "")
+	mustSetenv("SESSION_COOKIE_SECURE", "")
 	os.Exit(m.Run())
+}
+
+func mustSetenv(key, value string) {
+	if err := os.Setenv(key, value); err != nil {
+		panic(err)
+	}
 }
 
 // newMock installs a pgxmock pool as db.Pool (so db.Connect is a no-op).

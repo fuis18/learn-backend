@@ -145,7 +145,7 @@ Same keys with `DB_USER=fuis18`, `PGDATA_VOLUME=learn-backend-08-pgdata-dev` and
 The dev stack must pass `--env-file .env.dev` explicitly. the host `go run .` auto-loads only `.env.dev`.
 `.env.local` is git-ignored for real secrets.
 
-Also set by Compose: `DB_HOST=postgres`, `DB_PORT=5432`, `DB_SSLMODE=disable`, `SESSION_COOKIE_SECURE=true` (prod only), `LOG_FORMAT=json`, `LOG_LEVEL=debug`, dev `API_PROXY_TARGET=http://backend-dev:8080`.
+Also set by Compose: `DB_HOST=postgres`, `DB_PORT=5432`, `DB_SSLMODE=disable`, `SESSION_COOKIE_SECURE=true` (prod only), `LOG_FORMAT=json`, `LOG_LEVEL=debug`, `CACHE_TTL` (default `30s`), dev `API_PROXY_TARGET=http://backend-dev:8080`.
 
 ## Frontend features
 
@@ -280,9 +280,18 @@ browser ─:443 TLS→ nginx ─┬─ /health → backend            (bypasses 
 
 `/metrics` never crosses Nginx/Anubis — only Prometheus (internal network) scrapes it.
 
-### The cache (write-through invalidation)
+### The caches (in-process cache-aside + write-through invalidation)
 
-There is **no in-process `map` cache and no TTL**: "cache-aside" here means denormalized columns in PostgreSQL that are refreshed **as part of the write that stale them** — reads never aggregate.
+Two layers, with different owners:
+
+**1. In-process cache-aside** (`platform/cache`) — the read path memorizes results in the Go process: an in-process `map` with a **manual TTL** (`CACHE_TTL`, default `30s`) and **lazy expiration** (no background goroutine: an entry is checked when it is read and dropped on the spot when it is overdue). The pattern is the classic cache-aside one, owned by the service:
+
+- **Read** — `Get` first; on a miss the repository hits the database and `Set` fills the entry for the next caller.
+- **Write** — after a successful create/update/delete the service clears the affected catalogs, so the next read misses and repopulates instead of serving a stale value until the TTL expires.
+- **Invalidation is catalog-wide** (not per key): a write changes rows the cached lists may contain and the set of affected list keys (every filter combination) is unknowable, so the whole catalog is dropped — correct and cheap at this scale. Cross-catalog invalidation goes through `cache.Invalidate(...)` (an inventory price feeds recipe costs and product prices, a unit multiplier feeds ingredient prices).
+- Each catalog (`unit`, `ingredient`, `inventory`, `product`, `recipe`) registers two stores (whole lists and single rows) under one name; every lookup records `cache_hits_total` / `cache_misses_total` by `catalog`, so the hit ratio is one division away.
+
+**2. Write-through denormalization** — the data itself lives precomputed in PostgreSQL, refreshed **as part of the write that stale them** — reads never aggregate:
 
 | Package                 | Cached field          | Refreshed by                                                                                                                                                                                     |
 | ----------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -290,14 +299,16 @@ There is **no in-process `map` cache and no TTL**: "cache-aside" here means deno
 | `platform/price`        | `products.price`      | `Recalculate` / `RecalculateProducts` — Σ over `product_items` using `recipes.total_price` and the `ingredient_unit_prices` view; runs inside the caller's transaction (`Querier` = `Exec` only) |
 | _(the database itself)_ | `products.stock`      | view `product_stock` + `refresh_product_stock()` fired by 6 statement-level triggers (migration `009`) — refreshed even for writes that never go through the API                                 |
 
-Invalidation call sites for the two Go-maintained caches (all inside the write transaction): recipe create/update/delete, inventory create/update/delete, product create/update/import/delete, unit `base_multiplier` change. Freshness stamp: `cost_updated_at` (`price_updated_at` no longer exists — the price row has no timestamp).
+The two layers answer different questions: the in-process cache avoids re-running a read (it can serve a value at most `CACHE_TTL` old between invalidations), the write-through columns avoid re-aggregating at all (they are always current, because the write recomputes them).
+
+Invalidation call sites for the two Go-maintained write-through caches (all inside the write transaction): recipe create/update/delete, inventory create/update/delete, product create/update/import/delete, unit `base_multiplier` change. Freshness stamp: `cost_updated_at` (`price_updated_at` no longer exists — the price row has no timestamp).
 
 `platform/stock`: `Demand()` expands bundles recursively with **the same per-portion formula the `product_stock` view uses** (recipe lines are portions — `quantity / serving_size` — converted through `units.base_multiplier` with the same unit-type guard), `Reserve()`/`Release()` lock ingredient rows `ORDER BY id FOR UPDATE` (stable order → no deadlock); a shortage is `409` and the caller rolls back, so the column and the reservation can never disagree. Because the column is derived, `products.stock` is **read-only in the API**: it never appears in create/update/import bodies (the decoder rejects it as an unknown field).
 
 ### Observability
 
 - **Prometheus** (`prometheus/prometheus.yml`): jobs `backend` → `backend:8080` and `prometheus` → `localhost:9090`, `scrape_interval 15s`.
-- **Metrics** (`platform/metrics/metrics.go`, single declaration point): HTTP (RED) `http_requests_total`, `http_request_duration_seconds`, `http_requests_in_flight` labeled with `route` = `r.Pattern` (fallback `unmatched`); business counters (`products_created_total`, `sales_created_total`, `sale_total_amount`, `auth_*`, `ingredients/inventory/units/recipes_created_total`); custom `db_pool_connections` / `db_pool_max_connections` collector; `go_*` / `process_*`.
+- **Metrics** (`platform/metrics/metrics.go`, single declaration point): HTTP (RED) `http_requests_total`, `http_request_duration_seconds`, `http_requests_in_flight` labeled with `route` = `r.Pattern` (fallback `unmatched`); business counters (`products_created_total`, `sales_created_total`, `sale_total_amount`, `auth_*`, `ingredients/inventory/units/recipes_created_total`); cache counters `cache_hits_total` / `cache_misses_total` labeled with `catalog` (recorded by `platform/cache` itself, so a service never forgets to instrument a read path); custom `db_pool_connections` / `db_pool_max_connections` collector; `go_*` / `process_*`.
 
 Useful PromQL:
 
@@ -305,6 +316,8 @@ Useful PromQL:
 sum by (route) (rate(http_requests_total[5m]))
 sum(rate(http_requests_total{status=~"5.."}[5m])) / sum(rate(http_requests_total[5m]))
 histogram_quantile(0.95, sum by (route, le) (rate(http_request_duration_seconds_bucket[5m])))
+sum by (catalog) (rate(cache_hits_total[5m]))
+sum(rate(cache_hits_total[5m])) / (sum(rate(cache_hits_total[5m])) + sum(rate(cache_misses_total[5m])))
 increase(products_created_total[1h])
 ```
 
@@ -317,6 +330,7 @@ increase(products_created_total[1h])
 | `api/`                 | composition root + all routes; chain `RequestID → Logger → Instrument → Recover → mux`                                               |
 | `features/`            | vertical slices `auth, health, ingredient, inventory, product, recipe, sales, unit` (model → repository → service → handler + tests) |
 | `platform/apperr/`     | error kinds → HTTP status                                                                                                            |
+| `platform/cache/`      | cache-aside with manual TTL (`CACHE_TTL`), lazy expiry, write invalidation, hit/miss metrics                                        |
 | `platform/cost         | price/`                                                                                                                              | the two write-through caches (see above) |
 | `platform/stock/`      | stock reservation for sales                                                                                                          |
 | `platform/db/`         | pgx pool, DSN, `.env.dev` loader, embedded migrations, PG error mapping (23505/23503), query tracer                                  |

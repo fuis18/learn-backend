@@ -85,6 +85,8 @@ services:
       SESSION_TTL: ${SESSION_TTL:-168h}
       LOG_FORMAT: json
       LOG_LEVEL: debug
+      # Cache-aside (phase 8): manual TTL for the in-memory catalogs.
+      CACHE_TTL: ${CACHE_TTL:-30s}
     networks:
       internal:
         # DNS alias so Prometheus (prometheus.yml scrapes backend:8080) hits

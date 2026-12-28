@@ -1,6 +1,6 @@
 # 08-cache-aside
 
-Data that is read is stored as cached columns (`recipes.total_price`, `products.price`) and refreshed in the same transaction that invalidates it — reads never aggregate. The stack adds Grafana, the catalog grows to five resources (products, sales, ingredients, inventory, recipes) and the session cookie is now HMAC-signed.
+Reads that repeat are memoized in the process: an in-process `map` with a manual TTL (`CACHE_TTL`) and lazy expiration, invalidated right where the data is written — consult fast without punishing the database. On top of that, data that is read is stored as cached columns (`recipes.total_price`, `products.price`) and refreshed in the same transaction that invalidates it — reads never aggregate. The stack adds Grafana, the catalog grows to five resources (products, sales, ingredients, inventory, recipes) and the session cookie is now HMAC-signed.
 
 ## Start
 
@@ -70,6 +70,7 @@ Unit tests (no database needed):
 
 ```sh
 cd backend && go test ./...
+cd backend && golangci-lint run ./...
 cd frontend && pnpm test
 ```
 

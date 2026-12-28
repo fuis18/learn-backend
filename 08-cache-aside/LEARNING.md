@@ -3,6 +3,8 @@
 ## Domains / topics
 
 - **Cache-aside / read-through caching** — expensive derivations are stored instead of computed on every read.
+- **In-process cache-aside (map + manual TTL)** — `platform/cache`: a typed `Cache[V]` per catalog (`unit`, `ingredient`, `inventory`, `product`, `recipe`), each catalog with two stores (whole lists under `list:…` keys, single rows under `id:N`) registered under one name so `Invalidate("catalog")` drops both. Reads: `Get` first, on a miss the repository hits the database and `Set` fills the entry. Writes: `Clear()` on the catalog plus `cache.Invalidate(...)` on the catalogs a write can stale — invalidation is **catalog-wide, never per key**, because the set of affected filter combinations is unknowable. Expiration is **lazy**: no background goroutine and no eviction sweep, an overdue entry is dropped when it is read. The TTL comes from `CACHE_TTL` (default `30s`; an invalid value keeps the default instead of failing the boot). Every lookup records `cache_hits_total`/`cache_misses_total` by `catalog`, so the hit ratio is one division away.
+- **Two caches, two owners** — the in-process cache memoizes *reads* (a value at most `CACHE_TTL` old between invalidations); the write-through columns below keep the *data itself* always current because the write recomputes them. One avoids re-running a query, the other avoids re-aggregating at all.
 - **Write-through invalidation (no TTL)** — the cache lives in PostgreSQL as denormalized columns (`recipes.total_price`, `products.price`); every write that can stale them recalculates them **inside the same transaction** — reads never aggregate, and there is nothing to expire.
 - **A cache the database maintains itself** — `products.stock` is the third derived column, but instead of Go code refreshing it, a view (`product_stock`) plus 6 **statement-level triggers** recompute it inside PostgreSQL on every write to ingredients, units, recipes, recipe steps or bundle lines. Writes that bypass the API cannot leave it stale, and nothing refreshes `products` itself — that is exactly what keeps the trigger from recursing.
 - **One formula, two paths** — `platform/stock.Demand()` (what a sale reserves) and the `product_stock` view (what a reader sees) must compute the same per-portion need: a recipe line in a bundle counts portions (`quantity / serving_size`), subrecipes expand recursively, and every quantity converts through `units.base_multiplier` behind a unit-type guard. If the two ever disagreed, sales would be accepted that should `409` — or refused when there was stock.
@@ -28,6 +30,9 @@
 8. What is the difference between `increase(products_created_total[1h])` and a gauge?
 9. Why are Prometheus and Grafana bound to `127.0.0.1` while the app is publicly reachable?
 10. What does `down -v` destroy that a plain `down` keeps — including Grafana dashboards?
+11. Why does the cache invalidate the whole catalog instead of the exact key a write changed? What would break if the list keys (every filter combination) were enumerated instead?
+12. When is the TTL enough and when must you invalidate at the write? Describe the failure mode of each choice.
+13. Why does an invalid `CACHE_TTL` keep the default instead of refusing to boot, and what is the trade-off?
 11. Why does `products.price` get refreshed by Go inside the write transaction while `products.stock` is refreshed by triggers in the database — what does each approach buy?
 12. Why is there no trigger on `products` itself, and what would break if there were one?
 13. Why are the six triggers statement-level instead of row-level?

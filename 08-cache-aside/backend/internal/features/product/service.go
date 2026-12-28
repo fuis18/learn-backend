@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"cache-aside/internal/platform/apperr"
+	"cache-aside/internal/platform/cache"
 	"cache-aside/internal/platform/logger"
 	"cache-aside/internal/platform/metrics"
 )
@@ -18,29 +19,65 @@ var digitsOnly = regexp.MustCompile(`^[0-9]+$`)
 // Service holds the product business rules. It knows validation, the
 // request-scoped logger and the business metrics, but neither net/http (it
 // receives a context, not a request) nor pgx (it only talks to the
-// repository). Every failure it reports is an *apperr.Error.
+// repository). Every failure it reports is an *apperr.Error. Reads go
+// through a cache-aside store (phase 8).
 type Service struct {
 	repo *Repository
+	// Two stores: whole lists and single rows, both registered under the
+	// catalog name so Invalidate("product") drops both.
+	lists *cache.Cache[[]Product]
+	items *cache.Cache[Product]
 }
 
-// NewService wires the service to its repository.
+// NewService wires the service to its repository and creates the catalog
+// caches.
 func NewService(repo *Repository) *Service {
-	return &Service{repo: repo}
+	return &Service{
+		repo:  repo,
+		lists: cache.New[[]Product]("product", cache.DefaultTTL()),
+		items: cache.New[Product]("product", cache.DefaultTTL()),
+	}
+}
+
+// clear drops both stores of the product catalog.
+func (s *Service) clear() {
+	s.lists.Clear()
+	s.items.Clear()
 }
 
 // List returns the products matching f. Code is validated here (not in the
 // repository) because "barcodes are digits only" is a domain rule, not a SQL
-// concern.
+// concern. Validation runs before the cache lookup, so an invalid filter
+// fails the same whether or not the entry would have hit. The filter is
+// part of the cache key, so each combination has its entry.
 func (s *Service) List(ctx context.Context, f ListFilter) ([]Product, error) {
 	if f.Code != "" && !digitsOnly.MatchString(f.Code) {
 		return nil, apperr.Invalid("code must contain only digits")
 	}
-	return s.repo.List(ctx, f)
+	key := fmt.Sprintf("list:%q|%q|%q", f.Code, f.Name, f.Like)
+	if products, ok := s.lists.Get(key); ok {
+		return products, nil
+	}
+	products, err := s.repo.List(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	s.lists.Set(key, products)
+	return products, nil
 }
 
-// Get returns one product by id.
+// Get returns one product by id, through the cache.
 func (s *Service) Get(ctx context.Context, id int) (Product, error) {
-	return s.repo.Get(ctx, id)
+	key := fmt.Sprintf("id:%d", id)
+	if p, ok := s.items.Get(key); ok {
+		return p, nil
+	}
+	p, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return Product{}, err
+	}
+	s.items.Set(key, p)
+	return p, nil
 }
 
 // Create validates the payload, refuses a name another product already uses,
@@ -75,6 +112,9 @@ func (s *Service) Create(ctx context.Context, in ProductInput) (Product, error) 
 		slog.Float64("price", p.Price),
 	)
 	metrics.ProductsCreated.Inc()
+	// A product write changes the product catalog and the cached price
+	// the repository just rewrote in the same transaction.
+	s.clear()
 	return p, nil
 }
 
@@ -99,7 +139,7 @@ func (s *Service) Import(ctx context.Context, items []ImportItem) (ImportResult,
 	seenNames := make(map[string]int, len(items))
 	for i, it := range items {
 		row := i + 1
-		if msg := validateInput(ProductInput{Code: it.Code, Name: it.Name, Items: it.Items}); msg != "" {
+		if msg := validateInput(ProductInput(it)); msg != "" {
 			problems = append(problems, fmt.Sprintf("row %d: %s", row, msg))
 			continue
 		}
@@ -151,10 +191,6 @@ func (s *Service) Import(ctx context.Context, items []ImportItem) (ImportResult,
 	skipped := 0
 	for i, it := range items {
 		row := i + 1
-		nameKey := it.Name
-		if id, ok := taken[nameKey]; ok && !batchIDs[id] {
-			// also check case-insensitively by scanning taken keys
-		}
 		// case-insensitive name conflict check
 		conflict := false
 		for n, id := range taken {
@@ -170,7 +206,7 @@ func (s *Service) Import(ctx context.Context, items []ImportItem) (ImportResult,
 
 		ex, exists := existingByCode[it.Code]
 		if !exists {
-			creates = append(creates, ProductInput{Code: it.Code, Name: it.Name, Items: it.Items})
+			creates = append(creates, ProductInput(it))
 			continue
 		}
 		if sameProduct(ex, it) {
@@ -187,6 +223,11 @@ func (s *Service) Import(ctx context.Context, items []ImportItem) (ImportResult,
 		if err := s.repo.BulkImport(ctx, creates, updates); err != nil {
 			return ImportResult{}, err
 		}
+		// The import rewrote the catalog: the cached lists and rows are
+		// stale exactly the way Create/Update/Delete make them stale. An
+		// import whose rows were all skipped wrote nothing, so there is
+		// nothing to drop.
+		s.clear()
 	}
 
 	result := ImportResult{Imported: len(creates), Updated: len(updates), Skipped: skipped}
@@ -237,6 +278,7 @@ func (s *Service) Update(ctx context.Context, id int, in ProductUpdate) (Product
 		slog.Int("items", len(p.Items)),
 		slog.Float64("price", p.Price),
 	)
+	s.clear()
 	return p, nil
 }
 
@@ -246,6 +288,7 @@ func (s *Service) Delete(ctx context.Context, id int) error {
 	if err := s.repo.Delete(ctx, id); err != nil {
 		return err
 	}
+	s.clear()
 	logger.From(ctx).Info("product deleted", slog.Int("id", id))
 	return nil
 }
