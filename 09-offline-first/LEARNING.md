@@ -3,12 +3,17 @@
 ## Domains / topics
 
 - **Offline-first design** — the client keeps working without connectivity and synchronizes when the network returns.
+- **In-process cache-aside (map + manual TTL)** — same contract as phase 8 (`platform/cache`): a typed `Cache[V]` per catalog (`unit`, `ingredient`, `inventory`, `product`, `recipe`), lists and rows registered under one name, reads `Get` → miss → repository → `Set`, writes `Clear()` plus cross-catalog `cache.Invalidate(...)` (catalog-wide, never per key), lazy expiration from `CACHE_TTL` (default `30s`), hit/miss metrics by `catalog`. What this phase adds on top of phase 8: the `admin`/suppliers writes (offer changes, supplier deletes) also drop `inventory`, `recipe` and `product`, because an offer price feeds the `ingredient_unit_prices` view every recipe cost and product price reads.
 - **Stateless JWT auth** — HS256 access token (15 min) in memory only, sent as `Authorization: Bearer`, verified without a DB lookup.
 - **Rotating refresh tokens** — opaque refresh token in an HttpOnly cookie, HMAC-signed, rotated atomically on `/refresh` with reuse detection (`401`).
 - **Host-only cookies** — no `Domain` attribute: `localhost` and `admin.localhost` keep independent sessions (public-suffix rules).
 - **Admin subdomain** — a second host (`admin.localhost`) for `sale-reports` and `suppliers` under `/api/admin/*`, sharing the same SPA shell and auth flow.
 - **Pricing model** — ingredient price derived from supplier offers through the `ingredient_unit_prices` view; recipe lines and `products.price` cached in the same transaction (`platform/price`, `platform/cost`); reads never aggregate.
 - **Stock in transactions** — sales consume `ingredients.stock` atomically, impossible sales are rejected with `409`, deleting a sale refunds the stock (`platform/stock`).
+- **A cache the database maintains itself** — `products.stock` is a derived column maintained by a view (`product_stock`) plus 6 **statement-level triggers** inside PostgreSQL on every write to ingredients, units, recipes, recipe steps or bundle lines. Writes that bypass the API cannot leave it stale, and nothing refreshes `products` itself — that keeps the trigger from recursing.
+- **One formula, two paths** — `platform/stock.Demand()` (what a sale reserves) and the `product_stock` view (what a reader sees) must compute the same per-portion need: a recipe line in a bundle counts portions (`quantity / serving_size`), subrecipes expand recursively, and every quantity converts through `units.base_multiplier` behind a unit-type guard.
+- **Read-only by construction** — a derived value is never accepted in a request body: `stock` is an unknown field for create, PATCH and import, so no client can overwrite what the triggers compute.
+- **All-or-nothing bulk import** — `POST /api/<feature>` with top-level `{"values":[...]}` imports a whole batch (products, ingredients, recipes and suppliers) in one request; the backend validates rows, duplicates, references and clashes before writing anything, so one bad row rejects the file with `row N: …` rather than importing half of it.
 - **Unit conversion** — stock added in any compatible unit is converted to the ingredient's own unit (2 kg → 2000 g).
 - **Purchase quote** — `GET /api/inventory/quote` compares suppliers by packages needed, total price, leftovers and a score.
 - **Schema evolution in place** — migrations edited directly instead of adding `ALTER`s, requiring `down -v` to rebuild volumes.
@@ -26,3 +31,10 @@
 9. Why does deleting a sale have to touch the stock, and what happens if it does not?
 10. What is the risk of editing applied migration files instead of adding new `ALTER` migrations?
 11. When is `409 Conflict` the right response instead of `422` or `400` (e.g. a sale the stock cannot cover)?
+12. Why does `products.price` get refreshed by Go inside the write transaction while `products.stock` is refreshed by triggers in the database — what does each approach buy?
+13. Why is there no trigger on `products` itself, and what would break if there were one?
+14. Why are the six triggers statement-level instead of row-level?
+15. Why must `Demand()` and the `product_stock` view stay formula-identical? Describe the bug if they drift apart.
+16. Why is `stock` rejected as an unknown field instead of silently ignored on create/PATCH/import?
+17. Why does the bulk import validate every row before writing any row at all?
+18. Why does the view `FLOOR` the derived stock instead of letting the `INTEGER` column round it — what would a raw value of 12.5 become each way, and where do the fractional amounts stay visible?

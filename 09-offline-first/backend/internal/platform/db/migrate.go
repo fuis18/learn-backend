@@ -15,7 +15,10 @@ import (
 // migrationFS embeds the migration SQL files directly into the binary,
 //
 //go:embed migrations/*.sql
-var migrationFS embed.FS
+var embeddedMigrations embed.FS
+
+// migrationFS is the filesystem migrations are read from; tests may replace it.
+var migrationFS fs.FS = embeddedMigrations
 
 // Migrate applies pending *.sql migration files in alphabetical order and records
 // them in the schema_migrations table.
@@ -87,7 +90,7 @@ func appliedVersions(ctx context.Context) (map[string]bool, error) {
 // applyOne reads a single migration file and executes its content alongside
 // the schema_migrations record insertion within an atomic transaction.
 func applyOne(ctx context.Context, name string) error {
-	content, err := migrationFS.ReadFile("migrations/" + name)
+	content, err := fs.ReadFile(migrationFS, "migrations/"+name)
 	if err != nil {
 		return fmt.Errorf("db: reading %s: %w", name, err)
 	}

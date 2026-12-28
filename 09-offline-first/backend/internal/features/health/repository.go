@@ -5,19 +5,18 @@ package health
 
 import (
 	"context"
+	"offline-first/internal/platform/db"
 	"time"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Repository is the only file of the slice that touches pgx: it measures
 // how long PostgreSQL takes to answer a ping.
 type Repository struct {
-	pool *pgxpool.Pool
+	pool db.PgxPool
 }
 
 // NewRepository binds the repository to the shared connection pool.
-func NewRepository(pool *pgxpool.Pool) *Repository {
+func NewRepository(pool db.PgxPool) *Repository {
 	return &Repository{pool: pool}
 }
 

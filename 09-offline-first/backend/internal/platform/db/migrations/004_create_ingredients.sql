@@ -1,16 +1,3 @@
--- Ingredients are the canonical items recipes and products point to. They
--- carry the stock, measured in their own unit (always the primary unit of
--- its unit_type: grams, millilitres, units...).
---
--- Inventory rows are purchase offers of an ingredient: a price, the
--- amount contained in the package, the unit of that amount and the supplier
--- that sells it. They are not sellable on their own, so they have no name
--- and no stock of their own.
---
--- An ingredient is always measured in the primary unit of its unit_type, so
--- every offer and recipe line can convert to it through
--- base_multiplier no matter which compatible unit they use.
-
 CREATE TABLE
   IF NOT EXISTS ingredients (
     id SERIAL PRIMARY KEY,

@@ -1,9 +1,13 @@
 package admin
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
 	"net/http"
 	"strconv"
 
+	"offline-first/internal/platform/apperr"
 	"offline-first/internal/platform/httpx"
 )
 
@@ -85,8 +89,26 @@ func (h *Handler) GetSupplier(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, supplier)
 }
 
-// CreateSupplier answers POST /api/admin/suppliers.
+// CreateSupplier answers POST /api/admin/suppliers. A body with a top-level
+// "values" field is a batch import (200 with the counts); any other body is
+// one supplier (201 with the persisted row and a Location header).
 func (h *Handler) CreateSupplier(w http.ResponseWriter, r *http.Request) {
+	if r.Body == nil {
+		httpx.WriteError(w, r, apperr.Invalid("invalid JSON body: empty body"))
+		return
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		httpx.WriteError(w, r, apperr.Invalid("invalid JSON body: "+err.Error()))
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+
+	if hasValues(body) {
+		h.ImportSuppliers(w, r)
+		return
+	}
+
 	var in SupplierInput
 	if err := httpx.ReadJSON(r, &in); err != nil {
 		httpx.WriteError(w, r, err)
@@ -100,6 +122,35 @@ func (h *Handler) CreateSupplier(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Location", "/api/admin/suppliers/"+strconv.FormatInt(supplier.ID, 10))
 	httpx.WriteJSON(w, http.StatusCreated, supplier)
+}
+
+// hasValues reports whether the JSON object carries a top-level "values"
+// field, which marks POST /api/admin/suppliers as a batch import.
+func hasValues(body []byte) bool {
+	var probe map[string]json.RawMessage
+	if json.Unmarshal(body, &probe) != nil {
+		return false
+	}
+	_, ok := probe["values"]
+	return ok
+}
+
+// ImportSuppliers answers the import body of POST /api/admin/suppliers with
+// the counts of the whole batch (200, not 201: it is an operation over many
+// rows, not one).
+func (h *Handler) ImportSuppliers(w http.ResponseWriter, r *http.Request) {
+	var req SupplierImportRequest
+	if err := httpx.ReadJSON(r, &req); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	result, err := h.svc.ImportSuppliers(r.Context(), req.Values)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, result)
 }
 
 // UpdateSupplier answers PATCH /api/admin/suppliers/{id} with the row

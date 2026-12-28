@@ -40,6 +40,40 @@ type IngredientInput struct {
 	UnitID int     `json:"unitId"`
 }
 
+// ImportPresentation is one purchase presentation nested in an import row.
+// It carries the same fields as the inventory create body; the ingredient id
+// comes from the row that owns it.
+type ImportPresentation struct {
+	Price           float64 `json:"price"`
+	PackageQuantity float64 `json:"packageQuantity"`
+	UnitID          int     `json:"unitId"`
+}
+
+// ImportItem is one row of the import body of POST /api/ingredients. With
+// ID set it targets an existing ingredient and only adds its presentations;
+// otherwise it creates the ingredient and its presentations. Stock and unit
+// are ignored for an existing target.
+type ImportItem struct {
+	ID            int                  `json:"id,omitempty"`
+	Name          string               `json:"name"`
+	Stock         float64              `json:"stock,omitempty"`
+	UnitID        int                  `json:"unitId"`
+	Presentations []ImportPresentation `json:"presentations,omitempty"`
+}
+
+// ImportRequest is the import body of POST /api/ingredients: the rows wrap
+// in a "values" field so a single row (the create body) can be told apart
+// from a batch without changing the endpoint.
+type ImportRequest struct {
+	Values []ImportItem `json:"values"`
+}
+
+// ImportResult reports how many rows a bulk import created or skipped.
+type ImportResult struct {
+	Imported int `json:"imported"`
+	Skipped  int `json:"skipped"`
+}
+
 // ListFilter is the lookup input of GET /api/ingredients. The handler fills
 // it straight from the query string (raw values), the service owns it and
 // the repository turns it into SQL:

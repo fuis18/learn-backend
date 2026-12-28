@@ -132,8 +132,9 @@ func (s *Service) Create(ctx context.Context, in CreateSale) (Sale, error) {
 	metrics.SaleTotals.Observe(sale.Total)
 
 	// The sale spent ingredient stock inside the transaction: every cached
-	// ingredient row and list now carries a different number.
-	cache.Invalidate("ingredient")
+	// ingredient row and list now carries a different number, and the
+	// derived products.stock moved with it.
+	cache.Invalidate("ingredient", "product")
 
 	return sale, nil
 }
@@ -189,8 +190,9 @@ func (s *Service) Delete(ctx context.Context, id int) error {
 		return err
 	}
 	// Deleting gives the stock back, so the cached ingredient rows and
-	// lists are stale the same way Create made them stale.
-	cache.Invalidate("ingredient")
+	// lists are stale the same way Create made them stale — and so is the
+	// products.stock the sale had moved.
+	cache.Invalidate("ingredient", "product")
 	// Audit trail: the row is gone, only the id is left to log.
 	logger.From(ctx).Info("sale deleted", slog.Int("sale_id", id))
 	return nil

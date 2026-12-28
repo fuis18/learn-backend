@@ -11,6 +11,7 @@ package logger
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"os"
 	"strings"
@@ -21,6 +22,9 @@ type loggerKey struct{}
 
 // Setup builds the application logger from LOG_FORMAT and LOG_LEVEL,
 // installs it as the slog default and returns it.
+// Output is where Setup writes the logs (stdout by default); tests redirect it.
+var Output io.Writer = os.Stdout
+
 func Setup() *slog.Logger {
 	// LOG_LEVEL: debug | info | warn | error. Empty means info.
 	rawLevel := strings.TrimSpace(os.Getenv("LOG_LEVEL"))
@@ -42,11 +46,11 @@ func Setup() *slog.Logger {
 	var handler slog.Handler
 	switch format {
 	case "json":
-		handler = slog.NewJSONHandler(os.Stdout, opts)
+		handler = slog.NewJSONHandler(Output, opts)
 	case "text":
-		handler = slog.NewTextHandler(os.Stdout, opts)
+		handler = slog.NewTextHandler(Output, opts)
 	default:
-		handler = slog.NewTextHandler(os.Stdout, opts)
+		handler = slog.NewTextHandler(Output, opts)
 	}
 
 	l := slog.New(handler)

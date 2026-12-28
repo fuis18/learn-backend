@@ -12,6 +12,22 @@ import (
 	"offline-first/internal/platform/metrics"
 )
 
+// repository is the narrow surface the service needs. The concrete
+// *Repository implements it; tests can use an in-memory fake.
+type repository interface {
+	List(ctx context.Context, f ListFilter) ([]Inventory, error)
+	Get(ctx context.Context, id int) (Inventory, error)
+	SupplierExists(ctx context.Context, id int64) (bool, error)
+	Create(ctx context.Context, in InventoryInput) (Inventory, error)
+	Update(ctx context.Context, id int, patch InventoryPatch) (Inventory, error)
+	Delete(ctx context.Context, id int) error
+	UnitType(ctx context.Context, id int) (string, error)
+	Unit(ctx context.Context, id int) (UnitRef, error)
+	IngredientUnit(ctx context.Context, id int) (int, string, error)
+	Ingredient(ctx context.Context, id int) (IngredientRef, UnitRef, error)
+	Quote(ctx context.Context, ingredientID int, unitType string, neededBase float64) ([]QuoteCandidate, error)
+}
+
 // Service holds the inventory business rules. It knows validation, the
 // compatibility rules between an ingredient, its package unit and its
 // supplier, and the scoring of the quote, but neither net/http (it receives
@@ -19,7 +35,7 @@ import (
 // failure it reports is an *apperr.Error. Reads go through a cache-aside
 // store (phase 8).
 type Service struct {
-	repo *Repository
+	repo repository
 	// Two stores: whole lists and single rows, both registered under the
 	// catalog name so Invalidate("inventory") drops both.
 	lists *cache.Cache[[]Inventory]
@@ -28,7 +44,7 @@ type Service struct {
 
 // NewService wires the service to its repository and creates the catalog
 // caches.
-func NewService(repo *Repository) *Service {
+func NewService(repo repository) *Service {
 	return &Service{
 		repo:  repo,
 		lists: cache.New[[]Inventory]("inventory", cache.DefaultTTL()),

@@ -8,8 +8,6 @@
 // CASCADE).
 package admin
 
-import "time"
-
 // Review states of a sale report (sale_reports.status).
 const (
 	ReportStatusPending  = "pending"
@@ -18,11 +16,10 @@ const (
 
 // Supplier is the public representation of a row in the suppliers table.
 type Supplier struct {
-	ID           int64     `json:"id"`
-	Name         string    `json:"name"`
-	ContactEmail string    `json:"contact_email"`
-	Phone        string    `json:"phone"`
-	CreatedAt    time.Time `json:"created_at"`
+	ID           int64  `json:"id"`
+	Name         string `json:"name"`
+	ContactEmail string `json:"contact_email"`
+	Phone        string `json:"phone"`
 }
 
 // SupplierInput is the body of POST /api/admin/suppliers and
@@ -38,6 +35,38 @@ type SupplierInput struct {
 type SupplierDetail struct {
 	Supplier
 	ItemCount int `json:"itemCount"`
+}
+
+// SupplierOfferInput is one purchase offer nested in a supplier import row.
+type SupplierOfferInput struct {
+	IngredientID    int     `json:"ingredientId"`
+	PackageQuantity float64 `json:"packageQuantity"`
+	UnitID          int     `json:"unitId,omitempty"`
+	Price           float64 `json:"price"`
+}
+
+// SupplierImportItem is one row of the import body of POST
+// /api/admin/suppliers. With ID set it targets an existing supplier and only
+// adds its offers; otherwise it creates the supplier and its offers.
+type SupplierImportItem struct {
+	ID           int64                `json:"id,omitempty"`
+	Name         string               `json:"name"`
+	ContactEmail string               `json:"contact_email"`
+	Phone        string               `json:"phone"`
+	Offers       []SupplierOfferInput `json:"offers,omitempty"`
+}
+
+// SupplierImportRequest is the import body of POST /api/admin/suppliers: the
+// rows wrap in a "values" field so a single row (the create body) can be
+// told apart from a batch without changing the endpoint.
+type SupplierImportRequest struct {
+	Values []SupplierImportItem `json:"values"`
+}
+
+// SupplierImportResult reports how many rows a bulk import created or skipped.
+type SupplierImportResult struct {
+	Imported int `json:"imported"`
+	Skipped  int `json:"skipped"`
 }
 
 // SaleReportItem is one row of the admin review queue (GET

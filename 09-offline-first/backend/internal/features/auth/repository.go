@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"offline-first/internal/platform/apperr"
 	"offline-first/internal/platform/db"
@@ -16,11 +15,11 @@ import (
 // stores password hashes (never plaintext) and refresh token hashes
 // (never the usable token a browser could replay).
 type Repository struct {
-	pool *pgxpool.Pool
+	pool db.PgxPool
 }
 
 // NewRepository binds the repository to the shared connection pool.
-func NewRepository(pool *pgxpool.Pool) *Repository {
+func NewRepository(pool db.PgxPool) *Repository {
 	return &Repository{pool: pool}
 }
 

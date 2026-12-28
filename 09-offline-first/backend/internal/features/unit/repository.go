@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"offline-first/internal/platform/apperr"
 	"offline-first/internal/platform/cost"
@@ -21,11 +20,11 @@ const columns = "id, name, abbreviation, base_multiplier, unit_type, is_primary"
 // Repository reads and writes the units table. It is the only file of the
 // slice that knows pgx, SQL and PostgreSQL error codes.
 type Repository struct {
-	pool *pgxpool.Pool
+	pool db.PgxPool
 }
 
 // NewRepository binds the repository to the shared connection pool.
-func NewRepository(pool *pgxpool.Pool) *Repository {
+func NewRepository(pool db.PgxPool) *Repository {
 	return &Repository{pool: pool}
 }
 

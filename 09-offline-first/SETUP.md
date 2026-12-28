@@ -87,10 +87,10 @@ Registered in `backend/internal/api/routes.go`. Errors: `{"error": "..."}` via `
 
 | Method | Route                  | Description                                                                    |
 | ------ | ---------------------- | ------------------------------------------------------------------------------ |
-| GET    | `/api/products`        | List with `items` + cached `price`. Filters `?code=` (digits), `?name=` (ci), `?like=` (ci, max 20) |
-| POST   | `/api/products`        | `201` + `Location`; body has `name` + `items[]` (`lineType` recipe/ingredient); price computed server-side, never accepted |
+| GET    | `/api/products`        | List with `items` + cached `price` + derived `stock`. Filters `?code=` (digits), `?name=` (ci), `?like=` (ci, max 20) |
+| POST   | `/api/products`        | `201` + `Location` for one product (`name` + `items[]`, each with required `unitId`); a body with top-level `values` is a bulk upsert `{"values":[{code?,name,items[]}]}` → `200 {imported,updated,skipped}`; all-or-nothing (`400 row N: …`); `price`/`stock` are never accepted |
 | GET    | `/api/products/{id}`   | Detail with items → `200` / `400` / `404`                                      |
-| PATCH  | `/api/products/{id}`   | Replaces name **and items** wholesale; recomputes the price cache              |
+| PATCH  | `/api/products/{id}`   | Replaces name **and items** wholesale; recomputes the price cache; `stock` is still rejected in the body |
 | DELETE | `/api/products/{id}`   | `204`; `409` "product has sales and cannot be deleted"                         |
 
 ### Ingredients & stock (JWT)
@@ -98,7 +98,7 @@ Registered in `backend/internal/api/routes.go`. Errors: `{"error": "..."}` via `
 | Method | Route                              | Description                                                             |
 | ------ | ---------------------------------- | ----------------------------------------------------------------------- |
 | GET    | `/api/ingredients`                 | List with `stock`; `?like=` search                                      |
-| POST   | `/api/ingredients`                 | `201`; `{name, unitId, stock?}`; `unitId` must be the primary unit of its type |
+| POST   | `/api/ingredients`                 | `201`; `{name, unitId, stock?}` (`unitId` must be the primary unit of its type); a body with top-level `values` is a bulk import `{"values":[{name,unitId,stock?,presentations?} | {id,presentations?}]}` → `200 {imported,skipped}` |
 | GET    | `/api/ingredients/{id}`            | Detail incl. `unit` and `unitCost` (cheapest offer per base unit)       |
 | PATCH  | `/api/ingredients/{id}`            | Partial (`name`, `stock`, `unitId`)                                     |
 | POST   | `/api/ingredients/{id}/stock`      | `200`; `{quantity, unitId?}` in any compatible unit, converted (2 kg → +2000 g) |
@@ -121,7 +121,7 @@ Registered in `backend/internal/api/routes.go`. Errors: `{"error": "..."}` via `
 
 ### Recipes (JWT)
 
-`GET /api/recipes` · `POST /api/recipes` · `GET /api/recipes/{id}` · `PUT /api/recipes/{id}` (full update — PUT, not PATCH) · `DELETE /api/recipes/{id}`.
+`GET /api/recipes` · `POST /api/recipes` (`201` for one recipe; a body with top-level `values` is a bulk import `{"values":[{name,description,servingSize,level,tags,ingredients,steps}]}` with subrecipe steps by `subRecipeName` → `200 {imported,skipped}`) · `GET /api/recipes/{id}` · `PUT /api/recipes/{id}` (full update — PUT, not PATCH) · `DELETE /api/recipes/{id}`.
 
 ### Sales (JWT)
 
@@ -144,7 +144,7 @@ Registered in `backend/internal/api/routes.go`. Errors: `{"error": "..."}` via `
 | POST   | `/api/admin/sale-reports/{id}/approve` | `204`; `409` already approved                                       |
 | DELETE | `/api/admin/sale-reports/{id}`         | `204` cancels the report (sale returns to totals)                   |
 | GET    | `/api/admin/suppliers`                 | List ordered by id                                                  |
-| POST   | `/api/admin/suppliers`                 | `201` + `Location`; `{name, contact_email, phone?}`                 |
+| POST   | `/api/admin/suppliers`                 | `201` + `Location` for one supplier (`{name, contact_email, phone?}`); a body with top-level `values` is a bulk import `{"values":[{name,contact_email,phone?,offers?} | {id,offers?}]}` → `200 {imported,skipped}` |
 | GET    | `/api/admin/suppliers/{id}`            | Supplier + `itemCount` (packages it sells)                          |
 | PATCH  | `/api/admin/suppliers/{id}`            | Full edit                                                           |
 | DELETE | `/api/admin/suppliers/{id}`            | `204`; cascades its offers and recalculates affected recipes/products in the same transaction |
@@ -246,7 +246,7 @@ Indexes on `(user_id)` and `(expires_at)`.
 
 ### `006_create_inventory.sql` (+ view)
 
-`id` (PK), `ingredient_id` (FK → `ingredients` RESTRICT), `supplier_id` (FK → `suppliers` CASCADE), `package_quantity` (`CHECK > 0`), `unit_id` (FK → `units`), `price` (`NUMERIC(10,2) CHECK >= 0`); indexes on the three FKs.
+`id` (PK), `ingredient_id` (FK → `ingredients` RESTRICT), `supplier_id` (FK → `suppliers` CASCADE), `package_quantity` (`CHECK > 0`), `unit_id` (FK → `units`), `price` (`NUMERIC(12,2) CHECK >= 0`); indexes on the three FKs.
 
 **View `ingredient_unit_prices`** — cheapest price per base unit per ingredient and unit type:
 
@@ -266,21 +266,27 @@ GROUP BY i.ingredient_id, u.unit_type;
 
 ### `008_create_products.sql`
 
-`id` (PK), `code` (`DEFAULT nextval('products_code_seq')`, `UNIQUE`), `name`, `price` (`NUMERIC(12,2)` — **cached**, `CHECK >= 0`), `price_updated_at`; index `products_name_idx ON (lower(name))`.
+`id` (PK), `code` (`DEFAULT nextval('products_code_seq')`, `UNIQUE`), `name`, `price` (`NUMERIC(12,2)` — **cached**, `CHECK >= 0`), `stock` (`INTEGER` — **derived**, maintained by triggers); index `products_name_idx ON (lower(name))`.
 
 ### `009_create_product_items.sql`
 
-`id`, `product_id` (FK CASCADE), `line_type` (`CHECK IN ('recipe','ingredient')`), `recipe_id` / `ingredient_id` (exactly one set — `product_items_ref_check`), `quantity` (`CHECK > 0`), `position`; `UNIQUE (product_id, position)`; indexes on `product_id` and `ingredient_id`.
+`id`, `product_id` (FK CASCADE), `line_type` (`CHECK IN ('ingredient','recipe')`), `recipe_id` / `ingredient_id` (exactly one set — `product_items_ref_check`), `unit_id` (FK → `units`, **required** — every line states the unit its quantity is measured in), `quantity` (`CHECK > 0`), `position`; `UNIQUE (product_id, position)`; indexes on `product_id`, `recipe_id` and `ingredient_id`.
 
 ### `010_create_sales.sql`
 
 **`sales`**: `id` (`BIGINT IDENTITY` PK), `date` (`TIMESTAMP DEFAULT NOW()`), `total` (`NUMERIC(12,2)`).
 
-**`sales_items`**: `id`, `sale_id` (FK CASCADE), `product_id` (FK → `products`), `price_at_sale` (`CHECK >= 0`), `quantity` (`CHECK > 0`); `UNIQUE (sale_id, product_id)`.
+**`sales_items`**: `id`, `sale_id` (FK CASCADE), `product_id` (`INTEGER`, FK → `products`), `price_at_sale` (`NUMERIC(12,2) CHECK >= 0`), `quantity` (`CHECK > 0`); `UNIQUE (sale_id, product_id)`.
 
 ### `011_create_sale_reports.sql`
 
 `id`, `sale_id` (`UNIQUE`, FK CASCADE), `reason`, `status` (`CHECK IN ('pending','approved')`, default `pending`), `reported_at`.
+
+### `012_create_product_stock.sql` (view + triggers)
+
+**View `product_stock`** — derived stock of each product: `FLOOR` of the minimum over its ingredients of `stock / demand`, expanding recipe lines, subrecipes and unit conversions the same way `platform/stock.Demand()` does.
+
+**Function `refresh_product_stock()`** + 6 statement-level triggers on `ingredients`, `units`, `recipes`, `recipe_ingredients`, `recipe_steps` and `product_items`: every write recomputes `products.stock` from the view, so it is refreshed even for writes that never go through the API. No trigger exists on `products` itself (that is what prevents recursion).
 
 ## Core services
 
@@ -338,7 +344,7 @@ browser ─:443 TLS→ nginx ─┬─ /health → backend            (bypasses 
 | `platform/cache/`        | cache-aside with manual TTL (`CACHE_TTL`), lazy expiry, write invalidation, hit/miss metrics |
 | `platform/cost/`         | `recipes.total_price` cache: `AffectedCTE` (subrecipe ancestors, cycle-safe) + `RecalculateFromSeeds` from raw ingredients |
 | `platform/price/`        | `products.price` cache: write-through invalidation, `Recalculate` runs inside the caller's transaction |
-| `platform/stock/`        | `Demand()` expands bundles recursively; `Reserve()`/`Release()` lock rows `FOR UPDATE` in stable order (no deadlock); shortage → `409`, caller rolls back |
+| `platform/stock/`        | `Demand()` expands bundles recursively with the same per-portion formula the `product_stock` view uses; `Reserve()`/`Release()` lock rows `FOR UPDATE` in stable order (no deadlock); shortage → `409`, caller rolls back |
 | `platform/db/`           | pgx pool, DSN, `.env.dev` loader, embedded migrations, PG error mapping, query tracer/observer |
 | `platform/httpx|logger|middleware|metrics/` | JSON helpers, `slog`, RequestID/Logger/Recover, RED + business + cache + DB metrics |
 

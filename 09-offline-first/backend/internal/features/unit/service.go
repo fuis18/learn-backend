@@ -200,13 +200,15 @@ func (s *Service) Delete(ctx context.Context, id int) error {
 // invalidateUpdate drops the catalogs a unit update makes stale. Every
 // ingredient, inventory and recipe read embeds the unit row (name,
 // abbreviation, type and base_multiplier appear in their SELECTs), so those
-// catalogs always go. When base_multiplier changes the repository also
-// recalculates recipe costs in the same transaction, and product prices
-// read the recalculated recipes.total_price, so product goes too.
+// catalogs always go. Product rows embed unit_abbreviation but not the unit
+// name, so an abbreviation change drops product while a name-only update
+// leaves it. When base_multiplier changes the repository also recalculates
+// recipe costs in the same transaction, and product prices read both the
+// unit price and the recalculated recipes.total_price, so product goes too.
 func (s *Service) invalidateUpdate(patch UnitPatch) {
 	s.clear()
 	cache.Invalidate("ingredient", "inventory", "recipe")
-	if patch.BaseMultiplier != nil {
+	if patch.BaseMultiplier != nil || patch.Abbreviation != nil {
 		cache.Invalidate("product")
 	}
 }

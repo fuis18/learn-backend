@@ -173,9 +173,33 @@ func TestMultiplierUpdateInvalidatesDependentCatalogs(t *testing.T) {
 	}
 }
 
-// An update that does not touch base_multiplier recalculates no cost, so
-// the product cache must survive even though recipes (whose rows embed the
-// unit) are dropped.
+// An abbreviation update reaches the product rows: they embed
+// unit_abbreviation, so the product cache must go with the dependent
+// catalogs the same way a base_multiplier update drops it.
+func TestAbbreviationUpdateInvalidatesProductCache(t *testing.T) {
+	recipeCache := cache.New[[]int]("recipe", time.Minute)
+	productCache := cache.New[[]int]("product", time.Minute)
+	recipeCache.Set("k", []int{1})
+	productCache.Set("k", []int{1})
+
+	svc := NewService(seedRepo())
+	abbr := "gram"
+	if _, err := svc.Update(context.Background(), 1, UnitPatch{Abbreviation: &abbr}); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+
+	if _, ok := recipeCache.Get("k"); ok {
+		t.Fatal("recipe cache survived an abbreviation update: recipe rows embed the unit")
+	}
+	if _, ok := productCache.Get("k"); ok {
+		t.Fatal("product cache survived an abbreviation update: product rows embed unit_abbreviation")
+	}
+}
+
+// A name-only update touches neither base_multiplier (so no cost is
+// recalculated) nor abbreviation (product rows do not embed the unit
+// name), so the product cache must survive even though recipes (whose rows
+// embed the unit) are dropped.
 func TestNameOnlyUpdateKeepsProductCache(t *testing.T) {
 	recipeCache := cache.New[[]int]("recipe", time.Minute)
 	productCache := cache.New[[]int]("product", time.Minute)
