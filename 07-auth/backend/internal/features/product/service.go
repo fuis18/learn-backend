@@ -15,8 +15,8 @@ import (
 // digitsOnly matches a barcode value (numeric content, leading zeros allowed).
 var digitsOnly = regexp.MustCompile(`^[0-9]+$`)
 
-// maxImportRows caps one POST /api/products/import: the whole batch runs
-// in a single transaction, so the file must stay bounded.
+// maxImportRows caps one import to POST /api/products: the whole batch
+// runs in a single transaction, so the file must stay bounded.
 const maxImportRows = 1000
 
 // Service holds the product business rules. It knows validation, the

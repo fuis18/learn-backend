@@ -325,6 +325,79 @@ func (r *Repository) Update(ctx context.Context, id int, in RecipeInput) (Recipe
 	return r.Get(ctx, id)
 }
 
+// RecipeNames returns every stored recipe keyed by its lowercased, trimmed
+// name, so the import can resolve subrecipe references by name.
+func (r *Repository) RecipeNames(ctx context.Context) (map[string]int, error) {
+	rows, err := r.pool.Query(ctx, `SELECT id, name FROM recipes`)
+	if err != nil {
+		return nil, apperr.Internal("list recipe names", err)
+	}
+	defer rows.Close()
+	out := make(map[string]int)
+	for rows.Next() {
+		var id int
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, apperr.Internal("scan recipe name", err)
+		}
+		out[strings.ToLower(strings.TrimSpace(name))] = id
+	}
+	if err := rows.Err(); err != nil {
+		return nil, apperr.Internal("iterate recipe names", err)
+	}
+	return out, nil
+}
+
+// Import inserts every recipe of the batch in a single transaction. A step
+// whose SubRecipeID is negative points at another row of the batch
+// (-(rowIndex+1)); it is replaced by the real id once every header exists.
+func (r *Repository) Import(ctx context.Context, items []RecipeInput) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return apperr.Internal("begin recipe import", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	ids := make([]int, len(items))
+	for i, in := range items {
+		id, err := insertRecipe(ctx, tx, in)
+		if err != nil {
+			return err
+		}
+		ids[i] = id
+	}
+
+	for i, in := range items {
+		resolved := in
+		resolved.Steps = make([]StepInput, len(in.Steps))
+		copy(resolved.Steps, in.Steps)
+		for j := range resolved.Steps {
+			step := &resolved.Steps[j]
+			if step.Type == "subrecipe" && step.SubRecipeID < 0 {
+				idx := -step.SubRecipeID - 1
+				if idx >= 0 && idx < len(ids) {
+					step.SubRecipeID = ids[idx]
+				}
+			}
+			step.SubRecipeName = ""
+		}
+		if err := insertChildren(ctx, tx, ids[i], resolved); err != nil {
+			return err
+		}
+	}
+
+	if err := cost.RecalculateFromSeeds(ctx, tx, ids); err != nil {
+		return apperr.Internal("recalculate recipe totals", err)
+	}
+	if err := price.Recalculate(ctx, tx, []int{}, ids); err != nil {
+		return apperr.Internal("recalculate product prices", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return apperr.Internal("commit recipe import", err)
+	}
+	return nil
+}
+
 // Delete removes a recipe. Steps of other recipes that used it as a
 // subrecipe become null through the foreign key, and the cost cache is
 // recalculated for those parents and their ancestors in the same transaction.

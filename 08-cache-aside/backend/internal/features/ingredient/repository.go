@@ -9,8 +9,23 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"cache-aside/internal/platform/apperr"
+	"cache-aside/internal/platform/cost"
 	"cache-aside/internal/platform/db"
+	"cache-aside/internal/platform/price"
 )
+
+// importCreate is one new ingredient with the presentations nested in its
+// import row. importExisting targets an existing ingredient and only adds
+// its presentations.
+type importCreate struct {
+	Input         IngredientInput
+	Presentations []ImportPresentation
+}
+
+type importExisting struct {
+	ID            int
+	Presentations []ImportPresentation
+}
 
 // ingredientColumns is reused by every SELECT/RETURNING. The price comes from
 // the ingredient_unit_prices view and is converted from the base unit of the
@@ -239,6 +254,179 @@ func (r *Repository) Update(ctx context.Context, id int, patch IngredientPatch) 
 		return Ingredient{}, apperr.Internal("update ingredient", err)
 	}
 	return r.Get(ctx, updatedID)
+}
+
+// NamesTaken returns the id of ingredients using any of the given names.
+func (r *Repository) NamesTaken(ctx context.Context, names []string) (map[string]int, error) {
+	out := make(map[string]int, len(names))
+	if len(names) == 0 {
+		return out, nil
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT ing.id, n.v
+		FROM ingredients ing
+		JOIN unnest($1::text[]) AS n(v) ON lower(ing.name) = lower(n.v)
+	`, names)
+	if err != nil {
+		return nil, apperr.Internal("check ingredient names", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return nil, apperr.Internal("scan ingredient name", err)
+		}
+		out[name] = id
+	}
+	return out, rows.Err()
+}
+
+// Units returns the unit rows with the given ids, keyed by id.
+func (r *Repository) Units(ctx context.Context, ids []int) (map[int]UnitRef, error) {
+	out := make(map[int]UnitRef, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := r.pool.Query(ctx,
+		`SELECT id, name, abbreviation, base_multiplier, unit_type, is_primary
+		 FROM units WHERE id = ANY($1::int[])`, ids)
+	if err != nil {
+		return nil, apperr.Internal("check units", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var u UnitRef
+		if err := rows.Scan(&u.ID, &u.Name, &u.Abbreviation, &u.BaseMultiplier, &u.UnitType, &u.IsPrimary); err != nil {
+			return nil, apperr.Internal("scan unit", err)
+		}
+		out[u.ID] = u
+	}
+	return out, rows.Err()
+}
+
+// IngredientUnitTypes returns the unit_type of the given ingredients.
+func (r *Repository) IngredientUnitTypes(ctx context.Context, ids []int) (map[int]string, error) {
+	out := make(map[int]string, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT ing.id, u.unit_type
+		FROM ingredients ing
+		JOIN units u ON u.id = ing.unit_id
+		WHERE ing.id = ANY($1::int[])`, ids)
+	if err != nil {
+		return nil, apperr.Internal("check ingredient units", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int
+		var t string
+		if err := rows.Scan(&id, &t); err != nil {
+			return nil, apperr.Internal("scan ingredient unit type", err)
+		}
+		out[id] = t
+	}
+	return out, rows.Err()
+}
+
+// BulkImport creates the ingredients and the presentations in a single
+// transaction. Adding a presentation can change an ingredient's cheapest
+// price, so the recipe and product caches are refreshed before the commit.
+func (r *Repository) BulkImport(ctx context.Context, creates []importCreate, existing []importExisting) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return apperr.Internal("begin ingredient import", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	touched := make([]int, 0, len(creates)+len(existing))
+	for _, c := range creates {
+		var id int
+		err := tx.QueryRow(ctx,
+			`INSERT INTO ingredients (name, stock, unit_id) VALUES ($1, $2, $3) RETURNING id`,
+			c.Input.Name, c.Input.Stock, c.Input.UnitID).Scan(&id)
+		if constraint, ok := db.IsUniqueViolation(err); ok {
+			return apperr.Conflict(conflictMessage(constraint))
+		}
+		if db.IsForeignKeyViolation(err) {
+			return apperr.Invalid("unit not found")
+		}
+		if err != nil {
+			return apperr.Internal("create ingredient", err)
+		}
+		for _, p := range c.Presentations {
+			if err := insertPresentation(ctx, tx, id, p); err != nil {
+				return err
+			}
+			touched = appendUnique(touched, id)
+		}
+	}
+	for _, e := range existing {
+		for _, p := range e.Presentations {
+			if err := insertPresentation(ctx, tx, e.ID, p); err != nil {
+				return err
+			}
+			touched = appendUnique(touched, e.ID)
+		}
+	}
+
+	if len(touched) > 0 {
+		if err := recalculateForIngredients(ctx, tx, touched); err != nil {
+			return err
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return apperr.Internal("commit ingredient import", err)
+	}
+	return nil
+}
+
+func insertPresentation(ctx context.Context, tx pgx.Tx, ingredientID int, p ImportPresentation) error {
+	_, err := tx.Exec(ctx,
+		`INSERT INTO inventory (price, ingredient_id, package_quantity, unit_id)
+		 VALUES ($1, $2, $3, $4)`,
+		p.Price, ingredientID, p.PackageQuantity, p.UnitID)
+	if db.IsForeignKeyViolation(err) {
+		return apperr.Invalid("ingredient or unit not found")
+	}
+	if err != nil {
+		return apperr.Internal("create inventory item", err)
+	}
+	return nil
+}
+
+// recalculateForIngredients refreshes the cached recipe totals and product
+// prices that depend on any of the given ingredients.
+func recalculateForIngredients(ctx context.Context, tx pgx.Tx, ingredientIDs []int) error {
+	rows, err := tx.Query(ctx,
+		`SELECT DISTINCT recipe_id
+		 FROM recipe_ingredients
+		 WHERE ingredient_id = ANY($1::int[])`, ingredientIDs)
+	if err != nil {
+		return apperr.Internal("find recipes using ingredients", err)
+	}
+	defer rows.Close()
+	seeds := make([]int, 0)
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			return apperr.Internal("scan recipe using ingredient", err)
+		}
+		seeds = append(seeds, id)
+	}
+	if err := rows.Err(); err != nil {
+		return apperr.Internal("iterate recipes using ingredients", err)
+	}
+	if err := cost.RecalculateFromSeeds(ctx, tx, seeds); err != nil {
+		return apperr.Internal("recalculate recipe totals", err)
+	}
+	if err := price.Recalculate(ctx, tx, ingredientIDs, seeds); err != nil {
+		return apperr.Internal("recalculate product prices", err)
+	}
+	return nil
 }
 
 // Delete removes an ingredient unless inventory, a recipe or a product still

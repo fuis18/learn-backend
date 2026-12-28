@@ -26,6 +26,8 @@ type repository interface {
 	Create(ctx context.Context, in RecipeInput) (Recipe, error)
 	Update(ctx context.Context, id int, in RecipeInput) (Recipe, error)
 	Delete(ctx context.Context, id int) error
+	RecipeNames(ctx context.Context) (map[string]int, error)
+	Import(ctx context.Context, items []RecipeInput) error
 }
 
 // Service owns the recipe rules: normalization, reference validation,
@@ -139,6 +141,245 @@ func (s *Service) Update(ctx context.Context, id int, in RecipeInput) (Recipe, e
 		slog.Int("steps", len(recipe.Steps)),
 	)
 	return recipe, nil
+}
+
+const maxImportRows = 1000
+
+// Import validates and writes a batch of new recipes in a single transaction
+// (all-or-nothing). A subrecipe step can point at an existing recipe or at
+// another row of the same batch through SubRecipeName; the server resolves
+// the name to the id before writing the steps.
+func (s *Service) Import(ctx context.Context, items []RecipeInput) (ImportResult, error) {
+	if len(items) == 0 {
+		return ImportResult{}, apperr.Invalid("recipes must contain at least one row")
+	}
+	if len(items) > maxImportRows {
+		return ImportResult{}, apperr.Invalid(fmt.Sprintf("too many rows: %d (max %d)", len(items), maxImportRows))
+	}
+
+	for i := range items {
+		items[i] = normalizeInput(items[i])
+	}
+
+	var problems []string
+	seenNames := make(map[string]int, len(items))
+	batchIdx := make(map[string]int, len(items))
+	for i := range items {
+		row := i + 1
+		if msg := validateImportBasics(items[i]); msg != "" {
+			problems = append(problems, fmt.Sprintf("row %d: %s", row, msg))
+			continue
+		}
+		key := strings.ToLower(strings.TrimSpace(items[i].Name))
+		if prev, dup := seenNames[key]; dup {
+			problems = append(problems, fmt.Sprintf("row %d: name %q already used by row %d", row, items[i].Name, prev))
+			continue
+		}
+		seenNames[key] = row
+		batchIdx[key] = i
+	}
+	if len(problems) > 0 {
+		return ImportResult{}, apperr.Invalid(strings.Join(problems, "; "))
+	}
+
+	existingNames, err := s.repo.RecipeNames(ctx)
+	if err != nil {
+		return ImportResult{}, err
+	}
+
+	var conflicts []string
+	for i := range items {
+		if _, ok := existingNames[strings.ToLower(strings.TrimSpace(items[i].Name))]; ok {
+			conflicts = append(conflicts, fmt.Sprintf("row %d: name already exists", i+1))
+		}
+	}
+
+	// Resolve every subrecipe name: another row of the batch becomes a
+	// temporary negative id (-(rowIndex+1)); an existing recipe becomes its
+	// real id.
+	var existingSubIDs []int
+	for i := range items {
+		row := i + 1
+		for j := range items[i].Steps {
+			step := &items[i].Steps[j]
+			if step.Type != "subrecipe" {
+				continue
+			}
+			if step.SubRecipeID > 0 {
+				existingSubIDs = appendUnique(existingSubIDs, step.SubRecipeID)
+				continue
+			}
+			name := strings.TrimSpace(step.SubRecipeName)
+			if name == "" {
+				continue // validateImportBasics already reported it
+			}
+			key := strings.ToLower(name)
+			if idx, ok := batchIdx[key]; ok {
+				if idx == i {
+					problems = append(problems, fmt.Sprintf("row %d: a recipe cannot use itself as a subrecipe", row))
+					continue
+				}
+				step.SubRecipeID = -(idx + 1)
+				step.SubRecipeName = ""
+				continue
+			}
+			if id, ok := existingNames[key]; ok {
+				step.SubRecipeID = id
+				step.SubRecipeName = ""
+				existingSubIDs = appendUnique(existingSubIDs, id)
+				continue
+			}
+			problems = append(problems, fmt.Sprintf("row %d: subrecipe %q not found", row, name))
+		}
+	}
+	if len(problems) > 0 {
+		return ImportResult{}, apperr.Invalid(strings.Join(problems, "; "))
+	}
+
+	// Validate ingredient and unit references across the whole batch.
+	var ingredientIDs, unitIDs []int
+	for _, in := range items {
+		for _, ing := range in.Ingredients {
+			ingredientIDs = appendUnique(ingredientIDs, ing.IngredientID)
+			unitIDs = appendUnique(unitIDs, ing.UnitID)
+		}
+	}
+	ingredientTypes, err := s.repo.IngredientUnitTypes(ctx, ingredientIDs)
+	if err != nil {
+		return ImportResult{}, err
+	}
+	unitTypes, err := s.repo.UnitTypes(ctx, unitIDs)
+	if err != nil {
+		return ImportResult{}, err
+	}
+	for i := range items {
+		row := i + 1
+		for _, ing := range items[i].Ingredients {
+			ingredientType, ok := ingredientTypes[ing.IngredientID]
+			if !ok {
+				problems = append(problems, fmt.Sprintf("row %d: ingredient %d not found", row, ing.IngredientID))
+				continue
+			}
+			unitType, ok := unitTypes[ing.UnitID]
+			if !ok {
+				problems = append(problems, fmt.Sprintf("row %d: unit %d not found", row, ing.UnitID))
+				continue
+			}
+			if ingredientType != unitType {
+				problems = append(problems, fmt.Sprintf(
+					"row %d: unit %d (%s) is not compatible with ingredient %d (%s)",
+					row, ing.UnitID, unitType, ing.IngredientID, ingredientType))
+			}
+		}
+	}
+	if len(problems) > 0 {
+		return ImportResult{}, apperr.Invalid(strings.Join(problems, "; "))
+	}
+
+	if len(existingSubIDs) > 0 {
+		existing, err := s.repo.ExistingRecipeIDs(ctx, existingSubIDs)
+		if err != nil {
+			return ImportResult{}, err
+		}
+		for i := range items {
+			row := i + 1
+			for _, step := range items[i].Steps {
+				if step.Type == "subrecipe" && step.SubRecipeID > 0 && !existing[step.SubRecipeID] {
+					problems = append(problems, fmt.Sprintf("row %d: subrecipe %d not found", row, step.SubRecipeID))
+				}
+			}
+		}
+		if len(problems) > 0 {
+			return ImportResult{}, apperr.Invalid(strings.Join(problems, "; "))
+		}
+	}
+
+	// Reject a cycle among the batch and the stored subrecipe graph.
+	edges, err := s.repo.SubRecipeEdges(ctx)
+	if err != nil {
+		return ImportResult{}, err
+	}
+	for i := range items {
+		node := -(i + 1)
+		out := make([]int, 0)
+		for _, step := range items[i].Steps {
+			if step.Type == "subrecipe" {
+				out = append(out, step.SubRecipeID)
+			}
+		}
+		if len(out) > 0 {
+			edges[node] = out
+		}
+	}
+	for i := range items {
+		if createsCycle(-(i + 1), edges) {
+			return ImportResult{}, apperr.Invalid(fmt.Sprintf("row %d: subrecipe cycle detected", i+1))
+		}
+	}
+
+	if len(conflicts) > 0 {
+		return ImportResult{}, apperr.Conflict(strings.Join(conflicts, "; "))
+	}
+
+	if err := s.repo.Import(ctx, items); err != nil {
+		return ImportResult{}, err
+	}
+
+	result := ImportResult{Imported: len(items)}
+	logger.From(ctx).Info("recipes imported", slog.Int("imported", result.Imported))
+	metrics.RecipesCreated.Add(float64(result.Imported))
+	return result, nil
+}
+
+// validateImportBasics mirrors validateBasics but lets a subrecipe step point
+// at its target by name instead of id.
+func validateImportBasics(in RecipeInput) string {
+	nameLen := utf8.RuneCountInString(in.Name)
+	if nameLen < 3 || nameLen > 80 {
+		return "name must be between 3 and 80 characters"
+	}
+	if in.Description == "" {
+		return "description is required"
+	}
+	if in.ServingSize <= 0 {
+		return "servingSize must be > 0"
+	}
+	switch in.Level {
+	case "Easy", "Medium", "Hard":
+	default:
+		return "level must be Easy, Medium or Hard"
+	}
+
+	for _, ing := range in.Ingredients {
+		if ing.IngredientID <= 0 {
+			return "ingredient ingredientId must be a positive integer"
+		}
+		if ing.UnitID <= 0 {
+			return "ingredient unitId must be a positive integer"
+		}
+		if ing.Quantity <= 0 {
+			return "ingredient quantity must be > 0"
+		}
+	}
+
+	for _, step := range in.Steps {
+		if step.DurationMin < 0 {
+			return "step durationMin must be >= 0"
+		}
+		switch step.Type {
+		case "instruction":
+			if step.Instruction == "" {
+				return "instruction step requires an instruction"
+			}
+		case "subrecipe":
+			if step.SubRecipeID <= 0 && strings.TrimSpace(step.SubRecipeName) == "" {
+				return "subrecipe step requires a subRecipeId"
+			}
+		default:
+			return "step type must be instruction or subrecipe"
+		}
+	}
+	return ""
 }
 
 // Delete removes a recipe.

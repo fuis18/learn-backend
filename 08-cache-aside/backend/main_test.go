@@ -135,7 +135,9 @@ func TestNewServerRoutes(t *testing.T) {
 		{http.MethodGet, "/api/products", http.StatusUnauthorized},
 		{http.MethodGet, "/api/products/1", http.StatusUnauthorized},
 		{http.MethodPost, "/api/products", http.StatusUnauthorized},
-		{http.MethodPost, "/api/products/import", http.StatusUnauthorized},
+		// The old import path is gone: POST /api/products carries both, and
+		// /api/products/{id} only accepts GET, PATCH and DELETE.
+		{http.MethodPost, "/api/products/import", http.StatusMethodNotAllowed},
 		{http.MethodGet, "/api/sales", http.StatusUnauthorized},
 		{http.MethodPost, "/api/sales", http.StatusUnauthorized},
 		{http.MethodGet, "/api/auth/me", http.StatusUnauthorized},

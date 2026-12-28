@@ -45,6 +45,22 @@ func (f *fakeRepo) IncompatibleUnit(context.Context, int, int) (bool, error) {
 	return f.incompatible, nil
 }
 
+func (f *fakeRepo) NamesTaken(context.Context, []string) (map[string]int, error) {
+	return map[string]int{}, nil
+}
+
+func (f *fakeRepo) Units(context.Context, []int) (map[int]UnitRef, error) {
+	return map[int]UnitRef{}, nil
+}
+
+func (f *fakeRepo) IngredientUnitTypes(context.Context, []int) (map[int]string, error) {
+	return map[int]string{}, nil
+}
+
+func (f *fakeRepo) BulkImport(context.Context, []importCreate, []importExisting) error {
+	return nil
+}
+
 func (f *fakeRepo) Create(_ context.Context, in IngredientInput) (Ingredient, error) {
 	f.created = &in
 	return Ingredient{ID: 1, Name: in.Name, UnitID: in.UnitID}, nil

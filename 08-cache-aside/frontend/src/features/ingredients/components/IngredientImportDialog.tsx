@@ -15,10 +15,12 @@ import { Label } from "@/components/ui/label";
 import AlertDialog from "@/components/AlertDialog";
 import { useAlert } from "@/hooks/useAlert";
 import { listUnits } from "@/features/units";
-import { createInventory } from "@/features/inventory/api/inventory.api";
 import type { Inventory } from "@/features/inventory/types/inventory.types";
-import type { Ingredient } from "../types/ingredients.types";
-import { createIngredient } from "../api/ingredients.api";
+import type {
+  Ingredient,
+  IngredientImportItem,
+} from "../types/ingredients.types";
+import { importIngredients } from "../api/ingredients.api";
 import {
   parseCatalogCsvFiles,
   parseCatalogWorkbook,
@@ -127,11 +129,8 @@ const IngredientImportDialog = ({
     setLoading(true);
     setError(null);
 
-    // Everything is parsed, resolved and validated before the first POST so a
-    // bad row never leaves a half-imported catalog behind.
-    let createdIngredients = 0;
-    let createdPresentations = 0;
-
+    // Everything is parsed, resolved and validated before the single request
+    // so a bad row never sends a half-imported catalog.
     try {
       const rows =
         mode === "excel"
@@ -161,36 +160,46 @@ const IngredientImportDialog = ({
               },
       });
 
-      // Ingredients first: a presentation may point at one this import is
-      // creating, and only the POST below gives it an id.
-      const createdIds = new Map<string, number>();
+      // One row per new ingredient plus one row per existing ingredient that
+      // receives presentations. Everything travels in a single POST.
+      const values: IngredientImportItem[] = [];
+      const byName = new Map<string, IngredientImportItem>();
+      const byId = new Map<number, IngredientImportItem>();
+
       for (const ingredient of pendingIngredients) {
-        const created = await createIngredient(ingredient);
-        createdIngredients++;
-        createdIds.set(ingredient.name.trim().toLowerCase(), created.id);
+        const item: IngredientImportItem = {
+          name: ingredient.name,
+          stock: ingredient.stock,
+          unitId: ingredient.unitId,
+        };
+        byName.set(ingredient.name.trim().toLowerCase(), item);
+        values.push(item);
       }
 
       for (const presentation of pendingPresentations) {
-        const { target } = presentation;
-        const ingredientId =
-          target.kind === "existing"
-            ? target.id
-            : createdIds.get(target.name);
-        if (ingredientId === undefined) {
-          throw new Error(
-            `unknown ingredient "${target.kind === "new" ? target.name : target.id}"`,
-          );
-        }
-
-        await createInventory({
+        const nested = {
           price: presentation.price,
           packageQuantity: presentation.packageQuantity,
           unitId: presentation.unitId,
-          ingredientId,
-        });
-        createdPresentations++;
+        };
+        if (presentation.target.kind === "existing") {
+          let item = byId.get(presentation.target.id);
+          if (!item) {
+            item = { id: presentation.target.id };
+            byId.set(presentation.target.id, item);
+            values.push(item);
+          }
+          (item.presentations ??= []).push(nested);
+          continue;
+        }
+        const item = byName.get(presentation.target.name);
+        if (!item) {
+          throw new Error(`unknown ingredient "${presentation.target.name}"`);
+        }
+        (item.presentations ??= []).push(nested);
       }
 
+      const result = await importIngredients(values);
       const skipped = skippedIngredients + skippedPresentations;
 
       setOpen(false);
@@ -204,18 +213,12 @@ const IngredientImportDialog = ({
       show({
         variant: "success",
         title: "Import completed",
-        description: `${createdIngredients} ingredient(s) and ${createdPresentations} presentation(s) imported, ${skipped} skipped (duplicates).`,
+        description: `${result.imported} item(s) imported, ${skipped} skipped (duplicates).`,
       });
       onImportSuccess?.();
     } catch (err) {
       console.error(err);
-      const message = formatImportError(err, FALLBACK_ERROR);
-      const created = createdIngredients + createdPresentations;
-      setError(
-        created > 0
-          ? `${message} ${created} item(s) were already created; import again to add the rest (duplicates are skipped).`
-          : message,
-      );
+      setError(formatImportError(err, FALLBACK_ERROR));
     } finally {
       setLoading(false);
     }

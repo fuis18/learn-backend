@@ -1,9 +1,13 @@
 package ingredient
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
 	"net/http"
 	"strconv"
 
+	"cache-aside/internal/platform/apperr"
 	"cache-aside/internal/platform/httpx"
 )
 
@@ -51,8 +55,26 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, item)
 }
 
-// Create answers POST /api/ingredients → 201.
+// Create answers POST /api/ingredients. A body with a top-level "values"
+// field is a batch import (200 with the counts); any other body is one
+// ingredient (201 with the persisted row and a Location header).
 func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
+	if r.Body == nil {
+		httpx.WriteError(w, r, apperr.Invalid("invalid JSON body: empty body"))
+		return
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		httpx.WriteError(w, r, apperr.Invalid("invalid JSON body: "+err.Error()))
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+
+	if hasValues(body) {
+		h.Import(w, r)
+		return
+	}
+
 	var in IngredientInput
 	if err := httpx.ReadJSON(r, &in); err != nil {
 		httpx.WriteError(w, r, err)
@@ -67,6 +89,34 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Location", "/api/ingredients/"+strconv.Itoa(created.ID))
 	httpx.WriteJSON(w, http.StatusCreated, created)
+}
+
+// hasValues reports whether the JSON object carries a top-level "values"
+// field, which marks POST /api/ingredients as a batch import.
+func hasValues(body []byte) bool {
+	var probe map[string]json.RawMessage
+	if json.Unmarshal(body, &probe) != nil {
+		return false
+	}
+	_, ok := probe["values"]
+	return ok
+}
+
+// Import answers the import body of POST /api/ingredients with the counts of
+// the whole batch (200, not 201: it is an operation over many rows, not one).
+func (h *Handler) Import(w http.ResponseWriter, r *http.Request) {
+	var req ImportRequest
+	if err := httpx.ReadJSON(r, &req); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+
+	result, err := h.svc.Import(r.Context(), req.Values)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, result)
 }
 
 // Update answers PATCH /api/ingredients/{id}.

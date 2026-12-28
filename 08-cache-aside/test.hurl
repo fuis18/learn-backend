@@ -1610,9 +1610,9 @@ HTTP 405
 # A batch of bundles matched by code: unknown codes are created, known ones
 # are updated in place and rows identical to what is stored are skipped.
 # Every line carries its unitId like any other bundle line.
-POST https://localhost/api/products/import
+POST https://localhost/api/products
 {
-  "products": [
+  "values": [
     {"code": "88801", "name": "HURL Test Import A", "items": [{"lineType": "ingredient", "ingredientId": {{ingredient_id}}, "quantity": 1000, "unitId": {{gram_id}}}]},
     {"code": "88802", "name": "HURL Test Import B", "items": [{"lineType": "ingredient", "ingredientId": {{freebie_id}}, "quantity": 100, "unitId": {{gram_id}}}]}
   ]
@@ -1644,9 +1644,9 @@ jsonpath "$[0].stock" == 9
 
 # The same codes again: 88801 changed (name and quantity), 88802 is
 # identical to what is stored, so it is skipped.
-POST https://localhost/api/products/import
+POST https://localhost/api/products
 {
-  "products": [
+  "values": [
     {"code": "88801", "name": "HURL Test Import A2", "items": [{"lineType": "ingredient", "ingredientId": {{ingredient_id}}, "quantity": 2000, "unitId": {{gram_id}}}]},
     {"code": "88802", "name": "HURL Test Import B", "items": [{"lineType": "ingredient", "ingredientId": {{freebie_id}}, "quantity": 100, "unitId": {{gram_id}}}]}
   ]
@@ -1669,9 +1669,9 @@ jsonpath "$[0].stock" == 17
 # quantity, and the new row was not created either. (Emptiness is asserted
 # by name: the fallback code sequence hands out 88803+ on later runs, so a
 # generated code can never prove that something was not created.)
-POST https://localhost/api/products/import
+POST https://localhost/api/products
 {
-  "products": [
+  "values": [
     {"code": "88801", "name": "HURL Test Import A3", "items": [{"lineType": "ingredient", "ingredientId": {{ingredient_id}}, "quantity": 4000, "unitId": {{gram_id}}}]},
     {"code": "12345678", "name": "HURL Test Import C", "items": [{"lineType": "ingredient", "ingredientId": {{ingredient_id}}, "quantity": 1}]}
   ]
@@ -1693,9 +1693,9 @@ jsonpath "$" isCollection
 jsonpath "$[0].id" not exists
 
 # The same code twice inside one file: the second row is refused.
-POST https://localhost/api/products/import
+POST https://localhost/api/products
 {
-  "products": [
+  "values": [
     {"code": "88801", "name": "HURL Test Import A2", "items": [{"lineType": "ingredient", "ingredientId": {{ingredient_id}}, "quantity": 2000, "unitId": {{gram_id}}}]},
     {"code": "88801", "name": "HURL Test Import A2 again", "items": [{"lineType": "ingredient", "ingredientId": {{ingredient_id}}, "quantity": 2000, "unitId": {{gram_id}}}]}
   ]
@@ -1707,9 +1707,9 @@ jsonpath "$.error" == "row 2: code 88801 already used by row 1"
 # A name another product already owns: 409, nothing written. (The code is
 # far from the range the fallback sequence generates, so it can never match
 # a product of a previous run.)
-POST https://localhost/api/products/import
+POST https://localhost/api/products
 {
-  "products": [
+  "values": [
     {"code": "12345679", "name": "HURL Test Inca", "items": [{"lineType": "ingredient", "ingredientId": {{ingredient_id}}, "quantity": 1, "unitId": {{gram_id}}}]}
   ]
 }
@@ -1718,8 +1718,8 @@ HTTP 409
 jsonpath "$.error" == "row 1: name already exists"
 
 # An empty batch has nothing to do.
-POST https://localhost/api/products/import
-{"products": []}
+POST https://localhost/api/products
+{"values": []}
 HTTP 400
 [Asserts]
 jsonpath "$.error" == "products must contain at least one row"

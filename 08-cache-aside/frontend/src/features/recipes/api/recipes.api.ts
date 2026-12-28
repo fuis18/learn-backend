@@ -1,5 +1,10 @@
 import { apiFetch } from "@/lib/api";
-import type { Recipe, RecipeInput } from "../types/recipes.types";
+import type {
+  Recipe,
+  RecipeImportItem,
+  RecipeImportResult,
+  RecipeInput,
+} from "../types/recipes.types";
 
 const RESOURCE = "/recipes";
 
@@ -16,6 +21,15 @@ export const getRecipe = (id: number) => apiFetch<Recipe>(`${RESOURCE}/${id}`);
 // POST /api/recipes → 201
 export const createRecipe = (data: RecipeInput) =>
   apiFetch<Recipe>(RESOURCE, { method: "POST", body: JSON.stringify(data) });
+
+// POST /api/recipes with { values } → 200 with the counts of the whole batch.
+// Recipes and their subrecipe references travel in one request; the backend
+// validates the batch and writes it in a single transaction.
+export const importRecipes = (values: RecipeImportItem[]) =>
+  apiFetch<RecipeImportResult>(RESOURCE, {
+    method: "POST",
+    body: JSON.stringify({ values }),
+  });
 
 // PUT /api/recipes/{id} → replaces the whole recipe
 export const updateRecipe = (id: number, data: RecipeInput) =>

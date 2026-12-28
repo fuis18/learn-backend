@@ -27,8 +27,8 @@ type ProductPatch struct {
 	Stock *int     `json:"stock,omitempty"`
 }
 
-// ImportItem is one row of POST /api/products/import: the parsed file row
-// sent in bulk. Stock is a pointer so an absent stock column can be told
+// ImportItem is one row of the import body of POST /api/products: the parsed
+// file row sent in bulk. Stock is a pointer so an absent stock column can be told
 // apart from an explicit 0: nil keeps the stock of an existing product
 // untouched and starts a new one at the database default (0). An empty
 // Code asks the database to generate one, the same as Create.
@@ -39,14 +39,15 @@ type ImportItem struct {
 	Stock *int    `json:"stock,omitempty"`
 }
 
-// ImportRequest is the body of POST /api/products/import: the items wrap
-// in an object so the shape can grow without breaking old clients.
+// ImportRequest is the import body of POST /api/products: the rows wrap in
+// a "values" object so a single row (the create body) can be told apart
+// from a batch without changing the endpoint.
 type ImportRequest struct {
-	Items []ImportItem `json:"items"`
+	Values []ImportItem `json:"values"`
 }
 
-// ImportResult is the answer of POST /api/products/import: how many rows
-// were created, how many existing products changed and how many were
+// ImportResult is the answer of an import to POST /api/products: how many
+// rows were created, how many existing products changed and how many were
 // omitted because the stored row already matched the file.
 type ImportResult struct {
 	Imported int `json:"imported"`

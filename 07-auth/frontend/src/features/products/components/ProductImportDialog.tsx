@@ -86,9 +86,10 @@ const ImportProductDialog = ({
     try {
       const rows = await parseProductsFile(file);
 
-      // Every row travels in one request: the backend validates the
-      // whole file, detects the new/updated/unchanged rows and writes
-      // the batch in a single transaction (all or nothing).
+      // Every row travels in one POST /api/products request ({ values }):
+      // the backend validates the whole file, detects the
+      // new/updated/unchanged rows and writes the batch in a single
+      // transaction (all or nothing).
       const items: ImportItem[] = rows.map((row) => ({
         code: row.code.trim(),
         name: row.name,

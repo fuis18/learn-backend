@@ -24,7 +24,7 @@ export interface CreateProduct {
   stock: number;
 }
 
-/* ---------- Bulk import (POST /api/products/import) ---------- */
+/* ---------- Bulk import (POST /api/products with { values }) ---------- */
 
 /** One parsed file row sent to the import endpoint. */
 export interface ImportItem {

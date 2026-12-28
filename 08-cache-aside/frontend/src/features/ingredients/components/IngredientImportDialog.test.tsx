@@ -9,7 +9,6 @@ import type { Inventory } from "@/features/inventory/types/inventory.types";
 import type { Unit } from "@/features/units";
 import IngredientImportDialog from "./IngredientImportDialog";
 import * as ingredientsApi from "../api/ingredients.api";
-import * as inventoryApi from "@/features/inventory/api/inventory.api";
 import * as unitsApi from "@/features/units/api/units.api";
 
 vi.mock("../api/ingredients.api", () => ({
@@ -18,6 +17,7 @@ vi.mock("../api/ingredients.api", () => ({
   getIngredientByName: vi.fn(),
   getIngredientByLike: vi.fn(),
   createIngredient: vi.fn(),
+  importIngredients: vi.fn(),
   updateIngredient: vi.fn(),
   deleteIngredient: vi.fn(),
 }));
@@ -185,11 +185,15 @@ function selectCsvFiles(ingredients: string, inventory: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(unitsApi.listUnits).mockResolvedValue(units);
-  vi.mocked(ingredientsApi.createIngredient).mockImplementation(
-    async (data) => existingIngredient(99, data.name, gram),
-  );
-  vi.mocked(inventoryApi.createInventory).mockImplementation(async (data) =>
-    existingPresentation(data.ingredientId, data.packageQuantity, data.unitId),
+  vi.mocked(ingredientsApi.importIngredients).mockImplementation(
+    async (values) => ({
+      imported: values.reduce(
+        (total, item) =>
+          total + (item.id ? 0 : 1) + (item.presentations?.length ?? 0),
+        0,
+      ),
+      skipped: 0,
+    }),
   );
 });
 
@@ -239,34 +243,25 @@ describe("IngredientImportDialog", () => {
 
     expect(await screen.findByText("Import completed")).toBeInTheDocument();
     expect(
-      screen.getByText(
-        "1 ingredient(s) and 2 presentation(s) imported, 3 skipped (duplicates).",
-      ),
+      screen.getByText("3 item(s) imported, 3 skipped (duplicates)."),
     ).toBeInTheDocument();
 
-    // Rice is already in the catalog, so only Milk is created…
-    expect(ingredientsApi.createIngredient).toHaveBeenCalledTimes(1);
-    expect(ingredientsApi.createIngredient).toHaveBeenCalledWith({
-      name: "Milk",
-      stock: 500,
-      unitId: milliliter.id,
-    });
-
-    expect(inventoryApi.createInventory).toHaveBeenCalledTimes(2);
-    // …and its presentations land on the right ingredient: the existing one
-    // by id, the imported one by the id its POST returned.
-    expect(inventoryApi.createInventory).toHaveBeenNthCalledWith(1, {
-      price: 7.5,
-      packageQuantity: 5,
-      unitId: kilogram.id,
-      ingredientId: 1,
-    });
-    expect(inventoryApi.createInventory).toHaveBeenNthCalledWith(2, {
-      price: 1.2,
-      packageQuantity: 1,
-      unitId: liter.id,
-      ingredientId: 99,
-    });
+    // One request carries the new ingredient and every presentation: Rice
+    // is already stored, so it is targeted by id and only receives the new
+    // presentation; Milk carries its own nested presentation.
+    expect(ingredientsApi.importIngredients).toHaveBeenCalledTimes(1);
+    expect(ingredientsApi.importIngredients).toHaveBeenCalledWith([
+      {
+        name: "Milk",
+        stock: 500,
+        unitId: milliliter.id,
+        presentations: [{ price: 1.2, packageQuantity: 1, unitId: liter.id }],
+      },
+      {
+        id: 1,
+        presentations: [{ price: 7.5, packageQuantity: 5, unitId: kilogram.id }],
+      },
+    ]);
   });
 
   it("resolves the unit from a unitId column", async () => {
@@ -281,13 +276,10 @@ describe("IngredientImportDialog", () => {
     await userEvent.click(importButton);
 
     expect(await screen.findByText("Import completed")).toBeInTheDocument();
-    expect(ingredientsApi.createIngredient).toHaveBeenCalledTimes(1);
-    expect(ingredientsApi.createIngredient).toHaveBeenCalledWith({
-      name: "Sugar",
-      stock: 0,
-      unitId: gram.id,
-    });
-    expect(inventoryApi.createInventory).not.toHaveBeenCalled();
+    expect(ingredientsApi.importIngredients).toHaveBeenCalledTimes(1);
+    expect(ingredientsApi.importIngredients).toHaveBeenCalledWith([
+      { name: "Sugar", stock: 0, unitId: gram.id },
+    ]);
   });
 
   it("falls back to the primary unit of the unit_type column", async () => {
@@ -302,17 +294,11 @@ describe("IngredientImportDialog", () => {
     await userEvent.click(importButton);
 
     expect(await screen.findByText("Import completed")).toBeInTheDocument();
-    expect(ingredientsApi.createIngredient).toHaveBeenCalledTimes(2);
-    expect(ingredientsApi.createIngredient).toHaveBeenNthCalledWith(1, {
-      name: "Quinoa",
-      stock: 0,
-      unitId: gram.id,
-    });
-    expect(ingredientsApi.createIngredient).toHaveBeenNthCalledWith(2, {
-      name: "Soy sauce",
-      stock: 0,
-      unitId: milliliter.id,
-    });
+    expect(ingredientsApi.importIngredients).toHaveBeenCalledTimes(1);
+    expect(ingredientsApi.importIngredients).toHaveBeenCalledWith([
+      { name: "Quinoa", stock: 0, unitId: gram.id },
+      { name: "Soy sauce", stock: 0, unitId: milliliter.id },
+    ]);
   });
 
   it("shows the real reason a row is rejected without creating anything", async () => {
@@ -336,8 +322,7 @@ describe("IngredientImportDialog", () => {
 
     // The dialog stays open so the user can fix the file.
     expect(screen.getByText("Import ingredients")).toBeInTheDocument();
-    expect(ingredientsApi.createIngredient).not.toHaveBeenCalled();
-    expect(inventoryApi.createInventory).not.toHaveBeenCalled();
+    expect(ingredientsApi.importIngredients).not.toHaveBeenCalled();
 
     const thrown = errorSpy.mock.calls
       .flatMap((call) => call)
@@ -388,14 +373,9 @@ describe("IngredientImportDialog", () => {
     expect(await screen.findByText("Import completed")).toBeInTheDocument();
     expect(
       screen.getByText(
-        `${expectedIngredients} ingredient(s) and ${expectedPresentations} presentation(s) imported, 0 skipped (duplicates).`,
+        `${expectedIngredients + expectedPresentations} item(s) imported, 0 skipped (duplicates).`,
       ),
     ).toBeInTheDocument();
-    expect(ingredientsApi.createIngredient).toHaveBeenCalledTimes(
-      expectedIngredients,
-    );
-    expect(inventoryApi.createInventory).toHaveBeenCalledTimes(
-      expectedPresentations,
-    );
+    expect(ingredientsApi.importIngredients).toHaveBeenCalledTimes(1);
   });
 });

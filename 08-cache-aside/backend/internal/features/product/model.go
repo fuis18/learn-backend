@@ -91,15 +91,17 @@ type ImportResult struct {
 	Skipped  int `json:"skipped"`
 }
 
-// ImportItem is one row of POST /api/products/import. Stock and price are
-// derived by the system and are never accepted here.
+// ImportItem is one row of the import body of POST /api/products. Stock is
+// derived by the system and is never accepted here.
 type ImportItem struct {
 	Code  string             `json:"code"`
 	Name  string             `json:"name"`
 	Items []ProductItemInput `json:"items"`
 }
 
-// ImportRequest is the body of POST /api/products/import.
+// ImportRequest is the import body of POST /api/products: the rows wrap in
+// a "values" field so a single row (the create body) can be told apart from
+// a batch without changing the endpoint.
 type ImportRequest struct {
-	Products []ImportItem `json:"products"`
+	Values []ImportItem `json:"values"`
 }

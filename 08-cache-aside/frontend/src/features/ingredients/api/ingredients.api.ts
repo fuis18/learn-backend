@@ -2,6 +2,8 @@ import { apiFetch } from "@/lib/api";
 import type {
   CreateIngredient,
   Ingredient,
+  IngredientImportItem,
+  IngredientImportResult,
   UpdateIngredient,
 } from "../types/ingredients.types";
 
@@ -36,6 +38,15 @@ export const createIngredient = (data: CreateIngredient) =>
   apiFetch<Ingredient>(RESOURCE, {
     method: "POST",
     body: JSON.stringify(data),
+  });
+
+// POST /api/ingredients with { values } → 200 with the counts of the whole
+// batch. Ingredients and their presentations travel in one request; the
+// backend validates the batch and writes it in a single transaction.
+export const importIngredients = (values: IngredientImportItem[]) =>
+  apiFetch<IngredientImportResult>(RESOURCE, {
+    method: "POST",
+    body: JSON.stringify({ values }),
   });
 
 // PATCH /api/ingredients/{id} → updates only the fields sent

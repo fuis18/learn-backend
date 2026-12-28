@@ -26,15 +26,15 @@ export const updateProduct = (id: number, data: UpdateProduct) =>
     body: JSON.stringify(data),
   });
 
-// POST /api/products/import → 200 with the counts of the whole batch.
-// Every product travels in one request: the backend validates the batch,
-// diffs it against the stored products (upsert by code, else name) and
-// writes everything in a single transaction (all or nothing). Stock is
+// POST /api/products with { values } → 200 with the counts of the whole
+// batch. Every product travels in one request: the backend validates the
+// batch, diffs it against the stored products (upsert by code, else name)
+// and writes everything in a single transaction (all or nothing). Stock is
 // never sent: it is read-only and computed by the server.
-export const importProducts = (products: CreateProduct[]) =>
-  apiFetch<ImportResult>(`${RESOURCE}/import`, {
+export const importProducts = (values: CreateProduct[]) =>
+  apiFetch<ImportResult>(RESOURCE, {
     method: "POST",
-    body: JSON.stringify({ products }),
+    body: JSON.stringify({ values }),
   });
 
 // Lookups run in SQL on the backend (?code=, ?name=, ?like=): only the

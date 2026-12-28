@@ -730,8 +730,8 @@ func TestStockIsNeverAcceptedAsInput(t *testing.T) {
 		{"create", "create", http.MethodPost, "/api/products", "",
 			`{"name":"a","stock":5,"items":[` + oneIngredientLine + `]}`},
 		{"update", "update", http.MethodPatch, "/api/products/1", "1", `{"stock":5}`},
-		{"import", "import", http.MethodPost, "/api/products/import", "",
-			`{"products":[{"name":"a","stock":5,"items":[` + oneIngredientLine + `]}]}`},
+		{"import", "import", http.MethodPost, "/api/products", "",
+			`{"values":[{"name":"a","stock":5,"items":[` + oneIngredientLine + `]}]}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -752,11 +752,11 @@ func TestStockIsNeverAcceptedAsInput(t *testing.T) {
 	}
 }
 
-// ---- Import (POST /api/products/import) ---------------------------------
+// ---- Import (POST /api/products with {"values": [...]}) ----------------
 
 // importBody wraps raw rows into the request body of the import endpoint.
 func importBody(rows ...string) string {
-	return `{"products":[` + strings.Join(rows, ",") + `]}`
+	return `{"values":[` + strings.Join(rows, ",") + `]}`
 }
 
 // itemJSON is the line every import row of the fixtures carries; %g is the
@@ -814,7 +814,7 @@ func TestImportCreatesUpdatesSkips(t *testing.T) {
 	mock.ExpectCommit()
 
 	var got ImportResult
-	assertJSON(t, do(newTestHandler(mock).Import, http.MethodPost, "/api/products/import", "", body),
+	assertJSON(t, do(newTestHandler(mock).Create, http.MethodPost, "/api/products", "", body),
 		http.StatusOK, &got)
 	if want := (ImportResult{Imported: 2, Updated: 1, Skipped: 1}); got != want {
 		t.Fatalf("got %+v, want %+v", got, want)
@@ -850,7 +850,7 @@ func TestImportInsertsEveryNewRowInOneTransaction(t *testing.T) {
 	mock.ExpectCommit()
 
 	var got ImportResult
-	assertJSON(t, do(newTestHandler(mock).Import, http.MethodPost, "/api/products/import", "", body),
+	assertJSON(t, do(newTestHandler(mock).Create, http.MethodPost, "/api/products", "", body),
 		http.StatusOK, &got)
 	if want := (ImportResult{Imported: 2}); got != want {
 		t.Fatalf("got %+v, want %+v", got, want)
@@ -873,7 +873,7 @@ func TestImportAllSkippedWritesNothing(t *testing.T) {
 	// No Begin, no Exec, no Commit expected.
 
 	var got ImportResult
-	assertJSON(t, do(newTestHandler(mock).Import, http.MethodPost, "/api/products/import", "", body),
+	assertJSON(t, do(newTestHandler(mock).Create, http.MethodPost, "/api/products", "", body),
 		http.StatusOK, &got)
 	if want := (ImportResult{Skipped: 1}); got != want {
 		t.Fatalf("got %+v, want %+v", got, want)
@@ -883,16 +883,17 @@ func TestImportAllSkippedWritesNothing(t *testing.T) {
 func TestImportRejectsInvalidRows(t *testing.T) {
 	// Every rejection happens before a single round trip: the row numbers
 	// in the message are the 1-based positions of the file.
-	tooMany := `{"products":[` +
+	tooMany := `{"values":[` +
 		strings.TrimSuffix(strings.Repeat(`{"name":"p"},`, 1001), ",") + `]}`
 
 	cases := map[string]struct{ body, msg string }{
-		"empty products":   {`{"products":[]}`, "at least one row"},
-		"missing products": {`{}`, "at least one row"},
-		"unknown field":    {`{"item":[]}`, "unknown field"},
-		"missing name":     {importBody(`{"code":"1","name":"  ","items":[` + importLine + `]}`), "row 1: name is required"},
-		"bad code":         {importBody(`{"code":"a1","name":"a","items":[` + importLine + `]}`), "row 1: code must contain only digits"},
-		"no items":         {importBody(`{"name":"a"}`), "row 1: a product must contain at least one item"},
+		"empty values":   {`{"values":[]}`, "at least one row"},
+		"null values":    {`{"values":null}`, "at least one row"},
+		"missing values": {`{}`, "name is required"},
+		"unknown field":  {`{"item":[]}`, "unknown field"},
+		"missing name":   {importBody(`{"code":"1","name":"  ","items":[` + importLine + `]}`), "row 1: name is required"},
+		"bad code":       {importBody(`{"code":"a1","name":"a","items":[` + importLine + `]}`), "row 1: code must contain only digits"},
+		"no items":       {importBody(`{"name":"a"}`), "row 1: a product must contain at least one item"},
 		"missing unitId": {importBody(`{"name":"a","items":[{"lineType":"ingredient","ingredientId":5,"quantity":1}]}`),
 			"row 1: item unitId is required"},
 		"bad quantity": {importBody(`{"name":"a","items":[{"lineType":"ingredient","ingredientId":5,"quantity":0,"unitId":2}]}`),
@@ -915,7 +916,7 @@ func TestImportRejectsInvalidRows(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			mock := newMock(t) // rejected before any database round trip
 			assertError(t,
-				do(newTestHandler(mock).Import, http.MethodPost, "/api/products/import", "", tc.body),
+				do(newTestHandler(mock).Create, http.MethodPost, "/api/products", "", tc.body),
 				http.StatusBadRequest, tc.msg)
 		})
 	}
@@ -930,7 +931,7 @@ func TestImportNameConflicts(t *testing.T) {
 			WillReturnRows(pgxmock.NewRows([]string{"id", "name"}).AddRow(9, "Keyboard"))
 
 		assertError(t,
-			do(newTestHandler(mock).Import, http.MethodPost, "/api/products/import", "",
+			do(newTestHandler(mock).Create, http.MethodPost, "/api/products", "",
 				importBody(`{"name":"Keyboard","items":[`+strings.Replace(itemJSON, "%g", "10", 1)+`]}`)),
 			http.StatusConflict, "row 1: name already exists")
 	})
@@ -958,7 +959,7 @@ func TestImportNameConflicts(t *testing.T) {
 
 		var got ImportResult
 		assertJSON(t,
-			do(newTestHandler(mock).Import, http.MethodPost, "/api/products/import", "",
+			do(newTestHandler(mock).Create, http.MethodPost, "/api/products", "",
 				importBody(`{"code":"1001","name":"Keyboard","items":[`+
 					strings.Replace(itemJSON, "%g", "20", 1)+`]}`)),
 			http.StatusOK, &got)
@@ -1060,7 +1061,7 @@ func TestImportDBErrors(t *testing.T) {
 			mock := newMock(t)
 			tc.expect(mock)
 			assertError(t,
-				do(newTestHandler(mock).Import, http.MethodPost, "/api/products/import", "", tc.body),
+				do(newTestHandler(mock).Create, http.MethodPost, "/api/products", "", tc.body),
 				tc.status, tc.msg)
 		})
 	}

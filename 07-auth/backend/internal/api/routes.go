@@ -45,11 +45,11 @@ func routes(mux *http.ServeMux, h *handlers) {
 	mux.HandleFunc("POST /api/auth/logout", h.auth.Logout)
 	mux.Handle("GET /api/auth/me", require(h.auth.Me))
 
-	// API: products CRUD (JSON) — session required
+	// API: products CRUD and bulk import (JSON) — session required.
+	// POST /api/products takes one product (create) or {"values":[...]}
+	// (import of the whole file in one request).
 	mux.Handle("GET /api/products", require(h.products.List))
 	mux.Handle("POST /api/products", require(h.products.Create))
-	// Literal segment before {id}: the import is not a product id.
-	mux.Handle("POST /api/products/import", require(h.products.Import))
 	mux.Handle("GET /api/products/{id}", require(h.products.Get))
 	mux.Handle("PATCH /api/products/{id}", require(h.products.Update))
 	mux.Handle("DELETE /api/products/{id}", require(h.products.Delete))

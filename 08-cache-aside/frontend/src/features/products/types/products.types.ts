@@ -47,7 +47,7 @@ export interface ProductItemInput {
   unitId: number;
 }
 
-/* ---------- Bulk import (POST /api/products/import) ---------- */
+/* ---------- Bulk import (POST /api/products with { values }) ---------- */
 
 /** Counts returned by the import endpoint (all or nothing). */
 export interface ImportResult {

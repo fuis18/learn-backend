@@ -109,6 +109,18 @@ func (f *fakeRepo) Delete(_ context.Context, id int) error {
 	return nil
 }
 
+func (f *fakeRepo) RecipeNames(context.Context) (map[string]int, error) {
+	out := make(map[string]int, len(f.recipes))
+	for id, r := range f.recipes {
+		out[r.Name] = id
+	}
+	return out, nil
+}
+
+func (f *fakeRepo) Import(context.Context, []RecipeInput) error {
+	return nil
+}
+
 func validInput() RecipeInput {
 	return RecipeInput{
 		Name:        "Test Recipe",

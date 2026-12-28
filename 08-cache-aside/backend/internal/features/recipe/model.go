@@ -74,13 +74,17 @@ type IngredientInput struct {
 }
 
 // StepInput is one step of a create/update body. Step numbers are assigned
-// by the server from the order in which the steps arrive.
+// by the server from the order in which the steps arrive. SubRecipeName is
+// only used by the import body: it lets a row point at another recipe by
+// name (existing or created in the same batch) and the server resolves it
+// to SubRecipeID.
 type StepInput struct {
-	Type        string `json:"type"`
-	Instruction string `json:"instruction,omitempty"`
-	SubRecipeID int    `json:"subRecipeId,omitempty"`
-	DurationMin int    `json:"durationMin,omitempty"`
-	Notes       string `json:"notes,omitempty"`
+	Type          string `json:"type"`
+	Instruction   string `json:"instruction,omitempty"`
+	SubRecipeID   int    `json:"subRecipeId,omitempty"`
+	SubRecipeName string `json:"subRecipeName,omitempty"`
+	DurationMin   int    `json:"durationMin,omitempty"`
+	Notes         string `json:"notes,omitempty"`
 }
 
 // RecipeInput is the body of POST /api/recipes and PUT /api/recipes/{id}.
@@ -95,6 +99,19 @@ type RecipeInput struct {
 	Tags        []string          `json:"tags"`
 	Ingredients []IngredientInput `json:"ingredients"`
 	Steps       []StepInput       `json:"steps"`
+}
+
+// ImportRequest is the import body of POST /api/recipes: the rows wrap in a
+// "values" field so a single row (the create body) can be told apart from a
+// batch without changing the endpoint.
+type ImportRequest struct {
+	Values []RecipeInput `json:"values"`
+}
+
+// ImportResult reports how many rows a bulk import created or skipped.
+type ImportResult struct {
+	Imported int `json:"imported"`
+	Skipped  int `json:"skipped"`
 }
 
 // ListFilter is the lookup input of GET /api/recipes. The handler fills it

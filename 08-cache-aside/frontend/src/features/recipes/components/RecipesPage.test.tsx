@@ -14,6 +14,7 @@ import * as unitsApi from "@/features/units/api/units.api";
 vi.mock("../api/recipes.api", () => ({
   listRecipes: vi.fn(),
   createRecipe: vi.fn(),
+  importRecipes: vi.fn(),
   updateRecipe: vi.fn(),
   deleteRecipe: vi.fn(),
 }));

@@ -1,9 +1,13 @@
 package product
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
 	"net/http"
 	"strconv"
 
+	"auth/internal/platform/apperr"
 	"auth/internal/platform/httpx"
 )
 
@@ -54,9 +58,26 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, p)
 }
 
-// Create answers POST /api/products → 201 with the persisted row and a
-// Location header.
+// Create answers POST /api/products. A body with a top-level "values"
+// field is a batch import (200 with the counts); any other body is one
+// product (201 with the persisted row and a Location header).
 func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
+	if r.Body == nil {
+		httpx.WriteError(w, r, apperr.Invalid("invalid JSON body: empty body"))
+		return
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		httpx.WriteError(w, r, apperr.Invalid("invalid JSON body: "+err.Error()))
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+
+	if hasValues(body) {
+		h.Import(w, r)
+		return
+	}
+
 	var p Product
 	if err := httpx.ReadJSON(r, &p); err != nil {
 		httpx.WriteError(w, r, err)
@@ -73,8 +94,19 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusCreated, created)
 }
 
-// Import answers POST /api/products/import with the counts of the whole
-// batch (200, not 201: it is an operation over many rows, not one row).
+// hasValues reports whether the JSON object carries a top-level "values"
+// field, which marks POST /api/products as a batch import.
+func hasValues(body []byte) bool {
+	var probe map[string]json.RawMessage
+	if json.Unmarshal(body, &probe) != nil {
+		return false
+	}
+	_, ok := probe["values"]
+	return ok
+}
+
+// Import answers the import body of POST /api/products with the counts of
+// the whole batch (200, not 201: it is an operation over many rows, not one).
 func (h *Handler) Import(w http.ResponseWriter, r *http.Request) {
 	var req ImportRequest
 	if err := httpx.ReadJSON(r, &req); err != nil {
@@ -82,7 +114,7 @@ func (h *Handler) Import(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := h.svc.Import(r.Context(), req.Items)
+	result, err := h.svc.Import(r.Context(), req.Values)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return

@@ -15,6 +15,7 @@ vi.mock("../api/recipes.api", () => ({
   getRecipe: vi.fn(),
   getRecipeByLike: vi.fn(),
   createRecipe: vi.fn(),
+  importRecipes: vi.fn(),
   updateRecipe: vi.fn(),
   deleteRecipe: vi.fn(),
 }));
@@ -84,20 +85,6 @@ const baseRecipe: Recipe = {
   totalDurationMin: 0,
 };
 
-const tartRecipe: Recipe = {
-  id: 42,
-  name: "Tart",
-  description: "A tart",
-  servingSize: 4,
-  level: "Easy",
-  tags: ["dessert"],
-  ingredients: [],
-  steps: [],
-  totalPrice: 4,
-  pricePerServing: 1,
-  totalDurationMin: 0,
-};
-
 function csvFile(text: string, name: string): File {
   return new File([text], name, { type: "text/csv" });
 }
@@ -121,8 +108,10 @@ beforeEach(() => {
   vi.mocked(recipesApi.listRecipes).mockResolvedValue([baseRecipe]);
   vi.mocked(ingredientsApi.listIngredients).mockResolvedValue([rice]);
   vi.mocked(unitsApi.listUnits).mockResolvedValue([gram, kilogram, unit]);
-  vi.mocked(recipesApi.createRecipe).mockResolvedValue(tartRecipe);
-  vi.mocked(recipesApi.updateRecipe).mockResolvedValue(tartRecipe);
+  vi.mocked(recipesApi.importRecipes).mockResolvedValue({
+    imported: 1,
+    skipped: 0,
+  });
 });
 
 describe("RecipesImportDialog", () => {
@@ -145,7 +134,7 @@ describe("RecipesImportDialog", () => {
     expect(importButton).toBeEnabled();
   });
 
-  it("imports the three csv files, creating first and rewriting subrecipes after", async () => {
+  it("imports the three csv files in a single request with subrecipes by name", async () => {
     const importButton = await renderOpenDialog();
     await userEvent.click(screen.getByRole("radio", { name: /Three files/ }));
 
@@ -188,39 +177,39 @@ describe("RecipesImportDialog", () => {
       screen.getByText("1 recipe(s) imported, 0 skipped (duplicates)."),
     ).toBeInTheDocument();
 
-    // First phase: created without the subrecipe step (its id did not exist).
-    expect(recipesApi.createRecipe).toHaveBeenCalledTimes(1);
-    expect(recipesApi.createRecipe).toHaveBeenCalledWith({
-      name: "Tart",
-      description: "A tart",
-      servingSize: 4,
-      level: "Easy",
-      tags: ["dessert"],
-      ingredients: [
-        {
-          ingredientId: rice.id,
-          quantity: 500,
-          unitId: gram.id,
-          notes: "rinsed",
-          optional: false,
-        },
-      ],
-      steps: [
-        { type: "instruction", instruction: "Chill", durationMin: 10, notes: "" },
-      ],
-    });
-
-    // Second phase: the subrecipe step is added once the ids are known.
-    expect(recipesApi.updateRecipe).toHaveBeenCalledTimes(1);
-    expect(recipesApi.updateRecipe).toHaveBeenCalledWith(
-      tartRecipe.id,
-      expect.objectContaining({
-        steps: [
-          { type: "subrecipe", subRecipeId: baseRecipe.id, durationMin: 5, notes: "" },
-          { type: "instruction", instruction: "Chill", durationMin: 10, notes: "" },
+    expect(recipesApi.importRecipes).toHaveBeenCalledTimes(1);
+    expect(recipesApi.importRecipes).toHaveBeenCalledWith([
+      {
+        name: "Tart",
+        description: "A tart",
+        servingSize: 4,
+        level: "Easy",
+        tags: ["dessert"],
+        ingredients: [
+          {
+            ingredientId: rice.id,
+            quantity: 500,
+            unitId: gram.id,
+            notes: "rinsed",
+            optional: false,
+          },
         ],
-      }),
-    );
+        steps: [
+          {
+            type: "subrecipe",
+            subRecipeName: "Base",
+            durationMin: 5,
+            notes: "",
+          },
+          {
+            type: "instruction",
+            instruction: "Chill",
+            durationMin: 10,
+            notes: "",
+          },
+        ],
+      },
+    ]);
   });
 
   it("shows the real reason a row is rejected without creating anything", async () => {
@@ -264,7 +253,7 @@ describe("RecipesImportDialog", () => {
 
     // Nothing was created: the dialog stays open so the file can be fixed.
     expect(screen.getByText("Import recipes")).toBeInTheDocument();
-    expect(recipesApi.createRecipe).not.toHaveBeenCalled();
+    expect(recipesApi.importRecipes).not.toHaveBeenCalled();
     errorSpy.mockRestore();
   });
 

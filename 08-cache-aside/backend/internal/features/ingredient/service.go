@@ -2,6 +2,7 @@ package ingredient
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"unicode/utf8"
@@ -17,11 +18,15 @@ type repository interface {
 	List(ctx context.Context, f ListFilter) ([]Ingredient, error)
 	Get(ctx context.Context, id int) (Ingredient, error)
 	NameTaken(ctx context.Context, name string, excludeID *int) (bool, error)
+	NamesTaken(ctx context.Context, names []string) (map[string]int, error)
 	Unit(ctx context.Context, id int) (UnitRef, error)
+	Units(ctx context.Context, ids []int) (map[int]UnitRef, error)
+	IngredientUnitTypes(ctx context.Context, ids []int) (map[int]string, error)
 	IncompatibleUnit(ctx context.Context, ingredientID, unitID int) (bool, error)
 	Create(ctx context.Context, in IngredientInput) (Ingredient, error)
 	Update(ctx context.Context, id int, patch IngredientPatch) (Ingredient, error)
 	Delete(ctx context.Context, id int) error
+	BulkImport(ctx context.Context, creates []importCreate, existing []importExisting) error
 }
 
 // Service owns the ingredient rules: normalization, stock validation, unit
@@ -134,6 +139,196 @@ func (s *Service) Update(ctx context.Context, id int, patch IngredientPatch) (In
 		slog.Int("unit_id", updated.UnitID),
 	)
 	return updated, nil
+}
+
+const maxImportRows = 1000
+
+// Import validates and writes a batch of ingredients with their nested
+// presentations in a single transaction (all-or-nothing). A row with ID set
+// targets an existing ingredient and only adds its presentations.
+func (s *Service) Import(ctx context.Context, items []ImportItem) (ImportResult, error) {
+	if len(items) == 0 {
+		return ImportResult{}, apperr.Invalid("ingredients must contain at least one row")
+	}
+	if len(items) > maxImportRows {
+		return ImportResult{}, apperr.Invalid(fmt.Sprintf("too many rows: %d (max %d)", len(items), maxImportRows))
+	}
+
+	var problems []string
+	var unitIDs, existingIDs []int
+	var names []string
+	seenNames := make(map[string]int, len(items))
+
+	// Phase 1: syntax and duplicates inside the file, no database yet.
+	for i := range items {
+		row := i + 1
+		it := &items[i]
+		if it.ID > 0 {
+			existingIDs = appendUnique(existingIDs, it.ID)
+		} else {
+			it.Name = strings.TrimSpace(it.Name)
+			nameLen := utf8.RuneCountInString(it.Name)
+			if nameLen < 1 || nameLen > 80 {
+				problems = append(problems, fmt.Sprintf("row %d: name must be between 1 and 80 characters", row))
+			}
+			if it.UnitID <= 0 {
+				problems = append(problems, fmt.Sprintf("row %d: unitId must be a positive integer", row))
+			}
+			if it.Stock < 0 {
+				problems = append(problems, fmt.Sprintf("row %d: stock must be >= 0", row))
+			}
+			if it.Name != "" {
+				key := strings.ToLower(it.Name)
+				if prev, dup := seenNames[key]; dup {
+					problems = append(problems, fmt.Sprintf("row %d: name %q already used by row %d", row, it.Name, prev))
+				} else {
+					seenNames[key] = row
+					names = append(names, it.Name)
+				}
+			}
+		}
+		if it.UnitID > 0 {
+			unitIDs = appendUnique(unitIDs, it.UnitID)
+		}
+		for j, p := range it.Presentations {
+			prow := fmt.Sprintf("row %d", row)
+			if len(it.Presentations) > 1 {
+				prow = fmt.Sprintf("row %d presentation %d", row, j+1)
+			}
+			if p.Price < 0 {
+				problems = append(problems, prow+": price must be >= 0")
+			}
+			if p.PackageQuantity <= 0 {
+				problems = append(problems, prow+": packageQuantity must be > 0")
+			}
+			if p.UnitID <= 0 {
+				problems = append(problems, prow+": unitId must be a positive integer")
+			} else {
+				unitIDs = appendUnique(unitIDs, p.UnitID)
+			}
+		}
+	}
+	if len(problems) > 0 {
+		return ImportResult{}, apperr.Invalid(strings.Join(problems, "; "))
+	}
+
+	// Phase 2: references and conflicts against the stored catalog.
+	units, err := s.repo.Units(ctx, unitIDs)
+	if err != nil {
+		return ImportResult{}, err
+	}
+	taken, err := s.repo.NamesTaken(ctx, names)
+	if err != nil {
+		return ImportResult{}, err
+	}
+	existingTypes, err := s.repo.IngredientUnitTypes(ctx, existingIDs)
+	if err != nil {
+		return ImportResult{}, err
+	}
+
+	var conflicts []string
+	creates := make([]importCreate, 0, len(items))
+	existing := make([]importExisting, 0, len(items))
+	presentations := 0
+
+	for i, it := range items {
+		row := i + 1
+		var ingredientType string
+		if it.ID > 0 {
+			t, ok := existingTypes[it.ID]
+			if !ok {
+				problems = append(problems, fmt.Sprintf("row %d: ingredient not found", row))
+				continue
+			}
+			ingredientType = t
+		} else {
+			u, ok := units[it.UnitID]
+			if !ok {
+				problems = append(problems, fmt.Sprintf("row %d: unit not found", row))
+				continue
+			}
+			if !u.IsPrimary {
+				problems = append(problems, fmt.Sprintf("row %d: unitId must be a primary unit (the base unit of its type)", row))
+				continue
+			}
+			ingredientType = u.UnitType
+			for n := range taken {
+				if strings.EqualFold(n, it.Name) {
+					conflicts = append(conflicts, fmt.Sprintf("row %d: name already exists", row))
+					break
+				}
+			}
+		}
+
+		bad := false
+		for j, p := range it.Presentations {
+			prow := fmt.Sprintf("row %d", row)
+			if len(it.Presentations) > 1 {
+				prow = fmt.Sprintf("row %d presentation %d", row, j+1)
+			}
+			u, ok := units[p.UnitID]
+			if !ok {
+				problems = append(problems, prow+": unit not found")
+				bad = true
+				continue
+			}
+			if u.UnitType != ingredientType {
+				problems = append(problems, prow+": unit type is not compatible with the ingredient unit")
+				bad = true
+			}
+		}
+		if bad {
+			continue
+		}
+		presentations += len(it.Presentations)
+
+		if it.ID > 0 {
+			if len(it.Presentations) > 0 {
+				existing = append(existing, importExisting{ID: it.ID, Presentations: it.Presentations})
+			}
+			continue
+		}
+		creates = append(creates, importCreate{
+			Input:         IngredientInput{Name: it.Name, Stock: it.Stock, UnitID: it.UnitID},
+			Presentations: it.Presentations,
+		})
+	}
+	if len(problems) > 0 {
+		return ImportResult{}, apperr.Invalid(strings.Join(problems, "; "))
+	}
+	if len(conflicts) > 0 {
+		return ImportResult{}, apperr.Conflict(strings.Join(conflicts, "; "))
+	}
+
+	if len(creates) > 0 || len(existing) > 0 {
+		if err := s.repo.BulkImport(ctx, creates, existing); err != nil {
+			return ImportResult{}, err
+		}
+	}
+
+	result := ImportResult{Imported: len(creates) + presentations}
+	logger.From(ctx).Info("ingredients imported",
+		slog.Int("imported", result.Imported),
+		slog.Int("ingredients", len(creates)),
+		slog.Int("presentations", presentations),
+	)
+	if len(creates) > 0 {
+		metrics.IngredientsCreated.Add(float64(len(creates)))
+	}
+	if presentations > 0 {
+		metrics.InventoryCreated.Add(float64(presentations))
+	}
+	return result, nil
+}
+
+// appendUnique adds id to ids when it is not there yet.
+func appendUnique(ids []int, id int) []int {
+	for _, existing := range ids {
+		if existing == id {
+			return ids
+		}
+	}
+	return append(ids, id)
 }
 
 // Delete removes an ingredient.

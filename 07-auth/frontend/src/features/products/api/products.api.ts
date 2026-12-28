@@ -26,14 +26,14 @@ export const updateProduct = (id: number, data: Partial<CreateProduct>) =>
     body: JSON.stringify(data),
   });
 
-// POST /api/products/import → 200 with the counts of the whole batch.
-// Every row travels in one request: the backend validates the file,
+// POST /api/products with { values } → 200 with the counts of the whole
+// batch. Every row travels in one request: the backend validates the file,
 // diffs it against the stored products and writes everything in a single
 // transaction (all or nothing).
 export const importProducts = (items: ImportItem[]) =>
-  apiFetch<ImportResult>(`${RESOURCE}/import`, {
+  apiFetch<ImportResult>(RESOURCE, {
     method: "POST",
-    body: JSON.stringify({ items }),
+    body: JSON.stringify({ values: items }),
   });
 
 // Lookups run in SQL on the backend (?code=, ?name=, ?like=): only the

@@ -16,20 +16,12 @@ import AlertDialog from "@/components/AlertDialog";
 import { useAlert } from "@/hooks/useAlert";
 import { listIngredients } from "@/features/ingredients/api/ingredients.api";
 import { listUnits } from "@/features/units";
-import {
-  createRecipe,
-  listRecipes,
-  updateRecipe,
-} from "../api/recipes.api";
+import { importRecipes, listRecipes } from "../api/recipes.api";
 import {
   parseRecipesCsvFiles,
   parseRecipesWorkbook,
 } from "../utils/parseRecipesFile";
-import {
-  buildFullInput,
-  buildRecipeImports,
-  recipeKey,
-} from "../utils/importRecipes";
+import { buildRecipeImports } from "../utils/importRecipes";
 import type { RecipeImportRows } from "../utils/parseRecipesFile";
 import type { RecipeImportLabels } from "../utils/importRecipes";
 import { formatImportError, getFileExtension } from "@/lib/importFile";
@@ -174,11 +166,8 @@ const RecipesImportDialog = ({
     setLoading(true);
     setError(null);
 
-    // Everything is parsed, resolved and validated before the first POST so
-    // a bad row never leaves a half-imported catalog behind.
-    let created = 0;
-    let skipped = 0;
-
+    // Everything is parsed, resolved and validated before the single request
+    // so a bad row never sends a half-imported catalog.
     try {
       const [{ rows, labels }, existing, ingredients, units] =
         await Promise.all([
@@ -188,32 +177,40 @@ const RecipesImportDialog = ({
           listUnits(),
         ]);
 
-      const { drafts, skipped: skippedRecipes } = buildRecipeImports(rows, {
+      const { drafts, skipped } = buildRecipeImports(rows, {
         recipes: existing,
         ingredients,
         units,
         labels,
       });
-      skipped = skippedRecipes;
 
-      // Recipes are created without their subrecipe steps first: the target
-      // recipes may not exist yet. The ids are then used to rewrite them.
-      const idByName = new Map(
-        existing.map((recipe) => [recipeKey(recipe.name), recipe.id]),
-      );
+      // Subrecipe steps travel by name: the backend resolves them against
+      // the existing recipes and the other rows of the batch.
+      const values = drafts.map((draft) => ({
+        name: draft.create.name,
+        description: draft.create.description,
+        servingSize: draft.create.servingSize,
+        level: draft.create.level,
+        tags: draft.create.tags,
+        ingredients: draft.create.ingredients,
+        steps: draft.fullSteps.map(({ step, subRecipeName }) =>
+          step.type === "subrecipe"
+            ? {
+                type: "subrecipe" as const,
+                subRecipeName: subRecipeName ?? "",
+                durationMin: step.durationMin,
+                notes: step.notes,
+              }
+            : {
+                type: "instruction" as const,
+                instruction: step.instruction,
+                durationMin: step.durationMin,
+                notes: step.notes,
+              },
+        ),
+      }));
 
-      for (const draft of drafts) {
-        const recipe = await createRecipe(draft.create);
-        idByName.set(recipeKey(draft.name), recipe.id);
-        created++;
-      }
-
-      for (const draft of drafts) {
-        if (!draft.hasSubRecipes) continue;
-        const id = idByName.get(recipeKey(draft.name));
-        if (id === undefined) continue;
-        await updateRecipe(id, buildFullInput(draft, idByName));
-      }
+      const result = await importRecipes(values);
 
       setOpen(false);
       reset();
@@ -221,17 +218,12 @@ const RecipesImportDialog = ({
       show({
         variant: "success",
         title: "Import completed",
-        description: `${created} recipe(s) imported, ${skipped} skipped (duplicates).`,
+        description: `${result.imported} recipe(s) imported, ${skipped} skipped (duplicates).`,
       });
       onImportSuccess?.();
     } catch (err) {
       console.error(err);
-      const message = formatImportError(err, FALLBACK_ERROR);
-      setError(
-        created > 0
-          ? `${message} ${created} recipe(s) were already created; import again to add the rest (duplicates are skipped).`
-          : message,
-      );
+      setError(formatImportError(err, FALLBACK_ERROR));
     } finally {
       setLoading(false);
     }

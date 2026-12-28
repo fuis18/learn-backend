@@ -38,6 +38,7 @@ vi.mock("@/features/ingredients/api/ingredients.api", () => ({
   getIngredientByName: vi.fn(),
   getIngredientByLike: vi.fn(),
   createIngredient: vi.fn(),
+  importIngredients: vi.fn(),
   updateIngredient: vi.fn(),
   deleteIngredient: vi.fn(),
 }));

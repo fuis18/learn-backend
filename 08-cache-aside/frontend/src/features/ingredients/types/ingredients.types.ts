@@ -26,6 +26,32 @@ export interface CreateIngredient {
 
 export type UpdateIngredient = Partial<CreateIngredient>;
 
+/* ---------- Bulk import (POST /api/ingredients with { values }) ---------- */
+
+/** One purchase presentation nested in an import row. */
+export interface IngredientImportPresentation {
+  price: number;
+  packageQuantity: number;
+  unitId: number;
+}
+
+/**
+ * One import row: a new ingredient (name, stock, unitId) or an existing
+ * target (id) whose `presentations` are added.
+ */
+export interface IngredientImportItem {
+  id?: number;
+  name?: string;
+  stock?: number;
+  unitId?: number;
+  presentations?: IngredientImportPresentation[];
+}
+
+export interface IngredientImportResult {
+  imported: number;
+  skipped: number;
+}
+
 export interface IngredientsTableProps {
   data: Ingredient[];
   isLoading?: boolean;

@@ -200,7 +200,7 @@ export function buildProductImports(
 
 /**
  * Builds the batch from the two parsed tables and sends it in ONE request:
- * `POST /api/products/import` validates the whole batch, upserts by code
+ * `POST /api/products` with `{ values }` validates the whole batch, upserts by code
  * (else name) and answers with the imported/updated/skipped counts. All or
  * nothing — a single call, never a per-row loop.
  */
