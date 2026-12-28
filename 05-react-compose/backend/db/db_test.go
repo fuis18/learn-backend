@@ -185,7 +185,9 @@ func TestNewPoolInvalidDSN(t *testing.T) {
 func TestLoadDevEnv(t *testing.T) {
 	const key = "DB_TEST_DOTENV"
 	t.Setenv(key, "") // registers the restore of the original value
-	os.Unsetenv(key)
+	if err := os.Unsetenv(key); err != nil {
+		t.Fatal(err)
+	}
 
 	// ../.env is tried first, then .env in the working directory.
 	dir := t.TempDir()

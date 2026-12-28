@@ -42,5 +42,10 @@ go test -coverprofile=coverage.out ./... && go tool cover -func=coverage.out
 ```
 
 ```sh
+# lint
+golangci-lint run ./...
+```
+
+```sh
 hurl --test test.hurl
 ```

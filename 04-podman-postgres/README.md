@@ -33,6 +33,11 @@ go test -coverprofile=coverage.out ./... && go tool cover -func=coverage.out
 ```
 
 ```sh
+# lint
+golangci-lint run ./...
+```
+
+```sh
 podman-compose down -v
 hurl --test test.hurl
 ```

@@ -64,6 +64,8 @@ Unit tests (no database needed):
 # backend unit tests (the pool is mocked with pgxmock v6)
 cd backend && go test -cover ./...
 go test -coverprofile=coverage.out ./... && go tool cover -func=coverage.out
+# lint
+cd backend && golangci-lint run ./...
 ```
 
 ```sh

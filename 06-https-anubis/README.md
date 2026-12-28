@@ -47,6 +47,8 @@ The app: https://localhost (port 80 redirects to HTTPS).
 # backend unit tests (no database needed: the pool is mocked with pgxmock v6) with 100% coverage
 cd backend && go test -cover ./...
 go test -coverprofile=coverage.out ./... && go tool cover -func=coverage.out
+# lint
+cd backend && golangci-lint run ./...
 ```
 
 ```sh
