@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { useAlert } from "@/hooks/useAlert";
 import { EMPTY_REGISTRY_ROW } from "../types/constants.ts";
 import { submitRegistrySale } from "../service/registry.service";
@@ -14,7 +13,6 @@ interface Params {
 }
 
 export const useSubmitRegistry = ({ data, total, setData, focus }: Params) => {
-  const queryClient = useQueryClient();
   const { alert, show, hide } = useAlert();
   const [successOpen, setSuccessOpen] = useState(false);
   const [lastTotal, setLastTotal] = useState(0);
@@ -37,10 +35,6 @@ export const useSubmitRegistry = ({ data, total, setData, focus }: Params) => {
       }
       return;
     }
-
-    // The backend subtracted the sold units from products.stock: refresh the
-    // cached products so the Products page shows the updated stock.
-    void queryClient.invalidateQueries({ queryKey: ["products"] });
 
     setLastTotal(total);
     setLastDate(new Date());

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { CONFIG } from "@/config";
 import {
   listSales,
@@ -13,8 +13,6 @@ const EMPTY_SALES: Sale[] = [];
 const EMPTY_REPORTED_IDS: number[] = [];
 
 export const useSales = () => {
-  const queryClient = useQueryClient();
-
   const [page, setPage] = useState(1);
   const [selectedDate, setSelectedDate] = useState<
     SalesDateFilter | undefined
@@ -48,11 +46,6 @@ export const useSales = () => {
   );
 
   const totalPages = Math.max(1, Math.ceil(count / CONFIG.LIMIT));
-
-  const refreshSales = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: ["sales"] }),
-    [queryClient],
-  );
 
   const openSaleDetail = useCallback(async (saleId: number) => {
     setSelectedSaleId(saleId);
@@ -97,9 +90,8 @@ export const useSales = () => {
       await createSaleReport(reportSaleId, reason);
       setReportDialogOpen(false);
       setReportSaleId(null);
-      await refreshSales();
     },
-    [reportSaleId, refreshSales],
+    [reportSaleId],
   );
 
   return {
@@ -131,7 +123,6 @@ export const useSales = () => {
     closeReportDialog,
     submitReport,
     // actions
-    refreshSales,
     refetch,
   };
 };

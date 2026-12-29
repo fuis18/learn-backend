@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiMutation } from "@/lib/api";
 import type {
   CreateProduct,
   ImportItem,
@@ -17,13 +17,18 @@ export const getProduct = (id: number) =>
 
 // POST /api/products → 201
 export const createProduct = (data: CreateProduct) =>
-  apiFetch<Product>(RESOURCE, { method: "POST", body: JSON.stringify(data) });
+  apiMutation<Product>(RESOURCE, {
+    method: "POST",
+    body: data,
+    invalidates: [["products"]],
+  });
 
 // PATCH /api/products/{id} → updates only the fields sent
 export const updateProduct = (id: number, data: Partial<CreateProduct>) =>
-  apiFetch<Product>(`${RESOURCE}/${id}`, {
+  apiMutation<Product>(`${RESOURCE}/${id}`, {
     method: "PATCH",
-    body: JSON.stringify(data),
+    body: data,
+    invalidates: [["products"]],
   });
 
 // POST /api/products with { values } → 200 with the counts of the whole
@@ -31,9 +36,10 @@ export const updateProduct = (id: number, data: Partial<CreateProduct>) =>
 // diffs it against the stored products and writes everything in a single
 // transaction (all or nothing).
 export const importProducts = (items: ImportItem[]) =>
-  apiFetch<ImportResult>(RESOURCE, {
+  apiMutation<ImportResult>(RESOURCE, {
     method: "POST",
-    body: JSON.stringify({ values: items }),
+    body: { values: items },
+    invalidates: [["products"]],
   });
 
 // Lookups run in SQL on the backend (?code=, ?name=, ?like=): only the
@@ -62,4 +68,7 @@ export const getProductByLike = (name: string) =>
 
 // DELETE /api/products/{id} → 204
 export const deleteProduct = (id: number) =>
-  apiFetch<void>(`${RESOURCE}/${id}`, { method: "DELETE" });
+  apiMutation<void>(`${RESOURCE}/${id}`, {
+    method: "DELETE",
+    invalidates: [["products"]],
+  });

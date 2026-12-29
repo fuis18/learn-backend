@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiMutation } from "@/lib/api";
 import type { CreateProduct, Product } from "../types/products.types";
 
 const RESOURCE = "/products";
@@ -12,13 +12,18 @@ export const getProduct = (id: number) =>
 
 // POST /api/products → 201
 export const createProduct = (data: CreateProduct) =>
-  apiFetch<Product>(RESOURCE, { method: "POST", body: JSON.stringify(data) });
+  apiMutation<Product>(RESOURCE, {
+    method: "POST",
+    body: data,
+    invalidates: [["products"]],
+  });
 
 // PATCH /api/products/{id} → updates only the fields sent
 export const updateProduct = (id: number, data: Partial<CreateProduct>) =>
-  apiFetch<Product>(`${RESOURCE}/${id}`, {
+  apiMutation<Product>(`${RESOURCE}/${id}`, {
     method: "PATCH",
-    body: JSON.stringify(data),
+    body: data,
+    invalidates: [["products"]],
   });
 
 // Lookups run in SQL on the backend (?code=, ?name=, ?like=): only the
@@ -47,4 +52,7 @@ export const getProductByLike = (name: string) =>
 
 // DELETE /api/products/{id} → 204
 export const deleteProduct = (id: number) =>
-  apiFetch<void>(`${RESOURCE}/${id}`, { method: "DELETE" });
+  apiMutation<void>(`${RESOURCE}/${id}`, {
+    method: "DELETE",
+    invalidates: [["products"]],
+  });

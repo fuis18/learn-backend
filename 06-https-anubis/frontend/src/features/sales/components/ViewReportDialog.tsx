@@ -14,7 +14,6 @@ interface ViewReportDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   saleId: number | null;
-  onSalesUpdated?: () => Promise<void> | void;
   /** Closes the parent dialog (sale details) after a successful action. */
   onCloseParent?: () => void;
 }
@@ -23,7 +22,6 @@ const ViewReportDialog = ({
   open,
   onOpenChange,
   saleId,
-  onSalesUpdated,
   onCloseParent,
 }: ViewReportDialogProps) => (
   <DetailsDialog
@@ -35,7 +33,6 @@ const ViewReportDialog = ({
   >
     <ReportContent
       saleId={saleId}
-      onSalesUpdated={onSalesUpdated}
       onCloseParent={onCloseParent}
     />
   </DetailsDialog>
@@ -43,13 +40,11 @@ const ViewReportDialog = ({
 
 interface ReportContentProps {
   saleId: number | null;
-  onSalesUpdated?: () => Promise<void> | void;
   onCloseParent?: () => void;
 }
 
 const ReportContent = ({
   saleId,
-  onSalesUpdated,
   onCloseParent,
 }: ReportContentProps) => {
   const { close, show } = useDetailsDialog();
@@ -103,7 +98,6 @@ const ReportContent = ({
       });
       close();
       onCloseParent?.();
-      await onSalesUpdated?.();
     } catch (err) {
       show({
         variant: "error",
@@ -131,7 +125,6 @@ const ReportContent = ({
       });
       close();
       onCloseParent?.();
-      await onSalesUpdated?.();
     } catch (err) {
       // Closes the confirm dialog so the error alert stays visible.
       setConfirmDeleteOpen(false);

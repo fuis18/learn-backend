@@ -4,6 +4,25 @@ export const API_REACHABLE_EVENT = "api:reachable";
 
 export type ApiErrorKind = "http" | "network" | "parse";
 
+export type QueryKey = readonly unknown[];
+
+export type MutationMethod = "POST" | "PUT" | "PATCH" | "DELETE";
+
+type Invalidator = (keys: readonly QueryKey[]) => Promise<unknown> | unknown;
+
+// Wired once from main.tsx so this module does not import a QueryClient
+// (and stays unit-testable in isolation).
+let invalidateKeys: Invalidator = () => {};
+
+/**
+ * Wire the api layer to the query cache. Every mutation declared with
+ * apiMutation calls this after a successful response, so the decision of
+ * what to invalidate lives in the data layer, never in components.
+ */
+export function configureInvalidation(invalidator: Invalidator) {
+  invalidateKeys = invalidator;
+}
+
 const NETWORK_ERROR_MESSAGE =
   "Unable to reach the server. Check your connection and try again.";
 
@@ -93,4 +112,35 @@ export async function apiFetch<T>(
       "parse",
     );
   }
+}
+
+export interface ApiMutationOptions {
+  method: MutationMethod;
+  /** JSON body; omitted for requests without one (DELETE, approve...). */
+  body?: unknown;
+  /** Query key prefixes to invalidate after a successful response. */
+  invalidates?: readonly QueryKey[];
+}
+
+/**
+ * Single choke point for every write (POST, PUT, PATCH, DELETE). It reuses
+ * apiFetch (error handling, typing, cookie session) and then invalidates
+ * the queries this mutation can stale. Components never call
+ * invalidateQueries after a mutation: they call a feature api function that
+ * declares its impact here.
+ */
+export async function apiMutation<T>(
+  path: string,
+  { method, body, invalidates }: ApiMutationOptions,
+): Promise<T> {
+  const result = await apiFetch<T>(path, {
+    method,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+
+  if (invalidates?.length) {
+    await invalidateKeys(invalidates);
+  }
+
+  return result;
 }

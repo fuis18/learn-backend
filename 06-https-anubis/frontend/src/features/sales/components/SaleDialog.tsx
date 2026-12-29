@@ -26,7 +26,6 @@ interface SaleDialogProps {
   isLoading?: boolean;
   error?: Error | null;
   onRetry?: () => void;
-  onSalesUpdated?: () => Promise<void> | void;
 }
 
 /** Stable empty list: the hook runs unconditionally, even while the sale
@@ -42,7 +41,6 @@ const SaleDialog = ({
   isLoading = false,
   error = null,
   onRetry,
-  onSalesUpdated,
 }: SaleDialogProps) => {
   const [reportOpen, setReportOpen] = useState(false);
 
@@ -139,7 +137,6 @@ const SaleDialog = ({
         open={reportOpen}
         onOpenChange={setReportOpen}
         saleId={saleId}
-        onSalesUpdated={onSalesUpdated}
         onCloseParent={() => onOpenChange(false)}
       />
     </>
