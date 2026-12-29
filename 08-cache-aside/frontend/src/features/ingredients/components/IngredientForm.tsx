@@ -1,4 +1,3 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
@@ -30,7 +29,6 @@ interface IngredientFormProps {
 
 const IngredientForm = ({ ingredient }: IngredientFormProps) => {
   const { close, show } = useFormDialog();
-  const queryClient = useQueryClient();
   const { units, isLoading: unitsLoading } = useUnits();
   const isEdit = !!ingredient;
 
@@ -89,12 +87,6 @@ const IngredientForm = ({ ingredient }: IngredientFormProps) => {
       }
 
       close();
-      void queryClient.invalidateQueries({ queryKey: ["ingredients"] });
-      void queryClient.invalidateQueries({ queryKey: ["inventory"] });
-      void queryClient.invalidateQueries({ queryKey: ["recipes"] });
-      // The base unit of an ingredient feeds both caches: recipe totals and
-      // the cached product price.
-      void queryClient.invalidateQueries({ queryKey: ["products"] });
     } catch (err) {
       show({
         variant: "error",

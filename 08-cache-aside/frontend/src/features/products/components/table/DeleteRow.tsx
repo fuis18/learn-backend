@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import AlertDialog from "@/components/AlertDialog";
 import { useAlert } from "@/hooks/useAlert";
 import { getErrorMessage } from "@/lib/errors";
@@ -10,13 +10,11 @@ interface DeleteRowProps {
 }
 
 const DeleteRow = ({ product }: DeleteRowProps) => {
-  const queryClient = useQueryClient();
   const { alert, show, hide } = useAlert();
 
   const mutation = useMutation({
     mutationFn: () => deleteProduct(product.id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["products"] });
       show({
         variant: "success",
         title: "Product removed",

@@ -4,11 +4,14 @@ import {
   API_REACHABLE_EVENT,
   API_UNREACHABLE_EVENT,
   apiFetch,
+  apiMutation,
+  configureInvalidation,
 } from "./api";
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  configureInvalidation(() => {});
 });
 
 function jsonResponse(body: unknown, status = 200) {
@@ -102,5 +105,50 @@ describe("apiFetch", () => {
       status: 400,
       message: "bad request",
     });
+  });
+});
+
+describe("apiMutation", () => {
+  it("invalidates the declared keys after a successful mutation", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ id: 1 }, 201));
+    vi.stubGlobal("fetch", fetchMock);
+    const invalidate = vi.fn();
+    configureInvalidation(invalidate);
+
+    await expect(
+      apiMutation("/sales", {
+        method: "POST",
+        body: { total: 10 },
+        invalidates: [["products"], ["sales"]],
+      }),
+    ).resolves.toEqual({ id: 1 });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/sales",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ total: 10 }),
+      }),
+    );
+    expect(invalidate).toHaveBeenCalledWith([["products"], ["sales"]]);
+  });
+
+  it("invalidates nothing when the mutation fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(jsonResponse({ error: "conflict" }, 409)),
+    );
+    const invalidate = vi.fn();
+    configureInvalidation(invalidate);
+
+    await expect(
+      apiMutation("/sales", {
+        method: "POST",
+        body: { total: 10 },
+        invalidates: [["products"]],
+      }),
+    ).rejects.toMatchObject({ status: 409, message: "conflict" });
+
+    expect(invalidate).not.toHaveBeenCalled();
   });
 });

@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { QueryClient } from "@tanstack/react-query";
 import { renderWithProviders } from "@/test/utils";
 import type { Recipe, RecipeInput } from "../types/recipes.types";
 import type { Ingredient } from "@/features/ingredients";
@@ -283,16 +284,23 @@ const toRecipe = (id: number, input: RecipeInput): Recipe => ({
 });
 
 let recipes: Recipe[];
+// The real mutations invalidate ["recipes"] in the data layer; these api
+// mocks replace that layer, so they refresh the query cache the same way.
+let queryClient: QueryClient | null = null;
 
-const renderPage = () =>
-  renderWithProviders(
+const renderPage = () => {
+  const result = renderWithProviders(
     <StrictMode>
       <RecipesPage />
     </StrictMode>,
   );
+  queryClient = result.queryClient;
+  return result;
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
+  queryClient = null;
   recipes = structuredClone(baseRecipes);
 
   vi.mocked(ingredientsApi.listIngredients).mockResolvedValue(
@@ -324,15 +332,18 @@ beforeEach(() => {
   vi.mocked(recipesApi.createRecipe).mockImplementation(async (input) => {
     const recipe = toRecipe(recipes.length + 1, input);
     recipes = [...recipes, recipe];
+    await queryClient?.invalidateQueries({ queryKey: ["recipes"] });
     return structuredClone(recipe);
   });
   vi.mocked(recipesApi.updateRecipe).mockImplementation(async (id, input) => {
     const recipe = toRecipe(id, input);
     recipes = recipes.map((item) => (item.id === id ? recipe : item));
+    await queryClient?.invalidateQueries({ queryKey: ["recipes"] });
     return structuredClone(recipe);
   });
   vi.mocked(recipesApi.deleteRecipe).mockImplementation(async (id) => {
     recipes = recipes.filter((recipe) => recipe.id !== id);
+    await queryClient?.invalidateQueries({ queryKey: ["recipes"] });
   });
 });
 

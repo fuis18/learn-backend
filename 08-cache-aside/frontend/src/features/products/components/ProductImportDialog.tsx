@@ -1,6 +1,5 @@
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import {
   Dialog,
@@ -52,7 +51,6 @@ const ProductImportDialog = ({
   onImportSuccess,
 }: ProductImportDialogProps) => {
   const inputRef = useRef<HTMLInputElement>(null);
-  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<ImportMode>("excel");
   const [excelFile, setExcelFile] = useState<File | null>(null);
@@ -150,7 +148,6 @@ const ProductImportDialog = ({
 
       setOpen(false);
       reset();
-      void queryClient.invalidateQueries({ queryKey: ["products"] });
       show({
         variant: "success",
         title: "Import completed",

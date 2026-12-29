@@ -30,7 +30,6 @@ export const SalesPage = () => {
     openReportDialog,
     closeReportDialog,
     submitReport,
-    refreshSales,
     refetch,
   } = useSales();
 
@@ -74,7 +73,6 @@ export const SalesPage = () => {
         isReported={
           selectedSaleId !== null && reportedSaleIds.has(selectedSaleId)
         }
-        onSalesUpdated={refreshSales}
       />
 
       <ReportSaleDialog

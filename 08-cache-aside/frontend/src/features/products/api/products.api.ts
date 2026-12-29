@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiMutation } from "@/lib/api";
 import type {
   CreateProduct,
   ImportResult,
@@ -17,13 +17,18 @@ export const getProduct = (id: number) =>
 
 // POST /api/products → 201
 export const createProduct = (data: CreateProduct) =>
-  apiFetch<Product>(RESOURCE, { method: "POST", body: JSON.stringify(data) });
+  apiMutation<Product>(RESOURCE, {
+    method: "POST",
+    body: data,
+    invalidates: [["products"]],
+  });
 
 // PATCH /api/products/{id} → replaces name and items (code is immutable)
 export const updateProduct = (id: number, data: UpdateProduct) =>
-  apiFetch<Product>(`${RESOURCE}/${id}`, {
+  apiMutation<Product>(`${RESOURCE}/${id}`, {
     method: "PATCH",
-    body: JSON.stringify(data),
+    body: data,
+    invalidates: [["products"]],
   });
 
 // POST /api/products with { values } → 200 with the counts of the whole
@@ -32,9 +37,10 @@ export const updateProduct = (id: number, data: UpdateProduct) =>
 // and writes everything in a single transaction (all or nothing). Stock is
 // never sent: it is read-only and computed by the server.
 export const importProducts = (values: CreateProduct[]) =>
-  apiFetch<ImportResult>(RESOURCE, {
+  apiMutation<ImportResult>(RESOURCE, {
     method: "POST",
-    body: JSON.stringify({ values }),
+    body: { values },
+    invalidates: [["products"]],
   });
 
 // Lookups run in SQL on the backend (?code=, ?name=, ?like=): only the
@@ -63,4 +69,7 @@ export const getProductByLike = (name: string) =>
 
 // DELETE /api/products/{id} → 204
 export const deleteProduct = (id: number) =>
-  apiFetch<void>(`${RESOURCE}/${id}`, { method: "DELETE" });
+  apiMutation<void>(`${RESOURCE}/${id}`, {
+    method: "DELETE",
+    invalidates: [["products"]],
+  });

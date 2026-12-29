@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   createRecipe as createRecipeApi,
   deleteRecipe as deleteRecipeApi,
@@ -11,7 +11,6 @@ import type { Recipe, RecipeInput } from "../types/recipes.types";
 const EMPTY_RECIPES: Recipe[] = [];
 
 const useRecipes = () => {
-  const queryClient = useQueryClient();
   const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ["recipes"],
     queryFn: listRecipes,
@@ -45,11 +44,6 @@ const useRecipes = () => {
     }
   }, [recipes, selectedId]);
 
-  const reload = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: ["recipes"] }),
-    [queryClient],
-  );
-
   const selectRecipe = useCallback((id: number) => {
     setSelectedId(id);
   }, []);
@@ -58,30 +52,18 @@ const useRecipes = () => {
     setSelectedId(null);
   }, []);
 
-  const createRecipe = useCallback(
-    async (input: RecipeInput) => {
-      const recipe = await createRecipeApi(input);
-      await reload();
-      setSelectedId(recipe.id);
-    },
-    [reload],
-  );
+  const createRecipe = useCallback(async (input: RecipeInput) => {
+    const recipe = await createRecipeApi(input);
+    setSelectedId(recipe.id);
+  }, []);
 
-  const updateRecipe = useCallback(
-    async (id: number, input: RecipeInput) => {
-      await updateRecipeApi(id, input);
-      await reload();
-    },
-    [reload],
-  );
+  const updateRecipe = useCallback(async (id: number, input: RecipeInput) => {
+    await updateRecipeApi(id, input);
+  }, []);
 
-  const deleteRecipe = useCallback(
-    async (id: number) => {
-      await deleteRecipeApi(id);
-      await reload();
-    },
-    [reload],
-  );
+  const deleteRecipe = useCallback(async (id: number) => {
+    await deleteRecipeApi(id);
+  }, []);
 
   return {
     recipes,

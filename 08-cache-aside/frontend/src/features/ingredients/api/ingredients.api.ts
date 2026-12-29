@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiMutation } from "@/lib/api";
 import type {
   CreateIngredient,
   Ingredient,
@@ -8,6 +8,15 @@ import type {
 } from "../types/ingredients.types";
 
 const RESOURCE = "/ingredients";
+
+// An ingredient write feeds the ingredient list, the purchase offers, the
+// recipe totals and the cached product price.
+const INGREDIENT_IMPACT = [
+  ["ingredients"],
+  ["inventory"],
+  ["recipes"],
+  ["products"],
+] as const;
 
 // GET /api/ingredients
 export const listIngredients = () => apiFetch<Ingredient[]>(RESOURCE);
@@ -35,27 +44,33 @@ export const getIngredientByLike = (name: string) =>
 
 // POST /api/ingredients → 201
 export const createIngredient = (data: CreateIngredient) =>
-  apiFetch<Ingredient>(RESOURCE, {
+  apiMutation<Ingredient>(RESOURCE, {
     method: "POST",
-    body: JSON.stringify(data),
+    body: data,
+    invalidates: INGREDIENT_IMPACT,
   });
 
 // POST /api/ingredients with { values } → 200 with the counts of the whole
 // batch. Ingredients and their presentations travel in one request; the
 // backend validates the batch and writes it in a single transaction.
 export const importIngredients = (values: IngredientImportItem[]) =>
-  apiFetch<IngredientImportResult>(RESOURCE, {
+  apiMutation<IngredientImportResult>(RESOURCE, {
     method: "POST",
-    body: JSON.stringify({ values }),
+    body: { values },
+    invalidates: INGREDIENT_IMPACT,
   });
 
 // PATCH /api/ingredients/{id} → updates only the fields sent
 export const updateIngredient = (id: number, data: UpdateIngredient) =>
-  apiFetch<Ingredient>(`${RESOURCE}/${id}`, {
+  apiMutation<Ingredient>(`${RESOURCE}/${id}`, {
     method: "PATCH",
-    body: JSON.stringify(data),
+    body: data,
+    invalidates: INGREDIENT_IMPACT,
   });
 
 // DELETE /api/ingredients/{id} → 204
 export const deleteIngredient = (id: number) =>
-  apiFetch<void>(`${RESOURCE}/${id}`, { method: "DELETE" });
+  apiMutation<void>(`${RESOURCE}/${id}`, {
+    method: "DELETE",
+    invalidates: [["ingredients"], ["inventory"], ["recipes"]],
+  });

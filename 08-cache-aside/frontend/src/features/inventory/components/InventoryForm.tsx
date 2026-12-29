@@ -1,5 +1,4 @@
 import { useEffect } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
@@ -41,7 +40,6 @@ const InventoryForm = ({
   defaultIngredientId,
 }: InventoryFormProps) => {
   const { close, show } = useFormDialog();
-  const queryClient = useQueryClient();
   const { ingredients } = useIngredients();
   const { units, isLoading: unitsLoading } = useUnits();
   const isEdit = !!inventory;
@@ -93,15 +91,6 @@ const InventoryForm = ({
       label: `${unit.name} (${unit.abbreviation})`,
     }));
 
-  const invalidateRelated = () => {
-    void queryClient.invalidateQueries({ queryKey: ["inventory"] });
-    void queryClient.invalidateQueries({ queryKey: ["ingredients"] });
-    void queryClient.invalidateQueries({ queryKey: ["recipes"] });
-    // A presentation write can change the cheapest price per base unit, which
-    // both caches (recipe totals and product prices) summarize.
-    void queryClient.invalidateQueries({ queryKey: ["products"] });
-  };
-
   const isDisabled =
     isEdit && Object.keys(form.formState.dirtyFields).length === 0;
 
@@ -142,7 +131,6 @@ const InventoryForm = ({
       }
 
       close();
-      invalidateRelated();
     } catch (err) {
       show({
         variant: "error",

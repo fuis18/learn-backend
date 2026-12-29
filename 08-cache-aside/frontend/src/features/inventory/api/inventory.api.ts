@@ -1,7 +1,16 @@
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiMutation } from "@/lib/api";
 import type { CreateInventory, Inventory } from "../types/inventory.types";
 
 const RESOURCE = "/inventory";
+
+// A presentation write can change the cheapest price per base unit, which
+// reprices ingredients, recipes and products.
+const PRESENTATION_IMPACT = [
+  ["inventory"],
+  ["ingredients"],
+  ["recipes"],
+  ["products"],
+] as const;
 
 // GET /api/inventory
 export const listInventory = () => apiFetch<Inventory[]>(RESOURCE);
@@ -16,15 +25,23 @@ export const getInventory = (id: number) =>
 
 // POST /api/inventory → 201
 export const createInventory = (data: CreateInventory) =>
-  apiFetch<Inventory>(RESOURCE, { method: "POST", body: JSON.stringify(data) });
+  apiMutation<Inventory>(RESOURCE, {
+    method: "POST",
+    body: data,
+    invalidates: PRESENTATION_IMPACT,
+  });
 
 // PATCH /api/inventory/{id} → updates only the fields sent
 export const updateInventory = (id: number, data: Partial<CreateInventory>) =>
-  apiFetch<Inventory>(`${RESOURCE}/${id}`, {
+  apiMutation<Inventory>(`${RESOURCE}/${id}`, {
     method: "PATCH",
-    body: JSON.stringify(data),
+    body: data,
+    invalidates: PRESENTATION_IMPACT,
   });
 
 // DELETE /api/inventory/{id} → 204
 export const deleteInventory = (id: number) =>
-  apiFetch<void>(`${RESOURCE}/${id}`, { method: "DELETE" });
+  apiMutation<void>(`${RESOURCE}/${id}`, {
+    method: "DELETE",
+    invalidates: PRESENTATION_IMPACT,
+  });

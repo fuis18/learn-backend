@@ -4,7 +4,7 @@ import "./index.css";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import ConnectionBanner from "@/components/ConnectionBanner";
 import ErrorBoundary from "@/components/ErrorBoundary";
-import { ApiError } from "@/lib/api";
+import { ApiError, configureInvalidation } from "@/lib/api";
 import Router from "./Router";
 
 const queryClient = new QueryClient({
@@ -22,6 +22,14 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+// The data layer decides WHAT to invalidate after a mutation; this wires
+// HOW it reaches the query cache.
+configureInvalidation((keys) =>
+  Promise.all(
+    keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+  ),
+);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

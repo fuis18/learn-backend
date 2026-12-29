@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiMutation } from "@/lib/api";
 import type {
   Recipe,
   RecipeImportItem,
@@ -20,24 +20,33 @@ export const getRecipe = (id: number) => apiFetch<Recipe>(`${RESOURCE}/${id}`);
 
 // POST /api/recipes → 201
 export const createRecipe = (data: RecipeInput) =>
-  apiFetch<Recipe>(RESOURCE, { method: "POST", body: JSON.stringify(data) });
+  apiMutation<Recipe>(RESOURCE, {
+    method: "POST",
+    body: data,
+    invalidates: [["recipes"]],
+  });
 
 // POST /api/recipes with { values } → 200 with the counts of the whole batch.
 // Recipes and their subrecipe references travel in one request; the backend
 // validates the batch and writes it in a single transaction.
 export const importRecipes = (values: RecipeImportItem[]) =>
-  apiFetch<RecipeImportResult>(RESOURCE, {
+  apiMutation<RecipeImportResult>(RESOURCE, {
     method: "POST",
-    body: JSON.stringify({ values }),
+    body: { values },
+    invalidates: [["recipes"]],
   });
 
 // PUT /api/recipes/{id} → replaces the whole recipe
 export const updateRecipe = (id: number, data: RecipeInput) =>
-  apiFetch<Recipe>(`${RESOURCE}/${id}`, {
+  apiMutation<Recipe>(`${RESOURCE}/${id}`, {
     method: "PUT",
-    body: JSON.stringify(data),
+    body: data,
+    invalidates: [["recipes"]],
   });
 
 // DELETE /api/recipes/{id} → 204
 export const deleteRecipe = (id: number) =>
-  apiFetch<void>(`${RESOURCE}/${id}`, { method: "DELETE" });
+  apiMutation<void>(`${RESOURCE}/${id}`, {
+    method: "DELETE",
+    invalidates: [["recipes"]],
+  });
