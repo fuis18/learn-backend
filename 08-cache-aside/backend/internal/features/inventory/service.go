@@ -46,10 +46,11 @@ func NewService(repo repository) *Service {
 	}
 }
 
-// clear drops both stores of the inventory catalog.
+// clear drops both stores of the inventory catalog. Both are registered
+// under the catalog name, so Invalidate finds them, drops them and counts
+// the invalidation once for the dashboard.
 func (s *Service) clear() {
-	s.lists.Clear()
-	s.items.Clear()
+	cache.Invalidate("inventory")
 }
 
 // List returns the inventory presentations matching f, through the cache.

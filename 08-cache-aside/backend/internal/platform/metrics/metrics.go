@@ -210,6 +210,17 @@ var (
 		Name: "cache_misses_total",
 		Help: "Cache-aside lookups that missed and were served by the database, by catalog.",
 	}, []string{"catalog"})
+
+	// cacheInvalidations counts catalog-wide invalidations triggered by a
+	// write, by catalog. One write drops every store of the catalog (lists
+	// and rows) and is counted once, not once per store, so the series
+	// reads as "how often writes invalidated this catalog" and lines up
+	// with the write rate instead of doubling it. Misses and invalidations
+	// are then two distinguishable reasons a read goes to the database.
+	cacheInvalidations = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "cache_invalidations_total",
+		Help: "Cache catalog invalidations triggered by writes, by catalog.",
+	}, []string{"catalog"})
 )
 
 // CacheHit records one cache-aside lookup served from memory. Called by
@@ -218,6 +229,12 @@ func CacheHit(catalog string) { cacheHits.WithLabelValues(catalog).Inc() }
 
 // CacheMiss records one cache-aside lookup that went to the database.
 func CacheMiss(catalog string) { cacheMisses.WithLabelValues(catalog).Inc() }
+
+// CacheInvalidated records one catalog-wide invalidation. Called by the
+// cache package itself, so every path that drops a catalog is counted.
+func CacheInvalidated(catalog string) {
+	cacheInvalidations.WithLabelValues(catalog).Inc()
+}
 
 // ---- Database pool metrics ----
 

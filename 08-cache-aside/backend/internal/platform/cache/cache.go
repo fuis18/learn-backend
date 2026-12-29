@@ -15,9 +15,14 @@
 // cached lists may contain, and the set of affected list keys (every
 // filter combination) is unknowable. Dropping the whole catalog is correct
 // and cheap at this scale.
+//
+// Every drop goes through Invalidate, which counts it in
+// cache_invalidations_total and logs it, so one can tell a miss (a key
+// nobody wrote yet) from an invalidation (a key a write just made stale).
 package cache
 
 import (
+	"log/slog"
 	"os"
 	"sync"
 	"time"
@@ -139,15 +144,39 @@ func register(catalog string, c clearer) {
 // feeds recipe costs and product prices, a unit multiplier feeds ingredient
 // prices, so the writer drops the dependents too instead of letting them
 // serve values that are stale until their TTL expires.
+//
+// Every catalog that actually has stores is counted once in
+// cache_invalidations_total and logged, so a dashboard or the log stream
+// answers "what did this write drop?" without guessing: a miss is a key
+// nobody wrote yet, an invalidation is a key a write just made stale.
+// Catalogs with no registered store are a silent no-op.
 func Invalidate(catalogs ...string) {
+	type target struct {
+		name   string
+		stores []clearer
+	}
+
 	registryMu.RLock()
-	targets := make([]clearer, 0, len(catalogs))
+	targets := make([]target, 0, len(catalogs))
 	for _, name := range catalogs {
-		targets = append(targets, registry[name]...)
+		stores := registry[name]
+		if len(stores) == 0 {
+			continue
+		}
+		targets = append(targets, target{name: name, stores: stores})
 	}
 	registryMu.RUnlock()
 
-	for _, c := range targets {
-		c.Clear()
+	for _, t := range targets {
+		for _, c := range t.stores {
+			c.Clear()
+		}
+		// Counted per catalog, not per store: the lists and rows stores of
+		// one catalog are a single logical invalidation.
+		metrics.CacheInvalidated(t.name)
+		slog.Info("cache invalidated",
+			slog.String("catalog", t.name),
+			slog.Int("stores", len(t.stores)),
+		)
 	}
 }

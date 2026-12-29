@@ -39,22 +39,32 @@ func NewService(repo *Repository) *Service {
 	}
 }
 
-// clear drops both stores of the product catalog.
+// clear drops both stores of the product catalog. Both are registered
+// under the catalog name, so Invalidate finds them, drops them and counts
+// the invalidation once for the dashboard.
 func (s *Service) clear() {
-	s.lists.Clear()
-	s.items.Clear()
+	cache.Invalidate("product")
 }
 
 // List returns the products matching f. Code is validated here (not in the
 // repository) because "barcodes are digits only" is a domain rule, not a SQL
-// concern. Validation runs before the cache lookup, so an invalid filter
-// fails the same whether or not the entry would have hit. The filter is
-// part of the cache key, so each combination has its entry.
+// concern. Validation runs before any query, so an invalid filter fails the
+// same whether or not it would have hit the cache.
+//
+// Only the unfiltered listing goes through the cache. The lookups the
+// registry types (?code= ?name= ?like=) build a fresh key per keystroke or
+// scan: an entry that is written and never read again, so caching it only
+// pollutes the store and drags the hit ratio down. They are point reads on
+// indexed columns, cheap enough to always run.
 func (s *Service) List(ctx context.Context, f ListFilter) ([]Product, error) {
 	if f.Code != "" && !digitsOnly.MatchString(f.Code) {
 		return nil, apperr.Invalid("code must contain only digits")
 	}
-	key := fmt.Sprintf("list:%q|%q|%q", f.Code, f.Name, f.Like)
+	if f.Code != "" || f.Name != "" || f.Like != "" {
+		return s.repo.List(ctx, f)
+	}
+	// No filter: one stable key holds the whole catalog.
+	const key = "list:"
 	if products, ok := s.lists.Get(key); ok {
 		return products, nil
 	}
