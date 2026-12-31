@@ -34,7 +34,11 @@ const RequireAuth = () => {
     );
   }
 
-  if (isError) {
+  // Only when the session is unknown: a failed refetch keeps the cached
+  // user, and the API stays the authority (every call still answers 401
+  // when the session is really gone, which clears the cache and redirects),
+  // so a server hiccup must not lock a logged-in user out of the app.
+  if (isError && data === undefined) {
     return (
       <ErrorState
         title="We couldn't verify your session"

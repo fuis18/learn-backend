@@ -13,6 +13,13 @@ describe("getErrorMessage", () => {
     expect(getErrorMessage(ApiError.network())).toBe(ERROR_MESSAGES.network);
   });
 
+  it("maps an offline fast-fail to the offline message", () => {
+    const offline = new ApiError("You're offline.", 0, "offline");
+    expect(getErrorMessage(offline)).toBe(ERROR_MESSAGES.offline);
+    // It is not a network attempt: the request never left the page.
+    expect(isNetworkError(offline)).toBe(false);
+  });
+
   it("maps 5xx to a server message", () => {
     expect(getErrorMessage(new ApiError("internal server error", 500))).toBe(
       ERROR_MESSAGES.server,

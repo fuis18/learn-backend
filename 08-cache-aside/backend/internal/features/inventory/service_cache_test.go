@@ -106,6 +106,31 @@ func TestListIsServedFromCacheAfterFirstRead(t *testing.T) {
 	}
 }
 
+// The ingredientId filter is part of the cache key: two accordions asking
+// for different ingredients must not share one entry.
+func TestListCachesEachIngredientFilterSeparately(t *testing.T) {
+	repo := newCacheRepo()
+	svc := NewService(repo)
+	ctx := context.Background()
+
+	if _, err := svc.List(ctx, ListFilter{IngredientID: 1}); err != nil {
+		t.Fatalf("first List: %v", err)
+	}
+	if _, err := svc.List(ctx, ListFilter{IngredientID: 1}); err != nil {
+		t.Fatalf("second List: %v", err)
+	}
+	if repo.listCalls != 1 {
+		t.Fatalf("repository List called %d times for the same filter, want 1", repo.listCalls)
+	}
+
+	if _, err := svc.List(ctx, ListFilter{IngredientID: 2}); err != nil {
+		t.Fatalf("List with another ingredient: %v", err)
+	}
+	if repo.listCalls != 2 {
+		t.Fatalf("repository List called %d times, want 2 (a new ingredient is a new entry)", repo.listCalls)
+	}
+}
+
 func TestGetIsServedFromCacheUntilUpdateInvalidates(t *testing.T) {
 	repo := newCacheRepo()
 	svc := NewService(repo)

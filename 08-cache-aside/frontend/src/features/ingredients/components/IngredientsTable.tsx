@@ -1,4 +1,5 @@
 import { Fragment, type MouseEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import {
   Table,
@@ -11,8 +12,8 @@ import {
 import PagTable from "@/components/PaginationTable";
 import ErrorState from "@/components/ErrorState";
 import { getErrorMessage } from "@/lib/errors";
-import InventoryTable from "@/features/inventory/components/InventoryTable";
-import InventoryDialog from "@/features/inventory/components/InventoryDialog";
+import { ingredientInventoryQuery } from "@/features/inventory/hooks/useIngredientInventory";
+import IngredientPresentations from "./IngredientPresentations";
 import type { IngredientsTableProps } from "../types/ingredients.types";
 import useIngredientsTable from "./table/useIngredientsTable";
 
@@ -22,14 +23,16 @@ const IngredientsTable = ({
   isFetching,
   error,
   onRetry,
-  inventory = [],
-  inventoryLoading,
-  inventoryFetching,
-  inventoryError,
-  onInventoryRetry,
 }: IngredientsTableProps) => {
   const table = useIngredientsTable(data);
   const rows = table.getRowModel().rows;
+  const queryClient = useQueryClient();
+
+  // Passing the pointer over a row starts fetching its presentations before
+  // the click, so the accordion usually opens with the data already there.
+  const prefetchPresentations = (ingredientId: number) => {
+    void queryClient.prefetchQuery(ingredientInventoryQuery(ingredientId));
+  };
 
   // Clicking anywhere on the row toggles the presentations panel, except
   // on the row's own action buttons (Edit / Delete), which must keep their
@@ -119,6 +122,7 @@ const IngredientsTable = ({
               <Fragment key={row.id}>
                 <TableRow
                   onClick={rowClickToggles(row.getToggleExpandedHandler())}
+                  onMouseEnter={() => prefetchPresentations(Number(row.id))}
                   className="cursor-pointer"
                 >
                   {row.getAllCells().map((cell) => (
@@ -137,22 +141,10 @@ const IngredientsTable = ({
                       colSpan={table.getAllLeafColumns().length}
                       className="whitespace-normal p-0"
                     >
-                      <div
-                        id={`ingredient-presentations-${row.id}`}
-                        className="px-4 py-3 animate-in fade-in-0 duration-200 grid grid-cols-[1fr_min-content] gap-4"
-                      >
-                        <InventoryTable
-                          data={inventory.filter(
-                            (item) => item.ingredientId === Number(row.id),
-                          )}
-                          isLoading={inventoryLoading}
-                          isFetching={inventoryFetching}
-                          error={inventoryError}
-                          onRetry={onInventoryRetry}
-                        />
-                        <InventoryDialog
-                          defaultIngredientId={Number(row.id)}
-                          defaultIngredientName={row.original.name}
+                      <div id={`ingredient-presentations-${row.id}`}>
+                        <IngredientPresentations
+                          ingredientId={Number(row.id)}
+                          ingredientName={row.original.name}
                         />
                       </div>
                     </TableCell>

@@ -28,5 +28,10 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src"]
+  "include": ["src"],
+  // src/sw/sw.ts needs the WebWorker lib (ServiceWorkerGlobalScope,
+  // FetchEvent), which cannot coexist with DOM in one program: it is
+  // checked by tsconfig.sw.json instead. Its siblings (routes,
+  // strategies, tests) stay here.
+  "exclude": ["src/sw/sw.ts"]
 }

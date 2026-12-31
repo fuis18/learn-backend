@@ -1,4 +1,5 @@
 import { Fragment, type MouseEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import {
   Table,
@@ -11,6 +12,7 @@ import {
 import PagTable from "@/components/PaginationTable";
 import ErrorState from "@/components/ErrorState";
 import { getErrorMessage } from "@/lib/errors";
+import { supplierInventoryQuery } from "@/features/inventory/hooks/useInventory";
 import type { Supplier } from "../types/suppliers.types";
 import useSuppliersTable from "./table/useSuppliersTable";
 import SupplierOffers from "./SupplierOffers";
@@ -32,6 +34,13 @@ const SuppliersTable = ({
 }: SuppliersTableProps) => {
   const table = useSuppliersTable(data);
   const rows = table.getRowModel().rows;
+  const queryClient = useQueryClient();
+
+  // Passing the pointer over a row starts fetching its offers before the
+  // click, so the accordion usually opens with the data already there.
+  const prefetchOffers = (supplierId: number) => {
+    void queryClient.prefetchQuery(supplierInventoryQuery(supplierId));
+  };
 
   // Clicking anywhere on the row toggling the offers panel, except
   // on the row's own action buttons (View / Edit / Delete), which must
@@ -120,6 +129,7 @@ const SuppliersTable = ({
               <Fragment key={row.id}>
                 <TableRow
                   onClick={rowClickToggles(row.getToggleExpandedHandler())}
+                  onMouseEnter={() => prefetchOffers(Number(row.id))}
                   className="cursor-pointer"
                 >
                   {row.getAllCells().map((cell) => (

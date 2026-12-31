@@ -1,4 +1,9 @@
-import { readWorkbookSheets, parseCsv, type RawRow } from "@/lib/importFile";
+import {
+  normalizeName,
+  parseCsv,
+  readWorkbookSheets,
+  type RawRow,
+} from "@/lib/importFile";
 
 export interface RecipeImportRows {
   recipes: RawRow[];
@@ -6,25 +11,60 @@ export interface RecipeImportRows {
   ingredients: RawRow[];
 }
 
-const RECIPE_SHEETS = ["recipes", "recipe"];
-const STEP_SHEETS = ["steps", "recipe_steps", "recipesteps"];
-const INGREDIENT_SHEETS = [
-  "ingredients",
-  "recipe_ingredients",
-  "recipeingredients",
-];
+export type RecipeCategory = keyof RecipeImportRows;
 
-const normalize = (name: string) =>
-  name.trim().toLowerCase().replace(/\s+/g, "");
+const RECIPE_SHEET_ALIASES: Record<RecipeCategory, string[]> = {
+  recipes: ["recipes", "recipe"],
+  steps: ["steps", "recipe_steps", "recipesteps"],
+  ingredients: [
+    "ingredients",
+    "recipe_ingredients",
+    "recipeingredients",
+  ],
+};
 
-function pickSheet(
+/**
+ * Picks one recipe table from an already-read workbook, by category. Sheet
+ * names are matched case and space insensitively, so hand-made workbooks
+ * work too.
+ */
+export function pickRecipeSheet(
   sheets: Record<string, RawRow[]>,
-  candidates: string[],
+  category: RecipeCategory,
 ): RawRow[] | undefined {
+  const candidates = RECIPE_SHEET_ALIASES[category].map(normalizeName);
   const entry = Object.entries(sheets).find(([name]) =>
-    candidates.includes(normalize(name)),
+    candidates.includes(normalizeName(name)),
   );
   return entry?.[1];
+}
+
+/** Reads one recipe table from a workbook, failing when the sheet is missing. */
+export function parseRecipeSheet(
+  sheets: Record<string, RawRow[]>,
+  category: RecipeCategory,
+): RawRow[] {
+  const rows = pickRecipeSheet(sheets, category);
+  if (!rows) {
+    throw new Error(
+      `The workbook must contain a ${category} sheet (Recipes / Steps / Ingredients).`,
+    );
+  }
+  return rows;
+}
+
+/** Reads a single category sheet from an Excel workbook file. */
+export async function parseRecipeCategorySheet(
+  file: File,
+  category: RecipeCategory,
+): Promise<RawRow[]> {
+  const sheets = await readWorkbookSheets(file);
+  return parseRecipeSheet(sheets, category);
+}
+
+/** Reads one recipe category CSV file (recipes, steps or ingredients). */
+export async function parseRecipeCategoryCsv(file: File): Promise<RawRow[]> {
+  return parseCsv(file);
 }
 
 /**
@@ -37,9 +77,9 @@ export async function parseRecipesWorkbook(
 ): Promise<RecipeImportRows> {
   const sheets = await readWorkbookSheets(file);
 
-  const recipes = pickSheet(sheets, RECIPE_SHEETS);
-  const steps = pickSheet(sheets, STEP_SHEETS);
-  const ingredients = pickSheet(sheets, INGREDIENT_SHEETS);
+  const recipes = pickRecipeSheet(sheets, "recipes");
+  const steps = pickRecipeSheet(sheets, "steps");
+  const ingredients = pickRecipeSheet(sheets, "ingredients");
 
   if (!recipes || !steps || !ingredients) {
     throw new Error(

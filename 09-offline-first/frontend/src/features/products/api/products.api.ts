@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiMutation } from "@/lib/api";
 import type {
   CreateProduct,
   ImportResult,
@@ -27,17 +27,19 @@ export function createProduct(
 export function createProduct(
   data: CreateProduct | CreateProduct[],
 ): Promise<Product | ImportResult> {
-  return apiFetch<Product | ImportResult>(RESOURCE, {
+  return apiMutation<Product | ImportResult>(RESOURCE, {
     method: "POST",
-    body: JSON.stringify(Array.isArray(data) ? { values: data } : data),
+    body: Array.isArray(data) ? { values: data } : data,
+    invalidates: [["products"]],
   });
 }
 
 // PATCH /api/products/{id} → replaces name and items (code is immutable)
 export const updateProduct = (id: number, data: UpdateProduct) =>
-  apiFetch<Product>(`${RESOURCE}/${id}`, {
+  apiMutation<Product>(`${RESOURCE}/${id}`, {
     method: "PATCH",
-    body: JSON.stringify(data),
+    body: data,
+    invalidates: [["products"]],
   });
 
 // Lookups run in SQL on the backend (?code=, ?name=, ?like=): only the
@@ -66,4 +68,7 @@ export const getProductByLike = (name: string) =>
 
 // DELETE /api/products/{id} → 204
 export const deleteProduct = (id: number) =>
-  apiFetch<void>(`${RESOURCE}/${id}`, { method: "DELETE" });
+  apiMutation<void>(`${RESOURCE}/${id}`, {
+    method: "DELETE",
+    invalidates: [["products"]],
+  });

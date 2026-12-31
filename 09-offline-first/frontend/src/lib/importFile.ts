@@ -7,6 +7,11 @@ export type RawRow = Record<string, string>;
 
 export const ACCEPTED_EXTENSIONS = [".csv", ".xlsx", ".xls"];
 
+/** Lowercases and strips whitespace so file and sheet names match loosely. */
+export function normalizeName(name: string): string {
+  return name.trim().toLowerCase().replace(/\s+/g, "");
+}
+
 export function getFileExtension(name: string): string {
   // Defensive: a file input can hand us something that is not a File (a
   // stringified value), and a crash here would take the dialog down.

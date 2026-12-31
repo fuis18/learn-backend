@@ -1,5 +1,6 @@
 import { StrictMode } from "react";
-import { screen, within } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/utils";
@@ -26,6 +27,7 @@ vi.mock("../api/ingredients.api", () => ({
 vi.mock("@/features/inventory/api/inventory.api", () => ({
   listInventory: vi.fn(),
   listInventoryBySupplier: vi.fn(),
+  listInventoryByIngredient: vi.fn(),
   getInventoryByLike: vi.fn(),
   getInventory: vi.fn(),
   createInventory: vi.fn(),
@@ -130,11 +132,21 @@ const offers: Inventory[] = [
   },
 ];
 
+// gcTime stays positive so the inert hover prefetch survives until the row
+// opens (StrictMode unmounts the panel right after its first mount).
 const renderPage = () =>
   renderWithProviders(
     <StrictMode>
       <IngredientsPage />
     </StrictMode>,
+    {
+      queryClient: new QueryClient({
+        defaultOptions: {
+          queries: { retry: false, gcTime: 5 * 60_000 },
+          mutations: { retry: false },
+        },
+      }),
+    },
   );
 
 beforeEach(() => {
@@ -142,8 +154,12 @@ beforeEach(() => {
   vi.mocked(ingredientsApi.listIngredients).mockResolvedValue(
     structuredClone([flour, milk]),
   );
-  vi.mocked(inventoryApi.listInventory).mockResolvedValue(
-    structuredClone(offers),
+  vi.mocked(inventoryApi.listInventory).mockResolvedValue([]);
+  vi.mocked(inventoryApi.listInventoryByIngredient).mockImplementation(
+    async (ingredientId) =>
+      structuredClone(
+        offers.filter((item) => item.ingredientId === ingredientId),
+      ),
   );
   // StockQuoteSection (inside AddStockDialog) debounces a quote call and
   // chains .then on whatever this mock returns: without a value the timer
@@ -196,8 +212,14 @@ describe("IngredientsPage", () => {
 
     const panel = screen.getByTestId("ingredient-offers-row");
 
+    // The panel fetches only this ingredient's offers.
+    expect(inventoryApi.listInventoryByIngredient).toHaveBeenCalledWith(
+      flour.id,
+    );
+    expect(inventoryApi.listInventory).not.toHaveBeenCalled();
+
     // Both flour packages are inside…
-    expect(within(panel).getByText("1000 g")).toBeInTheDocument();
+    expect(await within(panel).findByText("1000 g")).toBeInTheDocument();
     expect(within(panel).getByText("5 kg")).toBeInTheDocument();
     expect(within(panel).getByText("$2.00")).toBeInTheDocument();
     expect(within(panel).getByText("$15.00")).toBeInTheDocument();
@@ -205,6 +227,32 @@ describe("IngredientsPage", () => {
     expect(within(panel).queryByText("1000 ml")).not.toBeInTheDocument();
 
     expect(within(panel).getByRole("button", { name: "+ Add" })).toBeInTheDocument();
+  });
+
+  it("loads only ingredients until a row is hovered or opened", async () => {
+    const browser = userEvent.setup();
+    renderPage();
+
+    await screen.findByText("All-purpose flour");
+
+    // Entering the page fetches the ingredients, not the offers catalog.
+    expect(inventoryApi.listInventory).not.toHaveBeenCalled();
+    expect(inventoryApi.listInventoryByIngredient).not.toHaveBeenCalled();
+
+    // Hovering prefetches the row's offers…
+    await browser.hover(screen.getByText("All-purpose flour"));
+    await waitFor(() =>
+      expect(inventoryApi.listInventoryByIngredient).toHaveBeenCalledWith(
+        flour.id,
+      ),
+    );
+
+    // …so opening the accordion reuses them instead of fetching again.
+    await browser.click(screen.getByText("All-purpose flour"));
+
+    const panel = screen.getByTestId("ingredient-offers-row");
+    expect(await within(panel).findByText("1000 g")).toBeInTheDocument();
+    expect(inventoryApi.listInventoryByIngredient).toHaveBeenCalledTimes(1);
   });
 
   it("shows the on-hand stock in the row and the Add stock action in the panel", async () => {

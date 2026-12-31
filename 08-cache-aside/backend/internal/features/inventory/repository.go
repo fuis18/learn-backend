@@ -53,18 +53,27 @@ func NewRepository(pool db.PgxPool) *Repository {
 
 // List returns the inventory presentations matching f, ordered by id. When
 // f.Like is set it returns only the presentations of an ingredient whose
-// name contains it (case-insensitive), capped at searchLimit rows.
+// name contains it (case-insensitive), capped at searchLimit rows. When
+// f.IngredientID is set it returns every presentation of that ingredient.
 func (r *Repository) List(ctx context.Context, f ListFilter) ([]Inventory, error) {
 	query := `SELECT ` + itemColumns + itemFrom
-	args := make([]any, 0, 1)
+	args := make([]any, 0, 2)
+	where := make([]string, 0, 2)
 	limit := ""
 
 	if f.Like != "" {
 		// Escape LIKE wildcards so user input matches literally.
 		escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(f.Like)
 		args = append(args, "%"+escaped+"%")
-		query += fmt.Sprintf(" WHERE ing.name ILIKE $%d", len(args))
+		where = append(where, fmt.Sprintf("ing.name ILIKE $%d", len(args)))
 		limit = fmt.Sprintf(" LIMIT %d", searchLimit)
+	}
+	if f.IngredientID > 0 {
+		args = append(args, f.IngredientID)
+		where = append(where, fmt.Sprintf("i.ingredient_id = $%d", len(args)))
+	}
+	if len(where) > 0 {
+		query += " WHERE " + strings.Join(where, " AND ")
 	}
 	query += ` ORDER BY i.id` + limit
 

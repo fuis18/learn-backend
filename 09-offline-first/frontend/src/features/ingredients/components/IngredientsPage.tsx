@@ -1,18 +1,13 @@
 import IngredientsTable from "./IngredientsTable";
 import IngredientsOptions from "./IngredientsOptions";
 import useIngredients from "../hooks/useIngredients";
-import { useInventory } from "@/features/inventory";
 
+// The page loads only the ingredients. Each accordion fetches its own offers
+// when it opens (and prefetches them on row hover), so the offers catalog no
+// longer travels with the page.
 const IngredientsPage = () => {
   const { ingredients, isLoading, isFetching, error, refetch } =
     useIngredients();
-  const {
-    inventory,
-    isLoading: inventoryLoading,
-    isFetching: inventoryFetching,
-    error: inventoryError,
-    refetch: inventoryRefetch,
-  } = useInventory();
 
   return (
     <main className="container-options">
@@ -23,11 +18,6 @@ const IngredientsPage = () => {
           isFetching={isFetching}
           error={error}
           onRetry={() => void refetch()}
-          inventory={inventory}
-          inventoryLoading={inventoryLoading}
-          inventoryFetching={inventoryFetching}
-          inventoryError={inventoryError}
-          onInventoryRetry={() => void inventoryRefetch()}
         />
       </div>
       <IngredientsOptions />

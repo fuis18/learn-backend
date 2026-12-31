@@ -19,6 +19,10 @@ export const listInventory = () => apiFetch<Inventory[]>(RESOURCE);
 export const getInventoryByLike = (name: string) =>
   apiFetch<Inventory[]>(`${RESOURCE}?like=${encodeURIComponent(name)}`);
 
+// GET /api/inventory?ingredientId=7 → the presentations of one ingredient
+export const listInventoryByIngredient = (ingredientId: number) =>
+  apiFetch<Inventory[]>(`${RESOURCE}?ingredientId=${ingredientId}`);
+
 // GET /api/inventory/{id}
 export const getInventory = (id: number) =>
   apiFetch<Inventory>(`${RESOURCE}/${id}`);

@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiMutation } from "@/lib/api";
 import type { LoginInput, RegisterInput, User } from "../types/auth.types";
 
 const RESOURCE = "/auth";
@@ -12,21 +12,21 @@ export interface AuthResponse {
 
 // POST /api/auth/register → 201 + refresh cookie + access token in body
 export const registerUser = (data: RegisterInput) =>
-  apiFetch<AuthResponse>(`${RESOURCE}/register`, {
+  apiMutation<AuthResponse>(`${RESOURCE}/register`, {
     method: "POST",
-    body: JSON.stringify(data),
+    body: data,
   });
 
 // POST /api/auth/login → 200 + refresh cookie + access token in body
 export const loginUser = (data: LoginInput) =>
-  apiFetch<AuthResponse>(`${RESOURCE}/login`, {
+  apiMutation<AuthResponse>(`${RESOURCE}/login`, {
     method: "POST",
-    body: JSON.stringify(data),
+    body: data,
   });
 
 // POST /api/auth/logout → 204 (the refresh cookie is cleared server-side)
 export const logoutUser = () =>
-  apiFetch<void>(`${RESOURCE}/logout`, { method: "POST" });
+  apiMutation<void>(`${RESOURCE}/logout`, { method: "POST" });
 
 // GET /api/auth/me → 200 with the current user, null when there is no
 // session (the bootstrap answers locally instead of firing a 401)

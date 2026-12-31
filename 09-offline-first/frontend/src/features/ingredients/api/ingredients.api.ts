@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiMutation } from "@/lib/api";
 import type {
   CreateIngredient,
   Ingredient,
@@ -9,6 +9,15 @@ import type {
 } from "../types/ingredients.types";
 
 const RESOURCE = "/ingredients";
+
+// An ingredient write feeds the ingredient list, the purchase offers, the
+// recipe totals and the cached product price.
+const INGREDIENT_IMPACT = [
+  ["ingredients"],
+  ["inventory"],
+  ["recipes"],
+  ["products"],
+] as const;
 
 // GET /api/ingredients
 export const listIngredients = () => apiFetch<Ingredient[]>(RESOURCE);
@@ -45,29 +54,35 @@ export function createIngredient(
 export function createIngredient(
   data: CreateIngredient | IngredientImportItem[],
 ): Promise<Ingredient | IngredientImportResult> {
-  return apiFetch<Ingredient | IngredientImportResult>(RESOURCE, {
+  return apiMutation<Ingredient | IngredientImportResult>(RESOURCE, {
     method: "POST",
-    body: JSON.stringify(Array.isArray(data) ? { values: data } : data),
+    body: Array.isArray(data) ? { values: data } : data,
+    invalidates: INGREDIENT_IMPACT,
   });
 }
 
 // PATCH /api/ingredients/{id} → updates only the fields sent
 export const updateIngredient = (id: number, data: UpdateIngredient) =>
-  apiFetch<Ingredient>(`${RESOURCE}/${id}`, {
+  apiMutation<Ingredient>(`${RESOURCE}/${id}`, {
     method: "PATCH",
-    body: JSON.stringify(data),
+    body: data,
+    invalidates: INGREDIENT_IMPACT,
   });
 
 // DELETE /api/ingredients/{id} → 204
 export const deleteIngredient = (id: number) =>
-  apiFetch<void>(`${RESOURCE}/${id}`, { method: "DELETE" });
+  apiMutation<void>(`${RESOURCE}/${id}`, {
+    method: "DELETE",
+    invalidates: [["ingredients"], ["inventory"], ["recipes"]],
+  });
 
 // POST /api/ingredients/{id}/stock → 200 with the ingredient after the
 // addition. The quantity is measured in unitId (the ingredient's own unit
 // when absent) and converted to it before being summed, so 2 kg on a
 // gram-measured ingredient becomes +2000.
 export const addIngredientStock = (id: number, data: StockInput) =>
-  apiFetch<Ingredient>(`${RESOURCE}/${id}/stock`, {
+  apiMutation<Ingredient>(`${RESOURCE}/${id}/stock`, {
     method: "POST",
-    body: JSON.stringify(data),
+    body: data,
+    invalidates: [["ingredients"]],
   });

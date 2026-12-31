@@ -6,6 +6,7 @@ import {
 } from "@tanstack/react-query";
 
 import { ApiError } from "@/lib/api";
+import { clearApiDataCache } from "@/lib/offlineCache";
 import { markNoSession, markSessionAlive } from "@/lib/session";
 import {
   getCurrentUser,
@@ -22,6 +23,10 @@ export const AUTH_ME_KEY = ["auth", "me"] as const;
 function clearBusinessQueries(queryClient: QueryClient) {
   queryClient.removeQueries({ queryKey: ["products"] });
   queryClient.removeQueries({ queryKey: ["sales"] });
+  // The Service Worker's saved GET answers are keyed by URL only, not by
+  // user: they belong to the session that fetched them and must go with
+  // the query cache on every login, logout and register.
+  void clearApiDataCache();
 }
 
 /**
@@ -36,6 +41,10 @@ function clearBusinessQueries(queryClient: QueryClient) {
  *
  * A null result therefore means "not logged in", never an error.
  * Any other failure is propagated so the guard can show a retry screen.
+ * Exception: a 401 flagged `unverified` (it arrived after a refresh
+ * that never reached the server) is propagated too — the session state
+ * is unknown, and answering null would bounce a possibly-logged-in user
+ * to /login instead of offering the retry.
  */
 export function useMe() {
   return useQuery<User | null>({
@@ -44,7 +53,11 @@ export function useMe() {
       try {
         return await getCurrentUser();
       } catch (err) {
-        if (err instanceof ApiError && err.status === 401) {
+        if (
+          err instanceof ApiError &&
+          err.status === 401 &&
+          !err.unverified
+        ) {
           return null;
         }
         throw err;

@@ -92,6 +92,23 @@ describe("useMe", () => {
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.data).toBeUndefined();
   });
+
+  // After a bootstrap refresh that could not reach the server, a 401
+  // means "could not verify", not "logged out": converting it into a
+  // null session would bounce a possibly-logged-in user to /login. The
+  // error must reach the guard, which shows its retry screen.
+  it("keeps an unverified 401 as an error so the guard can retry", async () => {
+    mocked.getCurrentUser.mockRejectedValue(
+      new ApiError("unauthorized", 401, "http", true),
+    );
+    const { wrapper } = setup();
+
+    const { result } = renderHook(() => useMe(), { wrapper });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.data).toBeUndefined();
+    expect(isKnownLoggedOut()).toBe(false);
+  });
 });
 
 describe("auth mutations", () => {

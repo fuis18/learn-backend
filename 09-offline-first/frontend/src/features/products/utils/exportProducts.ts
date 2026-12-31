@@ -1,4 +1,8 @@
-import { saveFileAs } from "@/lib/saveFile";
+import {
+  saveDatasetsAsCsv,
+  saveDatasetsAsExcel,
+  type ExportDataset,
+} from "@/lib/exportDataset";
 import { listProducts } from "../api/products.api";
 
 type Product = Awaited<ReturnType<typeof listProducts>>[number];
@@ -36,57 +40,29 @@ const toItemRows = (product: Product) =>
     line_total: item.lineTotal,
   }));
 
+/** Builds the two product datasets (Products, ProductItems). */
+export async function buildProductsDatasets(): Promise<ExportDataset[]> {
+  const products = await listProducts();
+  return [
+    {
+      sheetName: "Products",
+      fileName: "products.csv",
+      columns: [...PRODUCT_COLUMNS],
+      rows: products.map(toProductRow),
+    },
+    {
+      sheetName: "ProductItems",
+      fileName: "products_items.csv",
+      columns: [...ITEM_COLUMNS],
+      rows: products.flatMap(toItemRows),
+    },
+  ];
+}
+
 export async function exportProductsCsv(): Promise<string | null> {
-  const [products, { default: Papa }] = await Promise.all([
-    listProducts(),
-    import("papaparse"),
-  ]);
-
-  const productsCsv = Papa.unparse(products.map(toProductRow), {
-    columns: [...PRODUCT_COLUMNS],
-  });
-  const itemsCsv = Papa.unparse(products.flatMap(toItemRows), {
-    columns: [...ITEM_COLUMNS],
-  });
-
-  const csvFilter = [{ name: "CSV", extensions: ["csv"] }];
-
-  const name1 = await saveFileAs({
-    defaultName: "products.csv",
-    filters: csvFilter,
-    content: new TextEncoder().encode(productsCsv),
-  });
-
-  const name2 = await saveFileAs({
-    defaultName: "products_items.csv",
-    filters: csvFilter,
-    content: new TextEncoder().encode(itemsCsv),
-  });
-
-  const saved = [name1, name2].filter(Boolean);
-  return saved.length ? saved.join(" + ") : null;
+  return saveDatasetsAsCsv(await buildProductsDatasets());
 }
 
 export async function exportProductsExcel(): Promise<string | null> {
-  const [products, XLSX] = await Promise.all([listProducts(), import("xlsx")]);
-
-  const workbook = XLSX.utils.book_new();
-
-  const productsSheet = XLSX.utils.json_to_sheet(products.map(toProductRow), {
-    header: [...PRODUCT_COLUMNS],
-  });
-  XLSX.utils.book_append_sheet(workbook, productsSheet, "Products");
-
-  const itemsSheet = XLSX.utils.json_to_sheet(products.flatMap(toItemRows), {
-    header: [...ITEM_COLUMNS],
-  });
-  XLSX.utils.book_append_sheet(workbook, itemsSheet, "ProductItems");
-
-  const buffer = XLSX.write(workbook, { bookType: "xlsx", type: "array" });
-
-  return saveFileAs({
-    defaultName: "products.xlsx",
-    filters: [{ name: "Excel", extensions: ["xlsx"] }],
-    content: new Uint8Array(buffer),
-  });
+  return saveDatasetsAsExcel(await buildProductsDatasets(), "products.xlsx");
 }

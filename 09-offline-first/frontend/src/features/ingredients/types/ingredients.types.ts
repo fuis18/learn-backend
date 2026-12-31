@@ -1,6 +1,5 @@
 import { z } from "zod";
 import type { Unit } from "@/features/units";
-import type { Inventory } from "@/features/inventory";
 
 /* ---------- Entity ---------- */
 /** The ingredient is the canonical item recipes and products point to. It
@@ -64,13 +63,6 @@ export interface IngredientsTableProps {
   isFetching?: boolean;
   error?: Error | null;
   onRetry?: () => void;
-  /** The purchase offers catalog; each expanded row shows the slice of the
-   *  ingredient it belongs to. */
-  inventory?: Inventory[];
-  inventoryLoading?: boolean;
-  inventoryFetching?: boolean;
-  inventoryError?: Error | null;
-  onInventoryRetry?: () => void;
 }
 
 /* ---------- Validation ---------- */

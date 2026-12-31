@@ -74,3 +74,66 @@ func TestImportClearsTheListCache(t *testing.T) {
 		t.Fatalf("List after Import returned %d products, want 2 (Import must drop the cached list)", len(after))
 	}
 }
+
+// The unfiltered listing is the one read worth memoizing: a stable key the
+// products page hits on every mount. Two reads with a single pair of
+// queries queued prove the second one came from memory — had it gone to
+// the database, pgxmock would have no expectation left to answer with.
+func TestTheWholeListIsCached(t *testing.T) {
+	mock := newMock(t)
+	mock.ExpectQuery(sqlList).WillReturnRows(productRows(keyboard))
+	mock.ExpectQuery(sqlItems).WithArgs([]int{1}).
+		WillReturnRows(itemsRows(itemGroup{1, keyboard.Items}))
+
+	h := newTestHandler(mock)
+	for i := 0; i < 2; i++ {
+		var got []Product
+		assertJSON(t, do(h.List, http.MethodGet, "/api/products", "", ""),
+			http.StatusOK, &got)
+		if len(got) != 1 {
+			t.Fatalf("List returned %d products, want 1", len(got))
+		}
+	}
+}
+
+// The registry resolves ?code= ?name= ?like= as the cashier scans or
+// types, so every value is a fresh cache key: written once, never read
+// again. The service must therefore send each lookup straight to the
+// repository. Every case fires the same request twice with both queries
+// queued twice: had the first filled the cache, the second would be served
+// from memory, no query would run and the leftover expectations would be
+// reported by newMock when the test ends.
+func TestLookupFiltersSkipTheListCache(t *testing.T) {
+	cases := []struct {
+		name  string
+		query string
+		sql   string
+		arg   string
+	}{
+		{"code", "/api/products?code=1001", sqlByCode, "1001"},
+		{"name", "/api/products?name=Keyboard", sqlByName, "Keyboard"},
+		{"like", "/api/products?like=key", sqlByLike, "%key%"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mock := newMock(t)
+			for i := 0; i < 2; i++ {
+				mock.ExpectQuery(tc.sql).WithArgs(tc.arg).
+					WillReturnRows(productRows(keyboard))
+				mock.ExpectQuery(sqlItems).WithArgs([]int{1}).
+					WillReturnRows(itemsRows(itemGroup{1, keyboard.Items}))
+			}
+
+			h := newTestHandler(mock)
+			for i := 0; i < 2; i++ {
+				var got []Product
+				assertJSON(t, do(h.List, http.MethodGet, tc.query, "", ""),
+					http.StatusOK, &got)
+				if len(got) != 1 {
+					t.Fatalf("lookup returned %d products, want 1", len(got))
+				}
+			}
+		})
+	}
+}

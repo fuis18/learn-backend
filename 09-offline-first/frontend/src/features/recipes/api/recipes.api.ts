@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiMutation } from "@/lib/api";
 import type {
   Recipe,
   RecipeImportItem,
@@ -28,19 +28,24 @@ export function createRecipe(
 export function createRecipe(
   data: RecipeInput | RecipeImportItem[],
 ): Promise<Recipe | RecipeImportResult> {
-  return apiFetch<Recipe | RecipeImportResult>(RESOURCE, {
+  return apiMutation<Recipe | RecipeImportResult>(RESOURCE, {
     method: "POST",
-    body: JSON.stringify(Array.isArray(data) ? { values: data } : data),
+    body: Array.isArray(data) ? { values: data } : data,
+    invalidates: [["recipes"]],
   });
 }
 
 // PUT /api/recipes/{id} → replaces the whole recipe
 export const updateRecipe = (id: number, data: RecipeInput) =>
-  apiFetch<Recipe>(`${RESOURCE}/${id}`, {
+  apiMutation<Recipe>(`${RESOURCE}/${id}`, {
     method: "PUT",
-    body: JSON.stringify(data),
+    body: data,
+    invalidates: [["recipes"]],
   });
 
 // DELETE /api/recipes/{id} → 204
 export const deleteRecipe = (id: number) =>
-  apiFetch<void>(`${RESOURCE}/${id}`, { method: "DELETE" });
+  apiMutation<void>(`${RESOURCE}/${id}`, {
+    method: "DELETE",
+    invalidates: [["recipes"]],
+  });

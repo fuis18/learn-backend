@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { queryError } from "@/lib/queries";
 import { listUnits } from "../api/units.api";
 import type { Unit } from "../types/units.types";
 
@@ -13,7 +14,8 @@ const useUnits = () => {
   return {
     units: data ?? EMPTY_UNITS,
     isLoading,
-    error,
+    // A failed refetch keeps `data`: show the units, not "Couldn't load".
+    error: queryError(data, error),
   };
 };
 

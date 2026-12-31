@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryError } from "@/lib/queries";
 import { listProducts } from "../api/products.api";
 import type { Product } from "../types/products.types";
 
@@ -22,7 +23,8 @@ const useProducts = () => {
     products: data ?? EMPTY_PRODUCTS,
     isLoading,
     isFetching,
-    error,
+    // A failed refetch keeps `data`: show the rows, not "Couldn't load".
+    error: queryError(data, error),
     // actions
     reloadAll,
     refetch,

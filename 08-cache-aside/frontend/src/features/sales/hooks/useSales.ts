@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { queryError } from "@/lib/queries";
 import { CONFIG } from "@/config";
 import {
   listSales,
@@ -102,7 +103,8 @@ export const useSales = () => {
     reportedSaleIds,
     isLoading,
     isFetching,
-    error: error instanceof Error ? error : null,
+    // A failed refetch keeps `data`: show the rows, not "Couldn't load".
+    error: queryError(data, error instanceof Error ? error : null),
     // pagination
     page,
     setPage,

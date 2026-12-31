@@ -1,4 +1,8 @@
-import { saveFileAs } from "@/lib/saveFile";
+import {
+  saveDatasetsAsCsv,
+  saveDatasetsAsExcel,
+  type ExportDataset,
+} from "@/lib/exportDataset";
 import { listRecipes } from "../api/recipes.api";
 
 type Recipe = Awaited<ReturnType<typeof listRecipes>>[number];
@@ -68,72 +72,35 @@ const toIngredientRows = (recipe: Recipe) =>
     optional: ingredient.optional,
   }));
 
+/** Builds the three recipe datasets (Recipes, Steps, Ingredients). */
+export async function buildRecipesDatasets(): Promise<ExportDataset[]> {
+  const recipes = await listRecipes();
+  return [
+    {
+      sheetName: "Recipes",
+      fileName: "recipes.csv",
+      columns: [...RECIPE_COLUMNS],
+      rows: recipes.map(toRecipeRow),
+    },
+    {
+      sheetName: "Steps",
+      fileName: "recipe_steps.csv",
+      columns: [...STEP_COLUMNS],
+      rows: recipes.flatMap(toStepRows),
+    },
+    {
+      sheetName: "Ingredients",
+      fileName: "recipe_ingredients.csv",
+      columns: [...INGREDIENT_COLUMNS],
+      rows: recipes.flatMap(toIngredientRows),
+    },
+  ];
+}
+
 export async function exportRecipesCsv(): Promise<string | null> {
-  const [recipes, { default: Papa }] = await Promise.all([
-    listRecipes(),
-    import("papaparse"),
-  ]);
-
-  const recipesCsv = Papa.unparse(recipes.map(toRecipeRow), {
-    columns: [...RECIPE_COLUMNS],
-  });
-  const stepsCsv = Papa.unparse(recipes.flatMap(toStepRows), {
-    columns: [...STEP_COLUMNS],
-  });
-  const ingredientsCsv = Papa.unparse(recipes.flatMap(toIngredientRows), {
-    columns: [...INGREDIENT_COLUMNS],
-  });
-
-  const csvFilter = [{ name: "CSV", extensions: ["csv"] }];
-
-  const name1 = await saveFileAs({
-    defaultName: "recipes.csv",
-    filters: csvFilter,
-    content: new TextEncoder().encode(recipesCsv),
-  });
-
-  const name2 = await saveFileAs({
-    defaultName: "recipe_steps.csv",
-    filters: csvFilter,
-    content: new TextEncoder().encode(stepsCsv),
-  });
-
-  const name3 = await saveFileAs({
-    defaultName: "recipe_ingredients.csv",
-    filters: csvFilter,
-    content: new TextEncoder().encode(ingredientsCsv),
-  });
-
-  const saved = [name1, name2, name3].filter(Boolean);
-  return saved.length ? saved.join(" + ") : null;
+  return saveDatasetsAsCsv(await buildRecipesDatasets());
 }
 
 export async function exportRecipesExcel(): Promise<string | null> {
-  const [recipes, XLSX] = await Promise.all([listRecipes(), import("xlsx")]);
-
-  const workbook = XLSX.utils.book_new();
-
-  const recipesSheet = XLSX.utils.json_to_sheet(recipes.map(toRecipeRow), {
-    header: [...RECIPE_COLUMNS],
-  });
-  XLSX.utils.book_append_sheet(workbook, recipesSheet, "Recipes");
-
-  const stepsSheet = XLSX.utils.json_to_sheet(recipes.flatMap(toStepRows), {
-    header: [...STEP_COLUMNS],
-  });
-  XLSX.utils.book_append_sheet(workbook, stepsSheet, "Steps");
-
-  const ingredientsSheet = XLSX.utils.json_to_sheet(
-    recipes.flatMap(toIngredientRows),
-    { header: [...INGREDIENT_COLUMNS] },
-  );
-  XLSX.utils.book_append_sheet(workbook, ingredientsSheet, "Ingredients");
-
-  const buffer = XLSX.write(workbook, { bookType: "xlsx", type: "array" });
-
-  return saveFileAs({
-    defaultName: "recipes.xlsx",
-    filters: [{ name: "Excel", extensions: ["xlsx"] }],
-    content: new Uint8Array(buffer),
-  });
+  return saveDatasetsAsExcel(await buildRecipesDatasets(), "recipes.xlsx");
 }

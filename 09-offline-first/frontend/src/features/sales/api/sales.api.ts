@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/api";
+import { apiFetch, apiMutation } from "@/lib/api";
 
 import type {
   CreateSale,
@@ -82,8 +82,13 @@ export const getSaleItems = (saleId: number) =>
   apiFetch<SaleItem[]>(`${RESOURCE}/${saleId}/items`);
 
 // POST /api/sales → 201 (backend recomputes the total from the items)
+// The sale spends product stock, so the cached products must refetch.
 export const createSale = (data: CreateSale) =>
-  apiFetch<Sale>(RESOURCE, { method: "POST", body: JSON.stringify(data) });
+  apiMutation<Sale>(RESOURCE, {
+    method: "POST",
+    body: data,
+    invalidates: [["products"]],
+  });
 
 // GET /api/sales/export → sales + items for the current filter (one request)
 export const exportSales = (date?: SalesDateFilter) => {
@@ -95,7 +100,8 @@ export const exportSales = (date?: SalesDateFilter) => {
 
 // POST /api/sales/{id}/report → 201 (reason required, 409 if already reported)
 export const createSaleReport = (saleId: number, reason: string) =>
-  apiFetch<SaleReport>(`${RESOURCE}/${saleId}/report`, {
+  apiMutation<SaleReport>(`${RESOURCE}/${saleId}/report`, {
     method: "POST",
-    body: JSON.stringify({ reason }),
+    body: { reason },
+    invalidates: [["sales"]],
   });

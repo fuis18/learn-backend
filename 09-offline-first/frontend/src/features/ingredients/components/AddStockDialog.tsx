@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQueryClient } from "@tanstack/react-query";
 
 import { Button } from "@/components/ui/button";
 import FormDialog, { useFormDialog } from "@/components/FormDialog";
@@ -65,7 +64,6 @@ interface StockFormProps {
 
 const StockForm = ({ ingredient }: StockFormProps) => {
   const { close, show } = useFormDialog();
-  const queryClient = useQueryClient();
   const { units } = useUnits();
 
   const [loading, setLoading] = useState(false);
@@ -91,10 +89,6 @@ const StockForm = ({ ingredient }: StockFormProps) => {
   const quantity = form.watch("quantity");
   const unitId = form.watch("unitId");
   const selectedUnit = units.find((unit) => unit.id === Number(unitId));
-
-  const invalidate = () => {
-    void queryClient.invalidateQueries({ queryKey: ["ingredients"] });
-  };
 
   const onSubmit = async (data: StockFormValues) => {
     const parsed = stockSchema.parse(data);
@@ -125,7 +119,6 @@ const StockForm = ({ ingredient }: StockFormProps) => {
       }
 
       close();
-      invalidate();
     } catch (err) {
       show({
         variant: "error",

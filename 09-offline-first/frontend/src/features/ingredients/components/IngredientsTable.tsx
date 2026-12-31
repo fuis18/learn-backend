@@ -1,4 +1,5 @@
 import { Fragment, type MouseEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 import {
   Table,
@@ -11,9 +12,8 @@ import {
 import PagTable from "@/components/PaginationTable";
 import ErrorState from "@/components/ErrorState";
 import { getErrorMessage } from "@/lib/errors";
-import InventoryTable from "@/features/inventory/components/InventoryTable";
-import InventoryDialog from "@/features/inventory/components/InventoryDialog";
-import AddStockDialog from "./AddStockDialog";
+import { ingredientInventoryQuery } from "@/features/inventory/hooks/useIngredientInventory";
+import IngredientPresentations from "./IngredientPresentations";
 import type { IngredientsTableProps } from "../types/ingredients.types";
 import useIngredientsTable from "./table/useIngredientsTable";
 
@@ -23,14 +23,16 @@ const IngredientsTable = ({
   isFetching,
   error,
   onRetry,
-  inventory = [],
-  inventoryLoading,
-  inventoryFetching,
-  inventoryError,
-  onInventoryRetry,
 }: IngredientsTableProps) => {
   const table = useIngredientsTable(data);
   const rows = table.getRowModel().rows;
+  const queryClient = useQueryClient();
+
+  // Passing the pointer over a row starts fetching its offers before the
+  // click, so the accordion usually opens with the data already there.
+  const prefetchOffers = (ingredientId: number) => {
+    void queryClient.prefetchQuery(ingredientInventoryQuery(ingredientId));
+  };
 
   // Clicking anywhere on the row toggles the offers panel, except on the
   // row's own action buttons (Edit / Delete), which must keep their own
@@ -120,6 +122,7 @@ const IngredientsTable = ({
               <Fragment key={row.id}>
                 <TableRow
                   onClick={rowClickToggles(row.getToggleExpandedHandler())}
+                  onMouseEnter={() => prefetchOffers(Number(row.id))}
                   className="cursor-pointer"
                 >
                   {row.getAllCells().map((cell) => (
@@ -138,32 +141,8 @@ const IngredientsTable = ({
                       colSpan={table.getAllLeafColumns().length}
                       className="whitespace-normal p-0"
                     >
-                      <div
-                        id={`ingredient-offers-${row.id}`}
-                        className="px-4 py-3 animate-in fade-in-0 duration-200 flex flex-col gap-3"
-                      >
-                        <div className="grid grid-cols-[1fr_min-content] gap-4">
-                          <InventoryTable
-                            variant="ingredient"
-                            data={inventory.filter(
-                              (item) => item.ingredientId === Number(row.id),
-                            )}
-                            isLoading={inventoryLoading}
-                            isFetching={inventoryFetching}
-                            error={inventoryError}
-                            onRetry={onInventoryRetry}
-                          />
-                          {/* The two actions of the panel: a new offer for
-                              this ingredient (the form already knows which
-                              one) and more stock of it. */}
-                          <div className="flex flex-col gap-2">
-                            <InventoryDialog
-                              defaultIngredientId={Number(row.id)}
-                              defaultIngredientName={row.original.name}
-                            />
-                            <AddStockDialog ingredient={row.original} />
-                          </div>
-                        </div>
+                      <div id={`ingredient-offers-${row.id}`}>
+                        <IngredientPresentations ingredient={row.original} />
                       </div>
                     </TableCell>
                   </TableRow>

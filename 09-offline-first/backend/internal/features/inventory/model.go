@@ -122,13 +122,14 @@ type Quote struct {
 // straight from the query string, the service passes it through and the
 // repository turns it into SQL:
 //
-//	Like != ""       → ingredient name contains "like" (ILIKE, capped at searchLimit rows)
-//	SupplierID != 0  → only the offers of that supplier
+//	Like != ""         → ingredient name contains "like" (ILIKE, capped at searchLimit rows)
+//	SupplierID != 0    → only the offers of that supplier
+//	IngredientID != 0  → only the offers of that ingredient
 //
-// With both empty it returns the whole catalog: the ingredients page lists
-// every offer and filters by ingredient on its own, while the
-// suppliers accordion asks for one supplier at a time.
+// With all empty it returns the whole catalog (the exports and the data
+// backup); each accordion asks for just its row's slice.
 type ListFilter struct {
-	Like       string
-	SupplierID int64
+	Like         string
+	SupplierID   int64
+	IngredientID int
 }

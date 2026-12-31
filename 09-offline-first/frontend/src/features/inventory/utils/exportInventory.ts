@@ -1,4 +1,8 @@
-import { saveFileAs } from "@/lib/saveFile";
+import {
+  saveDatasetsAsCsv,
+  saveDatasetsAsExcel,
+  type ExportDataset,
+} from "@/lib/exportDataset";
 import { listInventory } from "../api/inventory.api";
 
 type Offer = Awaited<ReturnType<typeof listInventory>>[number];
@@ -32,46 +36,30 @@ const toOfferRow = (offer: Offer) => ({
     offer.price / (offer.packageQuantity * offer.unit.baseMultiplier),
 });
 
+/** Builds the inventory dataset (one sheet / one CSV file). */
+export async function buildInventoryDatasets(): Promise<ExportDataset[]> {
+  const offers = await listInventory();
+  return [
+    {
+      sheetName: "Inventory",
+      fileName: "inventory.csv",
+      columns: [...OFFER_COLUMNS],
+      rows: offers.map(toOfferRow),
+    },
+  ];
+}
+
 /**
  * Exports the purchase offers (inventory.csv), the file the inventory
  * import dialog takes back.
  */
 export async function exportInventoryCsv(): Promise<string | null> {
-  const [offers, { default: Papa }] = await Promise.all([
-    listInventory(),
-    import("papaparse"),
-  ]);
-
-  const offersCsv = Papa.unparse(offers.map(toOfferRow), {
-    columns: [...OFFER_COLUMNS],
-  });
-
-  return saveFileAs({
-    defaultName: "inventory.csv",
-    filters: [{ name: "CSV", extensions: ["csv"] }],
-    content: new TextEncoder().encode(offersCsv),
-  });
+  return saveDatasetsAsCsv(await buildInventoryDatasets());
 }
 
 export async function exportInventoryExcel(): Promise<string | null> {
-  const [offers, XLSX] = await Promise.all([
-    listInventory(),
-    import("xlsx"),
-  ]);
-
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(
-    workbook,
-    XLSX.utils.json_to_sheet(offers.map(toOfferRow), {
-      header: [...OFFER_COLUMNS],
-    }),
-    "Inventory",
+  return saveDatasetsAsExcel(
+    await buildInventoryDatasets(),
+    "inventory.xlsx",
   );
-  const buffer = XLSX.write(workbook, { bookType: "xlsx", type: "array" });
-
-  return saveFileAs({
-    defaultName: "inventory.xlsx",
-    filters: [{ name: "Excel", extensions: ["xlsx"] }],
-    content: new Uint8Array(buffer),
-  });
 }

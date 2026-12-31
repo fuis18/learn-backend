@@ -52,16 +52,17 @@ func NewService(repo repository) *Service {
 	}
 }
 
-// clear drops both stores of the inventory catalog.
+// clear drops both stores of the inventory catalog. Both are registered
+// under the catalog name, so Invalidate finds them, drops them and counts
+// the invalidation once for the dashboard.
 func (s *Service) clear() {
-	s.lists.Clear()
-	s.items.Clear()
+	cache.Invalidate("inventory")
 }
 
 // List returns the inventory offers matching f, through the cache.
 // The filter is part of the cache key, so each combination has its entry.
 func (s *Service) List(ctx context.Context, f ListFilter) ([]Inventory, error) {
-	key := fmt.Sprintf("list:%q:%d", f.Like, f.SupplierID)
+	key := fmt.Sprintf("list:%q:%d:%d", f.Like, f.SupplierID, f.IngredientID)
 	if items, ok := s.lists.Get(key); ok {
 		return items, nil
 	}

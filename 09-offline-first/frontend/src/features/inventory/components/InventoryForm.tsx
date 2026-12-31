@@ -1,5 +1,4 @@
 import { useEffect } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
@@ -16,7 +15,7 @@ import {
 import { useFormDialog } from "@/components/FormDialog";
 import { getErrorMessage } from "@/lib/errors";
 import { useIngredients } from "@/features/ingredients";
-import { useSuppliers, SUPPLIERS_KEY } from "@/features/suppliers";
+import { useSuppliers } from "@/features/suppliers";
 import { useUnits } from "@/features/units";
 
 import {
@@ -46,7 +45,6 @@ const InventoryForm = ({
   defaultSupplierId,
 }: InventoryFormProps) => {
   const { close, show } = useFormDialog();
-  const queryClient = useQueryClient();
   const { ingredients } = useIngredients();
   const { data: suppliers } = useSuppliers();
   const { units, isLoading: unitsLoading } = useUnits();
@@ -105,18 +103,6 @@ const InventoryForm = ({
     label: supplier.name,
   }));
 
-  const invalidateRelated = () => {
-    void queryClient.invalidateQueries({ queryKey: ["inventory"] });
-    void queryClient.invalidateQueries({ queryKey: ["ingredients"] });
-    void queryClient.invalidateQueries({ queryKey: ["recipes"] });
-    // An offer write can change the cheapest price per base unit, which
-    // both caches (recipe totals and product prices) summarize.
-    void queryClient.invalidateQueries({ queryKey: ["products"] });
-    // The offer embeds the supplier name and the supplier detail carries
-    // the count of packages it sells.
-    void queryClient.invalidateQueries({ queryKey: SUPPLIERS_KEY });
-  };
-
   const isDisabled =
     isEdit && Object.keys(form.formState.dirtyFields).length === 0;
 
@@ -158,7 +144,6 @@ const InventoryForm = ({
       }
 
       close();
-      invalidateRelated();
     } catch (err) {
       show({
         variant: "error",

@@ -1,11 +1,12 @@
 import { useState } from "react";
-import type { AlertVariant } from "@/components/AlertDialog";
+import type { AlertItem, AlertVariant } from "@/components/AlertDialog";
 
 export interface AlertState {
   open: boolean;
   variant: AlertVariant;
   title: string;
   description?: string;
+  items?: AlertItem[];
 }
 
 const IDLE_ALERT: AlertState = {

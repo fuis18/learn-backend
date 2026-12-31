@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { queryError } from "@/lib/queries";
 import {
   createSupplier,
   deleteSupplier,
@@ -11,11 +12,20 @@ import { SUPPLIERS_KEY } from "./keys";
 import type { Supplier, SupplierInput } from "../types/suppliers.types";
 
 export function useSuppliers() {
-  return useQuery({
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: SUPPLIERS_KEY,
     queryFn: listSuppliers,
     staleTime: 30_000,
   });
+
+  return {
+    data,
+    isLoading,
+    isFetching,
+    // A failed refetch keeps `data`: show the rows, not "Couldn't load".
+    error: queryError(data, error),
+    refetch,
+  };
 }
 
 /** One supplier with its inventory item count (used by the details view).
@@ -44,26 +54,15 @@ export function useCreateSupplier() {
 /** Full edit; the list and the detail entry are refreshed together. The
  * inventory rows are invalidated too because they embed the supplier name. */
 export function useUpdateSupplier() {
-  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: { id: number; input: SupplierInput }) =>
       updateSupplier(id, input),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: SUPPLIERS_KEY });
-      await queryClient.invalidateQueries({ queryKey: ["inventory"] });
-    },
   });
 }
 
 /** Delete; linked inventory rows lose the link on the server. */
 export function useDeleteSupplier() {
-  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => deleteSupplier(id),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: SUPPLIERS_KEY });
-      // Inventory rows re-read to drop the deleted supplier label.
-      await queryClient.invalidateQueries({ queryKey: ["inventory"] });
-    },
   });
 }

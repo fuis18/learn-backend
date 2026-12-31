@@ -1,4 +1,3 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { Controller, useFieldArray, useForm } from "react-hook-form";
 import { useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -44,7 +43,6 @@ interface ProductFormProps {
 
 const ProductForm = ({ product }: ProductFormProps) => {
   const { close, show } = useFormDialog();
-  const queryClient = useQueryClient();
   const isEdit = !!product;
   const { units, isLoading: unitsLoading, error: unitsError } = useUnits();
 
@@ -161,7 +159,6 @@ const ProductForm = ({ product }: ProductFormProps) => {
       }
 
       close();
-      queryClient.invalidateQueries({ queryKey: ["products"] });
     } catch (err) {
       show({
         variant: "error",

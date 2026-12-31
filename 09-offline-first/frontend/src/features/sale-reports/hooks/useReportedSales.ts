@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { queryError } from "@/lib/queries";
 import {
   approveSaleReport,
   cancelSaleReport,
@@ -16,11 +17,20 @@ export const SALE_REPORTS_KEY = ["sale-reports"] as const;
  * status, newest report first.
  */
 export function useReportedSales() {
-  return useQuery({
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: SALE_REPORTS_KEY,
     queryFn: listReportedSales,
     staleTime: 30_000,
   });
+
+  return {
+    data,
+    isLoading,
+    isFetching,
+    // A failed refetch keeps `data`: show the rows, not "Couldn't load".
+    error: queryError(data, error),
+    refetch,
+  };
 }
 
 /**
@@ -28,34 +38,15 @@ export function useReportedSales() {
  * main sales list (reportedIds + total) must refresh too.
  */
 export function useApproveSaleReport() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: approveSaleReport,
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: SALE_REPORTS_KEY }),
-  });
+  return useMutation({ mutationFn: approveSaleReport });
 }
 
 /** Cancelling un-flags the sale: the queue and the main list change. */
 export function useCancelSaleReport() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: cancelSaleReport,
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: SALE_REPORTS_KEY });
-      void queryClient.invalidateQueries({ queryKey: ["sales"] });
-    },
-  });
+  return useMutation({ mutationFn: cancelSaleReport });
 }
 
 /** Deleting removes the sale everywhere: the queue and the main list. */
 export function useDeleteSale() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: deleteSale,
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: SALE_REPORTS_KEY });
-      void queryClient.invalidateQueries({ queryKey: ["sales"] });
-    },
-  });
+  return useMutation({ mutationFn: deleteSale });
 }

@@ -14,7 +14,7 @@ import { Label } from "@/components/ui/label";
 import AlertDialog from "@/components/AlertDialog";
 import { useAlert } from "@/hooks/useAlert";
 import { listUnits } from "@/features/units";
-import type { Inventory } from "@/features/inventory/types/inventory.types";
+import { useInventory } from "@/features/inventory";
 import type {
   Ingredient,
   IngredientImportItem,
@@ -33,8 +33,6 @@ import {
 interface IngredientImportDialogProps {
   trigger?: ReactElement;
   currentData: Ingredient[];
-  /** The presentations catalog, so a presentation already there is skipped. */
-  inventory?: Inventory[];
   onImportSuccess?: () => void;
 }
 
@@ -59,7 +57,6 @@ const FORMAT_OPTIONS: { value: ImportMode; label: string; description: string }[
 const IngredientImportDialog = ({
   trigger,
   currentData,
-  inventory = [],
   onImportSuccess,
 }: IngredientImportDialogProps) => {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -72,6 +69,9 @@ const IngredientImportDialog = ({
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const { alert, show, hide } = useAlert();
+  // The presentations catalog is needed only to skip what is already there:
+  // fetch it when the dialog opens, not with the page.
+  const { inventory } = useInventory({ enabled: open });
 
   const reset = () => {
     setExcelFile(null);

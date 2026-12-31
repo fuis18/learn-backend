@@ -2,16 +2,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   API_REACHABLE_EVENT,
+  API_RESPONSE_EVENT,
   API_UNREACHABLE_EVENT,
   AUTH_UNAUTHORIZED_EVENT,
   apiFetch,
+  apiMutation,
   configureAuth,
+  configureInvalidation,
+  type ApiResponseDetail,
 } from "./api";
 import { isKnownLoggedOut, markNoSession, SESSION_HINT_COOKIE } from "./session";
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  configureInvalidation(() => {});
 });
 
 beforeEach(() => {
@@ -486,5 +491,284 @@ describe("apiFetch", () => {
     await expect(apiFetch("/products")).resolves.toEqual([{ id: 1 }]);
     expect(request).toHaveBeenCalledWith("auth-refresh", expect.any(Function));
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  // --- Offline reload bootstrap (phase 3) -----------------------------
+  // The refresh POST cannot reach the server while offline, but the
+  // session may well be alive: /auth/me goes out anyway and the Service
+  // Worker answers it from the Cache API, so a logged-in user gets their
+  // app back instead of a "couldn't verify your session" screen.
+
+  it("keeps bootstrapping from the cache when the refresh cannot connect", async () => {
+    const unauthorized = vi.fn();
+    const unreachable = vi.fn();
+    window.addEventListener(AUTH_UNAUTHORIZED_EVENT, unauthorized);
+    window.addEventListener(API_UNREACHABLE_EVENT, unreachable);
+
+    const fetchMock = vi
+      .fn()
+      // The refresh never leaves the ground…
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      // …but /auth/me is answered from the SW cache.
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: 7, email: "ada@example.com" }), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            "X-API-Source": "cache",
+          },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(apiFetch("/auth/me")).resolves.toEqual({
+      id: 7,
+      email: "ada@example.com",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/auth/refresh");
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/auth/me");
+    // The session was never declared dead.
+    expect(unauthorized).not.toHaveBeenCalled();
+    expect(isKnownLoggedOut()).toBe(false);
+    // The outage itself is still reported for the banner.
+    expect(unreachable).toHaveBeenCalledTimes(1);
+
+    window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, unauthorized);
+    window.removeEventListener(API_UNREACHABLE_EVENT, unreachable);
+  });
+
+  it("treats a 401 after a failed refresh as unverified, not as a dead session", async () => {
+    const unauthorized = vi.fn();
+    window.addEventListener(AUTH_UNAUTHORIZED_EVENT, unauthorized);
+
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(jsonResponse({ error: "unauthorized" }, 401));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(apiFetch("/auth/me")).rejects.toMatchObject({
+      name: "ApiError",
+      status: 401,
+      unverified: true,
+    });
+    // No redirect signal, no "known logged out" verdict: the guard must
+    // show its retry screen, and the retry decides for real.
+    expect(unauthorized).not.toHaveBeenCalled();
+    expect(isKnownLoggedOut()).toBe(false);
+
+    window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, unauthorized);
+  });
+
+  it("surfaces a network failure when neither refresh nor /auth/me connects", async () => {
+    const unauthorized = vi.fn();
+    window.addEventListener(AUTH_UNAUTHORIZED_EVENT, unauthorized);
+
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(apiFetch("/auth/me")).rejects.toMatchObject({
+      kind: "network",
+      status: 0,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(unauthorized).not.toHaveBeenCalled();
+    expect(isKnownLoggedOut()).toBe(false);
+
+    window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, unauthorized);
+  });
+
+  it("still fails the bootstrap when the refresh answers 5xx", async () => {
+    const unauthorized = vi.fn();
+    const unreachable = vi.fn();
+    window.addEventListener(AUTH_UNAUTHORIZED_EVENT, unauthorized);
+    window.addEventListener(API_UNREACHABLE_EVENT, unreachable);
+
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      jsonResponse({ error: "bad gateway" }, 502),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(apiFetch("/auth/me")).rejects.toMatchObject({
+      kind: "http",
+      status: 502,
+      unverified: false,
+    });
+    // A 5xx is a real answer: /auth/me stays home (current behavior).
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(unreachable).toHaveBeenCalledTimes(1);
+    expect(unauthorized).not.toHaveBeenCalled();
+
+    window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, unauthorized);
+    window.removeEventListener(API_UNREACHABLE_EVENT, unreachable);
+  });
+
+  it("does not claim the API is reachable for an answer served from the cache", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            "X-API-Source": "cache",
+          },
+        }),
+      ),
+    );
+
+    const reachable = vi.fn();
+    window.addEventListener(API_REACHABLE_EVENT, reachable);
+
+    await apiFetch("/products");
+
+    // The Cache API answered, not the network: the /api/health
+    // heartbeat owns the verdict about connectivity.
+    expect(reachable).not.toHaveBeenCalled();
+
+    window.removeEventListener(API_REACHABLE_EVENT, reachable);
+  });
+});
+
+describe("apiFetch response source", () => {
+  it("reports the network as the source by default", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(jsonResponse([{ id: 1 }])),
+    );
+
+    const listener = vi.fn();
+    window.addEventListener(API_RESPONSE_EVENT, listener);
+
+    await apiFetch("/products");
+
+    const detail = (
+      listener.mock.calls[0][0] as CustomEvent<ApiResponseDetail>
+    ).detail;
+    expect(detail).toMatchObject({
+      path: "/products",
+      method: "GET",
+      status: 200,
+      source: "network",
+    });
+
+    window.removeEventListener(API_RESPONSE_EVENT, listener);
+  });
+
+  it("reports cache when the Service Worker marks the answer", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            "X-API-Source": "cache",
+          },
+        }),
+      ),
+    );
+
+    const listener = vi.fn();
+    window.addEventListener(API_RESPONSE_EVENT, listener);
+
+    await apiFetch("/products");
+
+    const detail = (
+      listener.mock.calls[0][0] as CustomEvent<ApiResponseDetail>
+    ).detail;
+    expect(detail.source).toBe("cache");
+
+    window.removeEventListener(API_RESPONSE_EVENT, listener);
+  });
+});
+
+describe("apiMutation", () => {
+  it("invalidates the declared keys after a successful mutation", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(jsonResponse({ id: 1 }, 201));
+    vi.stubGlobal("fetch", fetchMock);
+    const invalidate = vi.fn();
+    configureInvalidation(invalidate);
+
+    await expect(
+      apiMutation("/sales", {
+        method: "POST",
+        body: { total: 10 },
+        invalidates: [["products"], ["sales"]],
+      }),
+    ).resolves.toEqual({ id: 1 });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/sales",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ total: 10 }),
+      }),
+    );
+    expect(invalidate).toHaveBeenCalledWith([["products"], ["sales"]]);
+  });
+
+  it("invalidates nothing when the mutation fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(jsonResponse({ error: "conflict" }, 409)),
+    );
+    const invalidate = vi.fn();
+    configureInvalidation(invalidate);
+
+    await expect(
+      apiMutation("/sales", {
+        method: "POST",
+        body: { total: 10 },
+        invalidates: [["products"]],
+      }),
+    ).rejects.toMatchObject({ status: 409, message: "conflict" });
+
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+
+  it("sends DELETE without a body or Content-Type", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    configureInvalidation(vi.fn());
+
+    await expect(
+      apiMutation<void>("/products/1", {
+        method: "DELETE",
+        invalidates: [["products"]],
+      }),
+    ).resolves.toBeUndefined();
+
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(init.method).toBe("DELETE");
+    expect(init.body).toBeUndefined();
+    expect((init.headers as Record<string, string>)["Content-Type"]).toBeUndefined();
+  });
+
+  // navigator.onLine only negates: when the browser says there is no
+  // network the request is doomed, so the choke point fails it in 0 ms
+  // without touching fetch (and without invalidating anything).
+  it("fails immediately when the browser reports offline", async () => {
+    vi.stubGlobal("navigator", { onLine: false });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const invalidate = vi.fn();
+    configureInvalidation(invalidate);
+
+    await expect(
+      apiMutation("/sales", {
+        method: "POST",
+        body: { total: 10 },
+        invalidates: [["sales"]],
+      }),
+    ).rejects.toMatchObject({ kind: "offline", status: 0 });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(invalidate).not.toHaveBeenCalled();
   });
 });

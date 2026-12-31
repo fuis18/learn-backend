@@ -77,7 +77,10 @@ type ProductUpdate struct {
 //
 // With every field empty it selects the whole list: the products table
 // paginates client-side, so the list is small by design. The registry uses
-// ?like= and ?name= to resolve a product by what the cashier types.
+// ?code=, ?name= and ?like= to resolve a product by what the cashier scans
+// or types; the service sends those lookups straight to the repository
+// instead of caching them (a fresh key per keystroke would be written once
+// and never read again), so only the whole list is cached.
 type ListFilter struct {
 	Code string
 	Name string

@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -9,6 +9,7 @@ import type { Inventory } from "@/features/inventory/types/inventory.types";
 import type { Unit } from "@/features/units";
 import IngredientImportDialog from "./IngredientImportDialog";
 import * as ingredientsApi from "../api/ingredients.api";
+import * as inventoryApi from "@/features/inventory/api/inventory.api";
 import * as unitsApi from "@/features/units/api/units.api";
 
 vi.mock("../api/ingredients.api", () => ({
@@ -24,6 +25,7 @@ vi.mock("../api/ingredients.api", () => ({
 
 vi.mock("@/features/inventory/api/inventory.api", () => ({
   listInventory: vi.fn(),
+  listInventoryByIngredient: vi.fn(),
   getInventory: vi.fn(),
   getInventoryByLike: vi.fn(),
   createInventory: vi.fn(),
@@ -151,15 +153,12 @@ function setInputFile(selector: string, file: File) {
 
 async function renderOpenDialog({
   data = [],
-  inventory = [],
 }: {
   data?: Ingredient[];
-  inventory?: Inventory[];
 } = {}) {
   renderWithProviders(
     <IngredientImportDialog
       currentData={data}
-      inventory={inventory}
       trigger={<button type="button">Open import</button>}
     />,
   );
@@ -185,6 +184,7 @@ function selectCsvFiles(ingredients: string, inventory: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(unitsApi.listUnits).mockResolvedValue(units);
+  vi.mocked(inventoryApi.listInventory).mockResolvedValue([]);
   vi.mocked(ingredientsApi.importIngredients).mockImplementation(
     async (values) => ({
       imported: values.reduce(
@@ -218,10 +218,16 @@ describe("IngredientImportDialog", () => {
   });
 
   it("imports both csv files, creating ingredients and their presentations", async () => {
+    vi.mocked(inventoryApi.listInventory).mockResolvedValue([
+      existingPresentation(1, 1, gram.id),
+    ]);
+
     const importButton = await renderOpenDialog({
       data: [existingIngredient(1, "Rice", gram)],
-      inventory: [existingPresentation(1, 1, gram.id)],
     });
+    await waitFor(() =>
+      expect(inventoryApi.listInventory).toHaveBeenCalledTimes(1),
+    );
     await chooseCsvFiles();
 
     selectCsvFiles(

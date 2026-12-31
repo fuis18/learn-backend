@@ -40,6 +40,17 @@ export default defineConfig({
       },
     },
   },
+  // Same proxy as dev so `pnpm build && pnpm preview` can exercise the
+  // Service Worker against the real backend (the manual offline test:
+  // DevTools → Network → Offline while serving the built app).
+  preview: {
+    proxy: {
+      "/api": {
+        target: process.env.API_PROXY_TARGET ?? "http://localhost:8080",
+        changeOrigin: true,
+      },
+    },
+  },
   build: {
     rolldownOptions: {
       output: {

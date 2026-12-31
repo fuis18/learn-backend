@@ -63,6 +63,7 @@ pnpm lint
 - **Air**: `backend/.air.toml` + `backend/Containerfile.dev` (graceful SIGTERM, watches `go/sql/mod/sum`).
 - **Vite**: `allowedHosts: [".localhost"]` so `admin.localhost:5173` works, HMR pinned to `localhost`, `/api` proxy target from `API_PROXY_TARGET`.
 - **Vitest** (jsdom) · **oxlint** · **rollup-plugin-visualizer** (bundle sizes).
+- **Service worker build** — `pnpm build` runs `tsc -b && tsc -p tsconfig.sw.json && vite build && vite build --config vite.config.sw.ts`: the SW is bundled **last** so it can read the finished `dist/` (precache manifest + content-hash shell version, injected via `define`). `vite.config.sw.ts` uses `emptyOutDir: false` so it never wipes the app build.
 
 ## API endpoints
 
@@ -193,20 +194,26 @@ Also set by Compose: `REFRESH_COOKIE_SECURE` (`true` prod / `false` dev), `CACHE
 ```
 src/
 ├── app/            main.tsx, Router.tsx (branches on hostname), App.tsx (main shell),
-│                   AdminApp.tsx (admin shell)
+│                   AdminApp.tsx (admin shell), registerSw.ts (prod-only SW registration)
 ├── components/     Header, FormDialog, ExportDialog, DetailsDialog, AlertDialog,
-│                   ErrorState, ErrorBoundary, PaginationTable, ConnectionBanner + ui/ (18 shadcn)
+│                   ErrorState, ErrorBoundary, PaginationTable, ConnectionBanner,
+│                   StaleDataBanner + ui/ (18 shadcn)
 ├── features/       admin, auth, ingredients, inventory, products, recipes,
 │                   registry, sale-reports, sales, suppliers, units
 │                   (each: types/ api/ hooks/ components/ utils/ index.ts)
-├── lib/            api.ts (silent refresh), session.ts, health.ts, errors.ts,
+├── lib/            api.ts (silent refresh + offline choke point), session.ts,
+│                   health.ts, errors.ts, offlineCache.ts (page ↔ SW contract),
 │                   date.ts, saveFile.ts, importFile.ts
+├── sw/             Service Worker: routes.ts (request classifier), strategies.ts
+│                   (pure, unit-tested), sw.ts (entry; built by vite.config.sw.ts)
 ├── store/          themeStore, focusPreferenceStore, connectivityStore (zustand)
 └── config.ts       page limit, health intervals, currency formatters
 ```
 
 - **Routing** — `useIsAdminHost()` (`hostname.startsWith("admin.")`) picks `AdminApp` vs `App` from the **same SPA bundle** (one Nginx `server_name localhost admin.localhost`). Main nav: Registry `/`, Products, Recipes, Ingredients, Sales. Admin nav: Suppliers, Sale reports. Shared `/login` and `/register`.
-- **Offline-first mechanics** (no service worker): `connectivityStore` + `ConnectionBanner` (browser `online/offline`, `api:unreachable/reachable` events, 30 s heartbeat with exponential backoff, `invalidateQueries()` on recovery); `apiFetch` normalizes network failures and does **silent refresh** — on `401` it calls `/api/auth/refresh` once and replays the request; cross-tab refresh serialized with the **Web Locks API**; `session.ts` (`localStorage` `auth.session` + `session_hint` cookie) lets a logged-out page load make **zero requests**.
+- **Connectivity & silent refresh** — `connectivityStore` + `ConnectionBanner` (browser `online/offline`, `api:unreachable/reachable` events, 30 s heartbeat with exponential backoff, `invalidateQueries()` on recovery); `apiFetch` normalizes network failures and does **silent refresh** — on `401` it calls `/api/auth/refresh` once and replays the request; cross-tab refresh serialized with the **Web Locks API**; `session.ts` (`localStorage` `auth.session` + `session_hint` cookie) lets a logged-out page load make **zero requests**.
+- **Offline reads (Service Worker + Cache API)** — hand-written SW in `src/sw/`, built as the last step of `pnpm build` into `dist/sw.js` and registered **only in production** (there is no `dist/sw.js` in dev). Navigations: network-first, precached `index.html` as offline fallback. Assets: cache-first (content-hashed names). `GET /api/*`: network-first with the saved `200` from the `api-data` cache as fallback, marked `X-API-Source: cache` → `api:response` → `StaleDataBanner` ("Showing saved data"). `api:reachable` fires only for network answers; `/api/health` is never cached (the heartbeat must stay truthful). `install` fills `shell-<hash>` from the injected precache manifest, `activate` drops older shells and keeps `api-data` across deploys; `api-data` is cleared on every login/logout/register because it is keyed by URL, not by user.
+- **Offline writes (fail fast, one choke point)** — every mutation goes through `apiMutation()`; when `navigator.onLine === false` it rejects in 0 ms with `ApiError kind:"offline"` ("You're offline. This change was not sent.") without touching the network. `onLine` only negates — when it reports "online" the `fetch` is the source of truth. A network-failed bootstrap refresh does not declare the session dead: it continues to `/auth/me` (answered from the cache), and a `401` after it is flagged `unverified` so the guard shows its retry screen instead of bouncing to `/login`. **Pending (nivel 2):** an outbox in `IndexedDB` to queue offline mutations and replay them.
 - **Token storage** — access JWT in an **in-memory zustand store only** (never `localStorage`); reloaded by a silent refresh using the HttpOnly cookie.
 - **New screens** — Suppliers (admin, with per-supplier offers accordion + import/export), Sale reports (review queue with approve/cancel), Quote (`StockQuoteSection`: debounced `GET /api/inventory/quote`, ranked candidates, custom vs supplier choice), AddStockDialog (stock in any compatible unit with quote-assisted supplier pick).
 - **Forms/tables/data** — `react-hook-form` + `zod`, `@tanstack/react-table`, `@tanstack/react-query`, CSV/XLSX via `papaparse`/`xlsx`.

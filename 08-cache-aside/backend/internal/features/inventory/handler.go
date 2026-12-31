@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"cache-aside/internal/platform/apperr"
 	"cache-aside/internal/platform/httpx"
 )
 
@@ -22,10 +23,20 @@ func NewHandler(svc *Service) *Handler {
 
 // List answers GET /api/inventory. With no query it returns the whole
 // catalog; with ?like= it returns the presentations of an ingredient whose
-// name contains it (capped at 20).
+// name contains it (capped at 20); with ?ingredientId= it returns every
+// presentation of one ingredient.
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	f := ListFilter{
 		Like: r.URL.Query().Get("like"),
+	}
+
+	if raw := r.URL.Query().Get("ingredientId"); raw != "" {
+		id, err := strconv.Atoi(raw)
+		if err != nil || id <= 0 {
+			httpx.WriteError(w, r, apperr.Invalid("ingredientId must be a positive integer"))
+			return
+		}
+		f.IngredientID = id
 	}
 
 	items, err := h.svc.List(r.Context(), f)

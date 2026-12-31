@@ -56,18 +56,23 @@ func NewRepository(pool db.PgxPool) *Repository {
 }
 
 // List returns the inventory offers matching f, ordered by id. When
-// f.SupplierID is set only that supplier's offers come back; when f.Like is
-// set it returns only the offers of an ingredient whose name contains
+// f.SupplierID is set only that supplier's offers come back; when
+// f.IngredientID is set only that ingredient's offers come back; when f.Like
+// is set it returns only the offers of an ingredient whose name contains
 // it (case-insensitive), capped at searchLimit rows.
 func (r *Repository) List(ctx context.Context, f ListFilter) ([]Inventory, error) {
 	query := `SELECT ` + itemColumns + itemFrom
-	args := make([]any, 0, 2)
-	where := make([]string, 0, 2)
+	args := make([]any, 0, 3)
+	where := make([]string, 0, 3)
 	limit := ""
 
 	if f.SupplierID != 0 {
 		args = append(args, f.SupplierID)
 		where = append(where, fmt.Sprintf("i.supplier_id = $%d", len(args)))
+	}
+	if f.IngredientID != 0 {
+		args = append(args, f.IngredientID)
+		where = append(where, fmt.Sprintf("i.ingredient_id = $%d", len(args)))
 	}
 	if f.Like != "" {
 		// Escape LIKE wildcards so user input matches literally.

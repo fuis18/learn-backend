@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { queryError } from "@/lib/queries";
 import {
   createRecipe as createRecipeApi,
   deleteRecipe as deleteRecipeApi,
@@ -71,7 +72,8 @@ const useRecipes = () => {
     selectedRecipe,
     isLoading,
     isFetching,
-    error,
+    // A failed refetch keeps `data`: show the rows, not "Couldn't load".
+    error: queryError(data, error),
     selectRecipe,
     startCreate,
     createRecipe,

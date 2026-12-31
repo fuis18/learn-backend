@@ -3,6 +3,7 @@ import { ApiError } from "./api";
 export const ERROR_MESSAGES = {
   network:
     "Unable to reach the server. Check your connection and try again.",
+  offline: "You're offline. This change was not sent.",
   server: "The server is having problems. Please try again in a moment.",
   unavailable:
     "The server is temporarily unavailable. Please try again in a moment.",
@@ -43,6 +44,10 @@ export function getErrorMessage(
 ): string {
   if (!(error instanceof ApiError)) {
     return fallback;
+  }
+
+  if (error.kind === "offline") {
+    return ERROR_MESSAGES.offline;
   }
 
   if (error.kind === "network") {

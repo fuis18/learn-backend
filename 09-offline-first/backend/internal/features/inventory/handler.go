@@ -23,6 +23,7 @@ func NewHandler(svc *Service) *Handler {
 
 // List answers GET /api/inventory. With no query it returns the whole
 // catalog; ?supplierId= narrows it to one supplier's offers (the suppliers
+// accordion), ?ingredientId= to one ingredient's offers (the ingredients
 // accordion) and ?like= returns the offers of an ingredient whose
 // name contains it (capped at 20).
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
@@ -30,6 +31,15 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	f := ListFilter{
 		Like:       r.URL.Query().Get("like"),
 		SupplierID: supplierID,
+	}
+
+	if raw := r.URL.Query().Get("ingredientId"); raw != "" {
+		id, err := strconv.Atoi(raw)
+		if err != nil || id <= 0 {
+			httpx.WriteError(w, r, apperr.Invalid("ingredientId must be a positive integer"))
+			return
+		}
+		f.IngredientID = id
 	}
 
 	items, err := h.svc.List(r.Context(), f)

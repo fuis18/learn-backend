@@ -1,21 +1,62 @@
-import { readWorkbookSheets, parseCsv, type RawRow } from "@/lib/importFile";
+import {
+  normalizeName,
+  parseCsv,
+  readWorkbookSheets,
+  type RawRow,
+} from "@/lib/importFile";
 
 export interface ProductImportRows {
   products: RawRow[];
   items: RawRow[];
 }
 
-const PRODUCT_SHEETS = ["products", "product"];
-const ITEM_SHEETS = ["productitems", "product_items", "items", "item"];
+export type ProductCategory = keyof ProductImportRows;
 
-function pickSheet(
+const PRODUCT_SHEET_ALIASES: Record<ProductCategory, string[]> = {
+  products: ["products", "product"],
+  items: ["productitems", "product_items", "items", "item"],
+};
+
+/**
+ * Picks one product table from an already-read workbook, by category.
+ */
+export function pickProductSheet(
   sheets: Record<string, RawRow[]>,
-  candidates: string[],
+  category: ProductCategory,
 ): RawRow[] | undefined {
+  const candidates = PRODUCT_SHEET_ALIASES[category].map(normalizeName);
   const entry = Object.entries(sheets).find(([name]) =>
-    candidates.includes(name.trim().toLowerCase().replace(/\s+/g, "")),
+    candidates.includes(normalizeName(name)),
   );
   return entry?.[1];
+}
+
+/** Reads one product table from a workbook, failing when the sheet is missing. */
+export function parseProductSheet(
+  sheets: Record<string, RawRow[]>,
+  category: ProductCategory,
+): RawRow[] {
+  const rows = pickProductSheet(sheets, category);
+  if (!rows) {
+    throw new Error(
+      `The workbook must contain a ${category} sheet (Products / ProductItems).`,
+    );
+  }
+  return rows;
+}
+
+/** Reads a single category sheet from an Excel workbook file. */
+export async function parseProductCategorySheet(
+  file: File,
+  category: ProductCategory,
+): Promise<RawRow[]> {
+  const sheets = await readWorkbookSheets(file);
+  return parseProductSheet(sheets, category);
+}
+
+/** Reads one product category CSV file (products or items). */
+export async function parseProductCategoryCsv(file: File): Promise<RawRow[]> {
+  return parseCsv(file);
 }
 
 /**
@@ -29,9 +70,9 @@ export async function parseProductsWorkbook(
   const sheets = await readWorkbookSheets(file);
   const names = Object.keys(sheets);
 
-  const products = pickSheet(sheets, PRODUCT_SHEETS) ?? sheets[names[0]];
+  const products = pickProductSheet(sheets, "products") ?? sheets[names[0]];
   const items =
-    pickSheet(sheets, ITEM_SHEETS) ??
+    pickProductSheet(sheets, "items") ??
     Object.entries(sheets).find(([name]) =>
       name.toLowerCase().includes("item"),
     )?.[1];

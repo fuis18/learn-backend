@@ -1,4 +1,8 @@
-import { saveFileAs } from "@/lib/saveFile";
+import {
+  saveDatasetsAsCsv,
+  saveDatasetsAsExcel,
+  type ExportDataset,
+} from "@/lib/exportDataset";
 import { listIngredients } from "../api/ingredients.api";
 
 // The columns mirror what the import dialog understands (stock, unitId /
@@ -24,35 +28,26 @@ const toExportRow = (item: Awaited<ReturnType<typeof listIngredients>>[number]) 
   unit_cost: item.unitCost,
 });
 
+/** Builds the ingredients dataset (one sheet / one CSV file). */
+export async function buildIngredientsDatasets(): Promise<ExportDataset[]> {
+  const items = await listIngredients();
+  return [
+    {
+      sheetName: "Ingredients",
+      fileName: "ingredients.csv",
+      columns: [...COLUMNS],
+      rows: items.map(toExportRow),
+    },
+  ];
+}
+
 export async function exportIngredientsCsv(): Promise<string | null> {
-  const [items, { default: Papa }] = await Promise.all([
-    listIngredients(),
-    import("papaparse"),
-  ]);
-
-  const csv = Papa.unparse(items.map(toExportRow), { columns: [...COLUMNS] });
-
-  return saveFileAs({
-    defaultName: "ingredients.csv",
-    filters: [{ name: "CSV", extensions: ["csv"] }],
-    content: new TextEncoder().encode(csv),
-  });
+  return saveDatasetsAsCsv(await buildIngredientsDatasets());
 }
 
 export async function exportIngredientsExcel(): Promise<string | null> {
-  const [items, XLSX] = await Promise.all([listIngredients(), import("xlsx")]);
-
-  const worksheet = XLSX.utils.json_to_sheet(items.map(toExportRow), {
-    header: [...COLUMNS],
-  });
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, "Ingredients");
-
-  const buffer = XLSX.write(workbook, { bookType: "xlsx", type: "array" });
-
-  return saveFileAs({
-    defaultName: "ingredients.xlsx",
-    filters: [{ name: "Excel", extensions: ["xlsx"] }],
-    content: new Uint8Array(buffer),
-  });
+  return saveDatasetsAsExcel(
+    await buildIngredientsDatasets(),
+    "ingredients.xlsx",
+  );
 }

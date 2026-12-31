@@ -64,10 +64,13 @@ type InventoryPatch struct {
 // straight from the query string, the service passes it through and the
 // repository turns it into SQL:
 //
-//	Like != ""  → ingredient name contains "like" (ILIKE, capped at searchLimit rows)
+//	Like != ""         → ingredient name contains "like" (ILIKE, capped at searchLimit rows)
+//	IngredientID > 0   → only the presentations of that ingredient
 //
-// With Like empty it returns the whole catalog: the inventory page lists all
-// presentations, while the product bundle combobox uses ?like= to pick a pack.
+// With both empty it returns the whole catalog: the inventory page lists all
+// presentations, while the product bundle combobox uses ?like= to pick a pack
+// and the ingredients accordion uses ?ingredientId= to load one row on demand.
 type ListFilter struct {
-	Like string
+	Like         string
+	IngredientID int
 }

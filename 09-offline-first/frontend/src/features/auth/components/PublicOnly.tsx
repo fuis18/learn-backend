@@ -16,7 +16,9 @@ const PublicOnly = () => {
     );
   }
 
-  if (isError) {
+  // Same rule as RequireAuth: with a cached session there is nothing to
+  // block — a real expiry answers 401 on the next call and redirects then.
+  if (isError && data === undefined) {
     return (
       <ErrorState
         title="We couldn't reach the server"

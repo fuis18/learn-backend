@@ -56,7 +56,7 @@ func (s *Service) clear() {
 // List returns the inventory presentations matching f, through the cache.
 // The filter is part of the cache key, so each combination has its entry.
 func (s *Service) List(ctx context.Context, f ListFilter) ([]Inventory, error) {
-	key := fmt.Sprintf("list:%q", f.Like)
+	key := fmt.Sprintf("list:%q:%d", f.Like, f.IngredientID)
 	if items, ok := s.lists.Get(key); ok {
 		return items, nil
 	}

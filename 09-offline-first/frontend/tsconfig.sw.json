@@ -1,0 +1,36 @@
+{
+  // Typecheck for the Service Worker entry only: it runs in a worker
+  // scope, so it needs lib WebWorker (ServiceWorkerGlobalScope,
+  // FetchEvent, ExtendableEvent) instead of DOM. DOM and WebWorker
+  // declare conflicting globals (self, window…), hence a separate
+  // program — `pnpm build` runs it right after `tsc -b`. Its imports
+  // (routes.ts, strategies.ts, offlineCache.ts) are checked too, from
+  // this program's point of view.
+  "compilerOptions": {
+    "target": "es2023",
+    "lib": ["es2023", "WebWorker"],
+    "module": "esnext",
+    "types": [],
+    "skipLibCheck": true,
+
+    /* Bundler mode */
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+
+    /* Linting */
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "erasableSyntaxOnly": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedSideEffectImports": true,
+
+    "paths": {
+      "@/*": ["./src/*"]
+    }
+  },
+  "include": ["src/sw/sw.ts"]
+}
