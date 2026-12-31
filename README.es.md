@@ -24,6 +24,7 @@ Carpeta: `02-server-client/`
 - Testing:
   - test.hurl
   - xh (HTTP client)
+  - **go test (server)**
 
 ![Fase 02](./assets/02-general.png)
 
@@ -43,6 +44,7 @@ Carpeta: `03-api-json/`
 - Testing:
   - test.hurl
   - xh (HTTP client)
+  - go test (server)
 
 </details>
 
@@ -67,6 +69,7 @@ Carpeta: `04-podman-postgres/`
 - Testing:
   - test.hurl
   - xh (HTTP client)
+  - go test (server)
 
 </details>
 
@@ -94,6 +97,7 @@ Carpeta: `05-react-compose/`
 - Testing:
   - test.hurl
   - xh (HTTP client)
+  - go test (server)
 - **Observability:**
   - **log/slog**
 
@@ -122,11 +126,12 @@ Carpeta: `06-https-anubis/`
 - **Client (feature-based)**
   - React & Vite
   - **2 apis (products, sales)**
+  - **API client (single fetch wrapper)**
 - **Security:**
   - **mkcert**
 - Testing:
   - test.hurl
-  - **go test (server)**
+  - go test (server)
   - **Vitest (client)**
 - Observability:
   - log/slog
@@ -160,6 +165,7 @@ Carpeta: `07-auth/`
 - Client (feature-based)
   - React & Vite
   - 2 apis (products, sales)
+  - API client (single fetch wrapper)
 - Security:
   - mkcert
   - **server-side sessions**
@@ -205,6 +211,7 @@ Carpeta: `08-cache-aside/`
 - Client (feature-based)
   - **Responsive,** React & Vite
   - 5 apis (products, sales, **ingredients**, **inventory, recipes**)
+  - API client (single fetch wrapper)
 - Security:
   - mkcert
   - server-side sessions
@@ -227,3 +234,62 @@ Carpeta: `08-cache-aside/`
 ![Fase 8](./assets/08-general.png)
 
 ![Grafana](./assets/08-grafana.png)
+
+## Fase 9 - Offline-First en el navegador
+
+La conexión desaparece y el cliente sigue vivo: la app se cachea en el navegador y los datos viajan por su cuenta.
+
+Carpeta: `09-offline-first/`
+
+<details>
+<summary>Lo nuevo · Offline-first · JWT</summary>
+
+- Podman Compose:
+  - PostgreSQL
+  - Server (Go)
+    - JSON (consumo de APIs)
+    - Middlewares (Logger, Recover, Auth)
+    - Migrations
+    - password hashing (argon2)
+    - cache-aside
+      - manual TTL (map + lazy expiration)
+  - Nginx (dist/ + /api)
+  - Anubis
+  - Networks isolation
+  - Dev Container
+- Client (feature-based)
+  - React & Vite
+  - 5 apis (sales, products, ingredients, recipes, inventory)
+  - **Admin subdomain, 3 apis (reports, suppliers, data)**
+  - API client (single fetch wrapper, **mutations choke point**)
+  - **offline-first**
+    - **Service Worker**
+    - **Cache API**
+    - **navigator.onLine**
+    - **online/offline events**
+    - **storage persistence**
+- Security:
+  - mkcert
+  - JWTs
+    - **stateless auth**
+    - **short-lived access token**
+    - **rotating refresh token in signed cookie**
+  - signed cookie (HMAC)
+  - **offline session persistence**
+- Testing:
+  - test.hurl
+  - go test (server)
+  - Vitest (client)
+  - csv or xlsx import/export
+- Observability:
+  - log/slog
+  - Prometheus (/metrics)
+  - Grafana
+    - datasource
+    - **dashboards JSON**
+      - **requests**
+      - **cache hits/misses**
+      - **db queries**
+      - **http status codes**
+
+</details>
