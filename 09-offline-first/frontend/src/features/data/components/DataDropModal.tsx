@@ -91,14 +91,14 @@ const DataDropModal = ({
           )}
         >
           <p className="text-sm text-muted-foreground sm:text-base">
-            Drop CSV or Excel files here
+            Drop CSV, Excel or ODS files here
           </p>
           <Input
             ref={inputRef}
             id="data-drop-modal-input"
             type="file"
             multiple
-            accept=".csv,.xlsx,.xls"
+            accept=".csv,.xlsx,.xls,.ods"
             className="hidden"
             aria-label="Add import files"
             onChange={(event) => {

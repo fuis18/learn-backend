@@ -15,7 +15,11 @@ import {
   type ImportReportEntry,
   type ImportSource,
 } from "../importFlow";
-import { exportSelectedCsv, exportSelectedExcel } from "../exportCombined";
+import {
+  exportSelectedCsv,
+  exportSelectedExcel,
+  exportSelectedOds,
+} from "../exportCombined";
 import DataModeControls, {
   type DataMode,
   type ExportFormat,
@@ -257,7 +261,9 @@ const DataPage = () => {
       const fileName =
         format === "excel"
           ? await exportSelectedExcel(ids)
-          : await exportSelectedCsv(ids);
+          : format === "ods"
+            ? await exportSelectedOds(ids)
+            : await exportSelectedCsv(ids);
       if (fileName !== null) {
         show({
           variant: "success",

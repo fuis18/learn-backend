@@ -260,12 +260,36 @@ describe("RecipesImportDialog", () => {
   it("rejects unsupported files in excel mode", async () => {
     await renderOpenDialog();
 
-    fireEvent.change(screen.getByLabelText(/Drag an Excel file here/), {
-      target: { files: [csvFile("name", "recipes.csv")] },
-    });
+    fireEvent.change(
+      screen.getByLabelText(/Drag an Excel or ODS file here/),
+      {
+        target: { files: [csvFile("name", "recipes.csv")] },
+      },
+    );
 
     expect(
-      await screen.findByText("Unsupported format. Use .xlsx or .xls"),
+      await screen.findByText("Unsupported format. Use .xlsx, .xls or .ods"),
+    ).toBeInTheDocument();
+  });
+
+  it("accepts an .ods workbook in excel mode", async () => {
+    await renderOpenDialog();
+
+    fireEvent.change(
+      screen.getByLabelText(/Drag an Excel or ODS file here/),
+      {
+        target: {
+          files: [
+            new File(["ods"], "recipes.ods", {
+              type: "application/vnd.oasis.opendocument.spreadsheet",
+            }),
+          ],
+        },
+      },
+    );
+
+    expect(
+      await screen.findByText("Selected file: recipes.ods"),
     ).toBeInTheDocument();
   });
 });

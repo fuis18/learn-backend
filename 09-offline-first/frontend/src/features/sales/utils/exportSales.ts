@@ -46,12 +46,12 @@ export async function exportSalesCsv(date?: {
   return saved.length ? saved.join(" + ") : null;
 }
 
-export async function exportSalesExcel(date?: {
+async function buildSalesWorkbook(date?: {
   from?: string;
   to?: string;
   timeFrom?: string;
   timeTo?: string;
-}): Promise<string | null> {
+}): Promise<{ XLSX: typeof import("xlsx"); workbook: import("xlsx").WorkBook }> {
   // One request returns both sales and items for the current filter.
   const [XLSX, { sales, items }] = await Promise.all([
     import("xlsx"),
@@ -78,11 +78,39 @@ export async function exportSalesExcel(date?: {
   });
   XLSX.utils.book_append_sheet(workbook, itemsSheet, "SaleDetails");
 
+  return { XLSX, workbook };
+}
+
+export async function exportSalesExcel(date?: {
+  from?: string;
+  to?: string;
+  timeFrom?: string;
+  timeTo?: string;
+}): Promise<string | null> {
+  const { XLSX, workbook } = await buildSalesWorkbook(date);
+
   const buffer = XLSX.write(workbook, { bookType: "xlsx", type: "array" });
 
   return saveFileAs({
     defaultName: "sales.xlsx",
     filters: [{ name: "Excel", extensions: ["xlsx"] }],
+    content: new Uint8Array(buffer),
+  });
+}
+
+export async function exportSalesOds(date?: {
+  from?: string;
+  to?: string;
+  timeFrom?: string;
+  timeTo?: string;
+}): Promise<string | null> {
+  const { XLSX, workbook } = await buildSalesWorkbook(date);
+
+  const buffer = XLSX.write(workbook, { bookType: "ods", type: "array" });
+
+  return saveFileAs({
+    defaultName: "sales.ods",
+    filters: [{ name: "OpenDocument Spreadsheet", extensions: ["ods"] }],
     content: new Uint8Array(buffer),
   });
 }

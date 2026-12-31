@@ -579,26 +579,51 @@ describe("apiFetch", () => {
     window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, unauthorized);
   });
 
-  it("still fails the bootstrap when the refresh answers 5xx", async () => {
+  // A gateway failure (nginx answers 502 while the backend container is
+  // down, vite's proxy answers 500 on ECONNREFUSED) is NOT an answer
+  // from the backend: it says nothing about the session, so the
+  // bootstrap keeps going to /auth/me exactly as when the refresh never
+  // left the page. Without this, a reload with the backend stopped
+  // landed on the retry screen instead of inside the app.
+  it("keeps bootstrapping when the refresh answers a gateway failure", async () => {
     const unauthorized = vi.fn();
     const unreachable = vi.fn();
     window.addEventListener(AUTH_UNAUTHORIZED_EVENT, unauthorized);
     window.addEventListener(API_UNREACHABLE_EVENT, unreachable);
 
-    const fetchMock = vi.fn().mockResolvedValueOnce(
-      jsonResponse({ error: "bad gateway" }, 502),
-    );
+    const fetchMock = vi
+      .fn()
+      // The proxy answers for the backend it cannot reach…
+      .mockResolvedValueOnce(
+        new Response("<html>502 Bad Gateway</html>", {
+          status: 502,
+          headers: { "Content-Type": "text/html" },
+        }),
+      )
+      // …and /auth/me is answered from the SW cache.
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: 7, email: "ada@example.com" }), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            "X-API-Source": "cache",
+          },
+        }),
+      );
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(apiFetch("/auth/me")).rejects.toMatchObject({
-      kind: "http",
-      status: 502,
-      unverified: false,
+    await expect(apiFetch("/auth/me")).resolves.toEqual({
+      id: 7,
+      email: "ada@example.com",
     });
-    // A 5xx is a real answer: /auth/me stays home (current behavior).
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(unreachable).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/auth/refresh");
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/auth/me");
+    // The session was never declared dead…
     expect(unauthorized).not.toHaveBeenCalled();
+    expect(isKnownLoggedOut()).toBe(false);
+    // …while the outage itself is still reported for the banner.
+    expect(unreachable).toHaveBeenCalledTimes(1);
 
     window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, unauthorized);
     window.removeEventListener(API_UNREACHABLE_EVENT, unreachable);

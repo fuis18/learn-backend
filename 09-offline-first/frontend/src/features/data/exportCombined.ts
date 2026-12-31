@@ -1,6 +1,7 @@
 import {
   saveDatasetsAsCsv,
   saveDatasetsAsExcel,
+  saveDatasetsAsOds,
   type ExportDataset,
 } from "@/lib/exportDataset";
 import { buildIngredientsDatasets } from "@/features/ingredients/utils/exportIngredients";
@@ -76,6 +77,18 @@ export async function exportSelectedExcel(
   const datasets = withUniqueSheetNames(entries);
   const defaultName = ids.length === 1 ? `${ids[0]}.xlsx` : "data.xlsx";
   return saveDatasetsAsExcel(datasets, defaultName);
+}
+
+/** One OpenDocument spreadsheet with one sheet per dataset of the selected cards. */
+export async function exportSelectedOds(
+  cardIds: DataCardId[],
+): Promise<string | null> {
+  const { ids, entries } = await buildSelection(cardIds);
+  if (ids.length === 0) return null;
+
+  const datasets = withUniqueSheetNames(entries);
+  const defaultName = ids.length === 1 ? `${ids[0]}.ods` : "data.ods";
+  return saveDatasetsAsOds(datasets, defaultName);
 }
 
 /** One CSV file per dataset of the selected cards. */

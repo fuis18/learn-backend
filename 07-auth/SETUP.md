@@ -147,7 +147,7 @@ src/
 - **Routing & guards** — `PublicOnly` (`/login`, `/register`) and `RequireAuth` (`/`, `/products`, `/sales`); any `401` from `apiFetch` fires `auth:unauthorized` → cached user cleared → redirect to `/login` with `state.from`.
 - **Auth UI** — `login-form` / `signup-form` with `react-hook-form` + `zod` (password 8–128, `confirmPassword` refine); a `409` sets the error on the email field.
 - **Auth hooks** — `useMe` (`["auth","me"]`, `401 → null`, no retry), `useLogin`/`useRegister` (seed cache, clear `["products"]`/`["sales"]`), `useLogout`.
-- **CSV/XLSX import-export** — `papaparse` + `xlsx` dynamically imported: product import (drag & drop, upsert by code), product export, sales export (`GET /api/sales/export` → CSV pair or 2-sheet workbook), saved via `saveFile.ts`.
+- **CSV/XLSX/ODS import-export** — `papaparse` + `xlsx` dynamically imported: product import (drag & drop, upsert by code), product export, sales export (`GET /api/sales/export` → CSV pair or 2-sheet workbook), saved via `saveFile.ts` (SheetJS also reads and writes `.ods`).
 - **Registry** — POS table with focus management, product lookup, live total, double-submit guard → `createSale`.
 - **Sales** — server-side pagination, date/time range filters with `react-day-picker`, reported rows highlighted via `reportedIds`.
 - **Connectivity** — `connectivityStore` polls `/api/health` (30 s / 5 s first retry) and shows a "API unreachable" banner.

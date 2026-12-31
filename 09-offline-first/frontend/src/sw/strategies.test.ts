@@ -172,6 +172,66 @@ describe("handleApiRead", () => {
     });
   });
 
+  it("serves the saved answer when the proxy answers 502 (backend down)", async () => {
+    // The backend container is stopped: nginx answers 502 for the API
+    // while the network itself is perfectly fine.
+    const api = memoryCache({
+      [`${ORIGIN}/api/products`]: new Response(JSON.stringify([{ id: 1 }]), {
+        headers: {
+          "Content-Type": "application/json",
+          [API_SOURCE_HEADER]: "cache",
+        },
+      }),
+    });
+    const { deps, fetchMock } = harness(
+      () => Promise.resolve(new Response("bad gateway", { status: 502 })),
+      undefined,
+      api,
+    );
+
+    const served = await handleApiRead(req("/api/products"), deps);
+    expect(await served.json()).toEqual([{ id: 1 }]);
+    expect(served.headers.get(API_SOURCE_HEADER)).toBe("cache");
+    // The failure is never stored: only a 200 becomes a fallback.
+    expect(api.cache.put).not.toHaveBeenCalled();
+    // The network WAS asked first — this is a fallback, not cache-first.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([500, 502, 503, 504])(
+    "returns a %s gateway failure untouched when nothing is saved",
+    async (status) => {
+      const { deps, api } = harness(() =>
+        Promise.resolve(new Response("bad gateway", { status })),
+      );
+
+      // No fallback: the 5xx reaches the page, which reports the API as
+      // unreachable instead of pretending the read succeeded.
+      const served = await handleApiRead(req("/api/products"), deps);
+      expect(served.status).toBe(status);
+      expect(api.cache.put).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not let a saved answer mask a real 401", async () => {
+    const api = memoryCache({
+      [`${ORIGIN}/api/products`]: new Response(JSON.stringify([{ id: 1 }]), {
+        headers: { [API_SOURCE_HEADER]: "cache" },
+      }),
+    });
+    const { deps } = harness(
+      () => Promise.resolve(json({ error: "expired" }, 401)),
+      undefined,
+      api,
+    );
+
+    // Only a gateway failure may fall back: a 401 from the backend is a
+    // real answer (the session is over) and must reach the page.
+    const served = await handleApiRead(req("/api/products"), deps);
+    expect(served.status).toBe(401);
+    expect(served.headers.get(API_SOURCE_HEADER)).toBeNull();
+  });
+
   it("rethrows when the network fails and nothing is saved", async () => {
     const { deps } = harness(() => Promise.reject(networkDown()));
 

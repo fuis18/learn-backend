@@ -92,10 +92,12 @@ describe("QuantityRow", () => {
 
     await acceptKeyboard(browser);
 
-    // The quantity column comes before the name: walking back from the
-    // name of the first row reaches its amount.
+    // The name column comes before the quantity: tabbing forward from the
+    // name of the first row reaches its amount (the combobox's own
+    // toggle button is one stop in between).
     await browser.click(nameInputs()[0]);
-    await browser.tab({ shift: true });
+    await browser.tab();
+    await browser.tab();
 
     expect(quantityInputs()[0]).toHaveFocus();
     expect(quantityInputs()[0]).toHaveValue(1);

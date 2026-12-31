@@ -108,7 +108,10 @@ export async function exportRecipesCsv(): Promise<string | null> {
   return saved.length ? saved.join(" + ") : null;
 }
 
-export async function exportRecipesExcel(): Promise<string | null> {
+async function buildRecipesWorkbook(): Promise<{
+  XLSX: typeof import("xlsx");
+  workbook: import("xlsx").WorkBook;
+}> {
   const [recipes, XLSX] = await Promise.all([listRecipes(), import("xlsx")]);
 
   const workbook = XLSX.utils.book_new();
@@ -129,11 +132,29 @@ export async function exportRecipesExcel(): Promise<string | null> {
   );
   XLSX.utils.book_append_sheet(workbook, ingredientsSheet, "Ingredients");
 
+  return { XLSX, workbook };
+}
+
+export async function exportRecipesExcel(): Promise<string | null> {
+  const { XLSX, workbook } = await buildRecipesWorkbook();
+
   const buffer = XLSX.write(workbook, { bookType: "xlsx", type: "array" });
 
   return saveFileAs({
     defaultName: "recipes.xlsx",
     filters: [{ name: "Excel", extensions: ["xlsx"] }],
+    content: new Uint8Array(buffer),
+  });
+}
+
+export async function exportRecipesOds(): Promise<string | null> {
+  const { XLSX, workbook } = await buildRecipesWorkbook();
+
+  const buffer = XLSX.write(workbook, { bookType: "ods", type: "array" });
+
+  return saveFileAs({
+    defaultName: "recipes.ods",
+    filters: [{ name: "OpenDocument Spreadsheet", extensions: ["ods"] }],
     content: new Uint8Array(buffer),
   });
 }

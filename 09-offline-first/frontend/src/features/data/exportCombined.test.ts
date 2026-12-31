@@ -3,7 +3,11 @@ import { saveFileAs } from "@/lib/saveFile";
 import type { Unit } from "@/features/units";
 import type { Ingredient } from "@/features/ingredients/types/ingredients.types";
 import type { Recipe } from "@/features/recipes/types/recipes.types";
-import { exportSelectedCsv, exportSelectedExcel } from "./exportCombined";
+import {
+  exportSelectedCsv,
+  exportSelectedExcel,
+  exportSelectedOds,
+} from "./exportCombined";
 import * as ingredientsApi from "@/features/ingredients/api/ingredients.api";
 import * as recipesApi from "@/features/recipes/api/recipes.api";
 
@@ -99,8 +103,33 @@ describe("exportCombined", () => {
     expect(name).toBe("recipes.xlsx");
   });
 
+  it("writes one OpenDocument spreadsheet with a unique sheet per dataset", async () => {
+    const name = await exportSelectedOds(["ingredients", "recipes"]);
+
+    expect(name).toBe("data.ods");
+    const files = savedFiles();
+    expect(files).toHaveLength(1);
+    expect(files[0].defaultName).toBe("data.ods");
+
+    // SheetJS writes a real ODS archive: it parses back with every sheet.
+    const XLSX = await import("xlsx");
+    const book = XLSX.read(new Uint8Array(files[0].content), {
+      type: "array",
+    });
+    expect(book.SheetNames).toHaveLength(4);
+    expect(new Set(book.SheetNames).size).toBe(4);
+    expect(book.SheetNames).toContain("Recipes");
+    expect(book.SheetNames).toContain("Steps");
+  });
+
+  it("uses the card name for a single-card OpenDocument spreadsheet", async () => {
+    const name = await exportSelectedOds(["recipes"]);
+    expect(name).toBe("recipes.ods");
+  });
+
   it("does nothing when no card is selected", async () => {
     expect(await exportSelectedExcel([])).toBeNull();
+    expect(await exportSelectedOds([])).toBeNull();
     expect(await exportSelectedCsv([])).toBeNull();
     expect(saveFileAs).not.toHaveBeenCalled();
   });

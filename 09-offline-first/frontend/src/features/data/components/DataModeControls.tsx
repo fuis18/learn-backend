@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 
 export type DataMode = "import" | "export";
-export type ExportFormat = "excel" | "csv";
+export type ExportFormat = "excel" | "ods" | "csv";
 
 interface DataModeControlsProps {
   mode: DataMode;
@@ -59,6 +59,16 @@ const DataModeControls = ({
           onClick={() => onFormatChange("excel")}
         >
           Excel
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={format === "ods" ? "default" : "outline"}
+          aria-pressed={format === "ods"}
+          disabled={formatDisabled}
+          onClick={() => onFormatChange("ods")}
+        >
+          ODS
         </Button>
         <Button
           type="button"

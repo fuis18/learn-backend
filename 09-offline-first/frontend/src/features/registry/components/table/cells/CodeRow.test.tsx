@@ -114,8 +114,8 @@ describe("CodeRow", () => {
     expect(rows()).toHaveLength(1);
     expect(codeInputs()[0]).toHaveValue("1001");
     // The native Tab move takes the focus to the next field of the same row
-    // (in this registry the quantity column comes before the name).
-    expect(quantityInputs()[0]).toHaveFocus();
+    // (in this registry the name column comes right after the code).
+    expect(nameInputs()[0]).toHaveFocus();
   });
 
   it("bumps the quantity when the same code is typed again", async () => {

@@ -37,7 +37,7 @@ const FORMAT_OPTIONS: { value: ImportMode; label: string; description: string }[
     {
       value: "excel",
       label: "Excel",
-      description: "One workbook (.xlsx): Products + ProductItems sheets",
+      description: "One workbook (.xlsx/.ods): Products + ProductItems sheets",
     },
     {
       value: "csv",
@@ -69,8 +69,8 @@ const ProductImportDialog = ({
   };
 
   const selectExcelFile = (f: File) => {
-    if (![".xlsx", ".xls"].includes(getFileExtension(f.name))) {
-      setError("Unsupported format. Use .xlsx or .xls");
+    if (![".xlsx", ".xls", ".ods"].includes(getFileExtension(f.name))) {
+      setError("Unsupported format. Use .xlsx, .xls or .ods");
       return;
     }
     setError(null);
@@ -235,7 +235,7 @@ const ProductImportDialog = ({
                 }`}
               >
                 <span className="text-sm text-muted-foreground pointer-events-none">
-                  Drag an Excel file here
+                  Drag an Excel or ODS file here
                 </span>
               </Label>
 
@@ -243,7 +243,7 @@ const ProductImportDialog = ({
                 ref={inputRef}
                 id="product-file-input"
                 type="file"
-                accept=".xlsx,.xls"
+                accept=".xlsx,.xls,.ods"
                 className="hidden"
                 onChange={(e) => {
                   const selected = e.target.files?.[0];

@@ -216,7 +216,7 @@ src/
 - **Offline writes (fail fast, one choke point)** — every mutation goes through `apiMutation()`; when `navigator.onLine === false` it rejects in 0 ms with `ApiError kind:"offline"` ("You're offline. This change was not sent.") without touching the network. `onLine` only negates — when it reports "online" the `fetch` is the source of truth. A network-failed bootstrap refresh does not declare the session dead: it continues to `/auth/me` (answered from the cache), and a `401` after it is flagged `unverified` so the guard shows its retry screen instead of bouncing to `/login`. **Pending (nivel 2):** an outbox in `IndexedDB` to queue offline mutations and replay them.
 - **Token storage** — access JWT in an **in-memory zustand store only** (never `localStorage`); reloaded by a silent refresh using the HttpOnly cookie.
 - **New screens** — Suppliers (admin, with per-supplier offers accordion + import/export), Sale reports (review queue with approve/cancel), Quote (`StockQuoteSection`: debounced `GET /api/inventory/quote`, ranked candidates, custom vs supplier choice), AddStockDialog (stock in any compatible unit with quote-assisted supplier pick).
-- **Forms/tables/data** — `react-hook-form` + `zod`, `@tanstack/react-table`, `@tanstack/react-query`, CSV/XLSX via `papaparse`/`xlsx`.
+- **Forms/tables/data** — `react-hook-form` + `zod`, `@tanstack/react-table`, `@tanstack/react-query`, CSV/XLSX/ODS via `papaparse`/`xlsx` (the admin data page imports and exports `.ods` workbooks as well).
 - **Testing** — Vitest + Testing Library (jsdom).
 
 ## SQL tables

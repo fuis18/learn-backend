@@ -167,7 +167,7 @@ src/
 - **Registry (POS)** — focusable cell grid, product code lookup/upsert, live total, `useSubmitRegistry` → `POST /api/sales`.
 - **Recipes** — master/detail layout: sticky form (ingredients editor, steps editor with subrecipes, tags) + table.
 - **New resources** — Ingredients (with embedded inventory dialog/table), Inventory presentations, Units catalog, Products as bundles (recipe or ingredient lines).
-- **CSV/XLSX** — shared `importFile.ts`/`saveFile.ts`; per-feature exports (ingredients+inventory, products+items, recipes+steps+ingredients, sales+details) as CSV pair or multi-sheet workbook; import dialogs for catalog/products/recipes (`.xlsx`/`.xls`).
+- **CSV/XLSX/ODS** — shared `importFile.ts`/`saveFile.ts`; per-feature exports (ingredients+inventory, products+items, recipes+steps+ingredients, sales+details) as CSV pair or multi-sheet workbook; import dialogs for catalog/products/recipes (`.xlsx`/`.xls`/`.ods`).
 - **Connectivity** — `ConnectionBanner` + `connectivityStore` polling `/api/health` with deduped in-flight checks.
 - **Responsive** — Tailwind breakpoints only (no `@media`): viewport meta, `hidden sm:*` header labels, full-width dialogs on mobile, `overflow-x-auto` table wrapper, CSS-grid row layouts in `App.css`.
 - **Testing** — Vitest + Testing Library.

@@ -11,7 +11,11 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { exportSalesExcel, exportSalesCsv } from "../utils/exportSales";
+import {
+  exportSalesExcel,
+  exportSalesCsv,
+  exportSalesOds,
+} from "../utils/exportSales";
 
 type ExportMode = "range" | "all";
 
@@ -32,6 +36,11 @@ const FORMAT_OPTIONS = [
     value: "excel",
     label: "Excel",
     description: "Libro de Excel (.xlsx) — 2 hojas: Sales y SaleItems",
+  },
+  {
+    value: "ods",
+    label: "OpenDocument",
+    description: "Hoja de cálculo OpenDocument (.ods) — 2 hojas: Sales y SaleItems",
   },
   {
     value: "csv",
@@ -71,9 +80,9 @@ const SalesExportDialog = ({ children, dateRange }: SalesExportDialogProps) => {
 
   const handleExport = async (formatValue: string) => {
     const filter = mode === "range" ? rangeFilter : undefined;
-    return formatValue === "excel"
-      ? exportSalesExcel(filter)
-      : exportSalesCsv(filter);
+    if (formatValue === "excel") return exportSalesExcel(filter);
+    if (formatValue === "ods") return exportSalesOds(filter);
+    return exportSalesCsv(filter);
   };
 
   return (

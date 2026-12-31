@@ -4,6 +4,7 @@ import ExportDialog from "@/components/ExportDialog";
 import {
   exportRecipesCsv,
   exportRecipesExcel,
+  exportRecipesOds,
 } from "../utils/exportRecipes";
 
 interface RecipesExportDialogProps {
@@ -19,6 +20,12 @@ const FORMAT_OPTIONS = [
     description: "Workbook (.xlsx) — 3 sheets: Recipes, Steps, Ingredients",
   },
   {
+    value: "ods",
+    label: "OpenDocument",
+    description:
+      "OpenDocument spreadsheet (.ods) — 3 sheets: Recipes, Steps, Ingredients",
+  },
+  {
     value: "csv",
     label: "CSV",
     description:
@@ -28,7 +35,11 @@ const FORMAT_OPTIONS = [
 
 const RecipesExportDialog = ({ trigger }: RecipesExportDialogProps) => {
   const handleExport = async (format: string) =>
-    format === "excel" ? exportRecipesExcel() : exportRecipesCsv();
+    format === "excel"
+      ? exportRecipesExcel()
+      : format === "ods"
+        ? exportRecipesOds()
+        : exportRecipesCsv();
 
   return (
     <ExportDialog

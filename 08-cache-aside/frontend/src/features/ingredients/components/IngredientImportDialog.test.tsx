@@ -342,7 +342,7 @@ describe("IngredientImportDialog", () => {
 
     setInputFile("#ingredient-file-input", csvFile("name", "catalog.txt"));
     expect(
-      await screen.findByText("Unsupported format. Use .xlsx or .xls"),
+      await screen.findByText("Unsupported format. Use .xlsx, .xls or .ods"),
     ).toBeInTheDocument();
 
     await chooseCsvFiles();
@@ -351,6 +351,20 @@ describe("IngredientImportDialog", () => {
     });
     expect(
       await screen.findByText("Unsupported format. Use .csv"),
+    ).toBeInTheDocument();
+  });
+
+  it("accepts an .ods workbook in excel mode", async () => {
+    await renderOpenDialog();
+
+    setInputFile(
+      "#ingredient-file-input",
+      new File(["ods"], "catalog.ods", {
+        type: "application/vnd.oasis.opendocument.spreadsheet",
+      }),
+    );
+    expect(
+      await screen.findByText("Selected file: catalog.ods"),
     ).toBeInTheDocument();
   });
 

@@ -7,6 +7,7 @@ interface SaveFileOptions {
 const MIME_TYPES: Record<string, string> = {
   csv: "text/csv;charset=utf-8",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ods: "application/vnd.oasis.opendocument.spreadsheet",
 };
 
 export async function saveFileAs(

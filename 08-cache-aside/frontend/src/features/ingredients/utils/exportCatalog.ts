@@ -85,8 +85,10 @@ export async function exportCatalogCsv(): Promise<string | null> {
   return saved.length ? saved.join(" + ") : null;
 }
 
-/** Saves both tables of the catalog as one workbook with two sheets. */
-export async function exportCatalogExcel(): Promise<string | null> {
+async function buildCatalogWorkbook(): Promise<{
+  XLSX: typeof import("xlsx");
+  workbook: import("xlsx").WorkBook;
+}> {
   const [ingredients, inventory, XLSX] = await Promise.all([
     listIngredients(),
     listInventory(),
@@ -107,11 +109,31 @@ export async function exportCatalogExcel(): Promise<string | null> {
   );
   XLSX.utils.book_append_sheet(workbook, inventorySheet, "Inventory");
 
+  return { XLSX, workbook };
+}
+
+/** Saves both tables of the catalog as one workbook with two sheets. */
+export async function exportCatalogExcel(): Promise<string | null> {
+  const { XLSX, workbook } = await buildCatalogWorkbook();
+
   const buffer = XLSX.write(workbook, { bookType: "xlsx", type: "array" });
 
   return saveFileAs({
     defaultName: "catalog.xlsx",
     filters: [{ name: "Excel", extensions: ["xlsx"] }],
+    content: new Uint8Array(buffer),
+  });
+}
+
+/** Saves both tables of the catalog as one OpenDocument spreadsheet. */
+export async function exportCatalogOds(): Promise<string | null> {
+  const { XLSX, workbook } = await buildCatalogWorkbook();
+
+  const buffer = XLSX.write(workbook, { bookType: "ods", type: "array" });
+
+  return saveFileAs({
+    defaultName: "catalog.ods",
+    filters: [{ name: "OpenDocument Spreadsheet", extensions: ["ods"] }],
     content: new Uint8Array(buffer),
   });
 }

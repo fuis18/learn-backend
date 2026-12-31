@@ -9,7 +9,7 @@
 - **Register / login / logout / me flow** — the four endpoints and their status codes (`201`, `200`, `204`, `401`).
 - **Dev containers** — the backend running under `air` with hot reload inside a container (`compose.dev.yaml`).
 - **Prometheus & metrics** — `/metrics`, scrape targets, RED metrics (`http_requests_total`, duration histogram, in-flight) and business counters.
-- **CSV / XLSX import-export** — `papaparse` and `xlsx` on the client for bulk data.
+- **CSV / XLSX / ODS import-export** — `papaparse` and `xlsx` on the client for bulk data (SheetJS reads and writes `.ods` workbooks too).
 - **Environment separation** — `.env` (production stack) vs `.env.dev` (development overlay) and isolated `PGDATA_VOLUME`s.
 
 ## Project questions

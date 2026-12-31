@@ -5,7 +5,7 @@ import { getErrorMessage } from "./errors";
 /** One row of a CSV file or an Excel sheet, keyed by its header. */
 export type RawRow = Record<string, string>;
 
-export const ACCEPTED_EXTENSIONS = [".csv", ".xlsx", ".xls"];
+export const ACCEPTED_EXTENSIONS = [".csv", ".xlsx", ".xls", ".ods"];
 
 export function getFileExtension(name: string): string {
   // Defensive: a file input can hand us something that is not a File (a
@@ -72,30 +72,33 @@ export async function parseExcel(file: File): Promise<RawRow[]> {
     readAsArrayBuffer(file),
   ]);
 
+  // SheetJS reads .xlsx, .xls and .ods workbooks alike: the extension only
+  // decides how the file reaches this branch, the parsing is identical.
   const workbook = XLSX.read(new Uint8Array(buffer), { type: "array" });
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
   return XLSX.utils.sheet_to_json<RawRow>(sheet, { defval: "" });
 }
 
 /**
- * Reads a single-table file (.csv or the first sheet of .xlsx/.xls) into rows.
- * Multi-sheet files use `readWorkbookSheets` instead.
+ * Reads a single-table file (.csv or the first sheet of .xlsx/.xls/.ods) into
+ * rows. Multi-sheet files use `readWorkbookSheets` instead.
  */
 export async function parseTableFile(file: File): Promise<RawRow[]> {
   const ext = getFileExtension(file.name);
 
   if (ext === ".csv") return parseCsv(file);
-  if (ext === ".xlsx" || ext === ".xls") return parseExcel(file);
+  if (ext === ".xlsx" || ext === ".xls" || ext === ".ods")
+    return parseExcel(file);
 
   throw new Error(`Unsupported format: ${ext}`);
 }
 
-/** Reads every sheet of an Excel file, keyed by sheet name. */
+/** Reads every sheet of an Excel or ODS file, keyed by sheet name. */
 export async function readWorkbookSheets(
   file: File,
 ): Promise<Record<string, RawRow[]>> {
   const ext = getFileExtension(file.name);
-  if (ext !== ".xlsx" && ext !== ".xls") {
+  if (ext !== ".xlsx" && ext !== ".xls" && ext !== ".ods") {
     throw new Error(`Unsupported format: ${ext}`);
   }
 

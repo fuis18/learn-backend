@@ -69,8 +69,8 @@ const FilePickerDialog = ({
   const categories = card?.categories ?? [];
 
   const selectExcelFile = (file: File) => {
-    if (![".xlsx", ".xls"].includes(getFileExtension(file.name))) {
-      setLocalError("Unsupported format. Use .xlsx or .xls");
+    if (![".xlsx", ".xls", ".ods"].includes(getFileExtension(file.name))) {
+      setLocalError("Unsupported format. Use .xlsx, .xls or .ods");
       return;
     }
     setLocalError(null);
@@ -122,7 +122,7 @@ const FilePickerDialog = ({
         {
           value: "excel" as const,
           label: "Excel",
-          description: `One workbook (.xlsx): ${card.sheetHints.join(", ")} sheets`,
+          description: `One workbook (.xlsx/.ods): ${card.sheetHints.join(", ")} sheets`,
         },
         {
           value: "csv" as const,
@@ -201,13 +201,13 @@ const FilePickerDialog = ({
               )}
             >
               <p className="text-sm text-muted-foreground">
-                Drop CSV or Excel files here
+                Drop CSV, Excel or ODS files here
               </p>
               <Input
                 ref={inputRef}
                 id="data-file-picker-input"
                 type="file"
-                accept=".xlsx,.xls"
+                accept=".xlsx,.xls,.ods"
                 className="hidden"
                 aria-label="Import file"
                 onChange={(event) => {

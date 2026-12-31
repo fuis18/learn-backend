@@ -4,6 +4,7 @@ import ExportDialog from "@/components/ExportDialog";
 import {
   exportProductsCsv,
   exportProductsExcel,
+  exportProductsOds,
 } from "../utils/exportProducts";
 
 interface ProductExportDialogProps {
@@ -21,11 +22,20 @@ const FORMAT_OPTIONS = [
     label: "Excel",
     description: "Excel workbook (.xlsx)",
   },
+  {
+    value: "ods",
+    label: "OpenDocument",
+    description: "OpenDocument spreadsheet (.ods)",
+  },
 ];
 
 const ProductExportDialog = ({ trigger }: ProductExportDialogProps) => {
   const handleExport = async (format: string) =>
-    format === "csv" ? exportProductsCsv() : exportProductsExcel();
+    format === "csv"
+      ? exportProductsCsv()
+      : format === "ods"
+        ? exportProductsOds()
+        : exportProductsExcel();
 
   return (
     <ExportDialog

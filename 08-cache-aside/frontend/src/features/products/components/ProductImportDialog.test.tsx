@@ -242,7 +242,29 @@ describe("ProductImportDialog", () => {
     });
 
     expect(
-      await screen.findByText("Unsupported format. Use .xlsx or .xls"),
+      await screen.findByText("Unsupported format. Use .xlsx, .xls or .ods"),
+    ).toBeInTheDocument();
+  });
+
+  it("accepts an .ods workbook in excel mode", async () => {
+    await renderOpenDialog();
+
+    const input = document.querySelector<HTMLInputElement>(
+      "#product-file-input",
+    );
+    expect(input).not.toBeNull();
+    fireEvent.change(input!, {
+      target: {
+        files: [
+          new File(["ods"], "products.ods", {
+            type: "application/vnd.oasis.opendocument.spreadsheet",
+          }),
+        ],
+      },
+    });
+
+    expect(
+      await screen.findByText("Selected file: products.ods"),
     ).toBeInTheDocument();
   });
 });

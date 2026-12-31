@@ -4,6 +4,7 @@ import ExportDialog from "@/components/ExportDialog";
 import {
   exportCatalogCsv,
   exportCatalogExcel,
+  exportCatalogOds,
 } from "../utils/exportCatalog";
 
 interface IngredientsExportDialogProps {
@@ -21,13 +22,23 @@ const FORMAT_OPTIONS = [
     label: "Excel",
     description: "One workbook with Ingredients and Inventory sheets",
   },
+  {
+    value: "ods",
+    label: "OpenDocument",
+    description:
+      "One OpenDocument spreadsheet (.ods) with Ingredients and Inventory sheets",
+  },
 ];
 
 const IngredientsExportDialog = ({
   trigger,
 }: IngredientsExportDialogProps) => {
   const handleExport = async (format: string) =>
-    format === "csv" ? exportCatalogCsv() : exportCatalogExcel();
+    format === "csv"
+      ? exportCatalogCsv()
+      : format === "ods"
+        ? exportCatalogOds()
+        : exportCatalogExcel();
 
   return (
     <ExportDialog

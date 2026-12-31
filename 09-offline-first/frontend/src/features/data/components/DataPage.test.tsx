@@ -42,6 +42,7 @@ vi.mock("@/features/products/api/products.api", () => ({
 
 vi.mock("../exportCombined", () => ({
   exportSelectedExcel: vi.fn(),
+  exportSelectedOds: vi.fn(),
   exportSelectedCsv: vi.fn(),
 }));
 
@@ -122,6 +123,7 @@ beforeEach(() => {
     skipped: 0,
   });
   vi.mocked(exportCombined.exportSelectedExcel).mockResolvedValue("data.xlsx");
+  vi.mocked(exportCombined.exportSelectedOds).mockResolvedValue("data.ods");
   vi.mocked(exportCombined.exportSelectedCsv).mockResolvedValue("data.csv");
 });
 
@@ -132,6 +134,7 @@ describe("DataPage import flow", () => {
 
     // Format only governs export: dimmed in import mode.
     expect(screen.getByRole("button", { name: "Excel" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "ODS" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "CSV" })).toBeDisabled();
 
     await browser.click(screen.getByRole("button", { name: "Ingredients" }));
@@ -141,7 +144,7 @@ describe("DataPage import flow", () => {
 
     // First impression: the drop zone, not the expected-files list.
     expect(
-      within(dialog).getByText("Drop CSV or Excel files here"),
+      within(dialog).getByText("Drop CSV, Excel or ODS files here"),
     ).toBeInTheDocument();
     expect(
       within(dialog).getByRole("button", { name: "Search the device" }),
@@ -176,7 +179,9 @@ describe("DataPage import flow", () => {
     pickFile([csvFile(["name\nMilk"])]);
 
     expect(
-      await within(dialog).findByText("Unsupported format. Use .xlsx or .xls"),
+      await within(dialog).findByText(
+        "Unsupported format. Use .xlsx, .xls or .ods",
+      ),
     ).toBeInTheDocument();
     expect(
       within(dialog).getByRole("button", { name: "Import" }),
@@ -216,7 +221,7 @@ describe("DataPage import flow", () => {
     const modal = await findDropModal("Review import files");
     expect(
       await within(modal).findByText(
-        "Do not mix Excel and CSV files in the same selection.",
+        "Do not mix Excel, ODS and CSV files in the same selection.",
       ),
     ).toBeInTheDocument();
     expect(
@@ -257,11 +262,11 @@ describe("DataPage import flow", () => {
     expect(modal).toHaveClass("h-[calc(100vh-2rem)]");
     expect(modal).toHaveClass("max-w-[calc(100%-2rem)]");
     expect(
-      within(modal).getByText("Drop CSV or Excel files here"),
+      within(modal).getByText("Drop CSV, Excel or ODS files here"),
     ).toBeInTheDocument();
 
     // The drop is handled by the modal itself once it is open.
-    fireEvent.drop(within(modal).getByText("Drop CSV or Excel files here"), {
+    fireEvent.drop(within(modal).getByText("Drop CSV, Excel or ODS files here"), {
       dataTransfer: {
         files: [
           csvFile(
@@ -355,7 +360,7 @@ describe("DataPage import flow", () => {
     await browser.click(screen.getByRole("button", { name: "Ingredients" }));
     const picker = await screen.findByRole("dialog");
 
-    fireEvent.drop(within(picker).getByText("Drop CSV or Excel files here"), {
+    fireEvent.drop(within(picker).getByText("Drop CSV, Excel or ODS files here"), {
       dataTransfer: {
         files: [
           csvFile(["name,stock,unit_type", "Milk,1000,VOLUME"], "notes.csv"),
@@ -391,7 +396,7 @@ describe("DataPage import flow", () => {
     await browser.click(screen.getByRole("button", { name: "Recipes" }));
     const picker = await screen.findByRole("dialog");
 
-    fireEvent.drop(within(picker).getByText("Drop CSV or Excel files here"), {
+    fireEvent.drop(within(picker).getByText("Drop CSV, Excel or ODS files here"), {
       dataTransfer: {
         files: [
           csvFile(
@@ -423,6 +428,7 @@ describe("DataPage export flow", () => {
     await browser.click(screen.getByRole("button", { name: "Export" }));
 
     expect(screen.getByRole("button", { name: "Excel" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "ODS" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "CSV" })).toBeEnabled();
     expect(
       screen.getByRole("button", { name: "Export selected (0)" }),
@@ -444,5 +450,28 @@ describe("DataPage export flow", () => {
     );
     expect(await screen.findByText("Export completed")).toBeInTheDocument();
     expect(screen.getByText("File created: data.csv")).toBeInTheDocument();
+  });
+
+  it("exports the selection as an OpenDocument spreadsheet", async () => {
+    const browser = userEvent.setup();
+    renderWithProviders(<DataPage />);
+
+    await browser.click(screen.getByRole("button", { name: "Export" }));
+
+    const suppliers = screen.getByRole("button", { name: "Suppliers" });
+    await browser.click(suppliers);
+
+    await browser.click(screen.getByRole("button", { name: "ODS" }));
+    await browser.click(
+      screen.getByRole("button", { name: "Export selected (1)" }),
+    );
+
+    await waitFor(() =>
+      expect(exportCombined.exportSelectedOds).toHaveBeenCalledWith([
+        "suppliers",
+      ]),
+    );
+    expect(await screen.findByText("Export completed")).toBeInTheDocument();
+    expect(screen.getByText("File created: data.ods")).toBeInTheDocument();
   });
 });

@@ -10,6 +10,7 @@ export interface ExportDataset {
 
 const CSV_FILTER = [{ name: "CSV", extensions: ["csv"] }];
 const EXCEL_FILTER = [{ name: "Excel", extensions: ["xlsx"] }];
+const ODS_FILTER = [{ name: "OpenDocument Spreadsheet", extensions: ["ods"] }];
 
 /** Saves one CSV file per dataset and returns the joined saved names. */
 export async function saveDatasetsAsCsv(
@@ -38,6 +39,33 @@ export async function saveDatasetsAsExcel(
   datasets: ExportDataset[],
   defaultName: string,
 ): Promise<string | null> {
+  return saveDatasetsAsWorkbook(datasets, defaultName, {
+    bookType: "xlsx",
+    filters: EXCEL_FILTER,
+  });
+}
+
+/** Saves every dataset as one sheet of a single OpenDocument spreadsheet. */
+export async function saveDatasetsAsOds(
+  datasets: ExportDataset[],
+  defaultName: string,
+): Promise<string | null> {
+  return saveDatasetsAsWorkbook(datasets, defaultName, {
+    bookType: "ods",
+    filters: ODS_FILTER,
+  });
+}
+
+interface WorkbookOptions {
+  bookType: "xlsx" | "ods";
+  filters: { name: string; extensions: string[] }[];
+}
+
+async function saveDatasetsAsWorkbook(
+  datasets: ExportDataset[],
+  defaultName: string,
+  options: WorkbookOptions,
+): Promise<string | null> {
   if (datasets.length === 0) return null;
 
   const XLSX = await import("xlsx");
@@ -50,11 +78,11 @@ export async function saveDatasetsAsExcel(
     XLSX.utils.book_append_sheet(workbook, worksheet, dataset.sheetName);
   }
 
-  const buffer = XLSX.write(workbook, { bookType: "xlsx", type: "array" });
+  const buffer = XLSX.write(workbook, { bookType: options.bookType, type: "array" });
 
   return saveFileAs({
     defaultName,
-    filters: EXCEL_FILTER,
+    filters: options.filters,
     content: new Uint8Array(buffer),
   });
 }

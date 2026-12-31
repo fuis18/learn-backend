@@ -94,12 +94,14 @@ const CARD_ORDER: DataCardId[] = [
 export function classifyFileFormat(fileName: string): ImportFormat | null {
   const ext = getFileExtension(fileName);
   if (ext === ".csv") return "csv";
-  if (ext === ".xlsx" || ext === ".xls") return "excel";
+  // .ods workbooks are workbook files too (SheetJS parses them like Excel
+  // ones), so they share the "excel" bucket: multi-sheet, sheet matching.
+  if (ext === ".xlsx" || ext === ".xls" || ext === ".ods") return "excel";
   return null;
 }
 
 /**
- * Rejects unsupported extensions and mixed Excel + CSV selections. Returns
+ * Rejects unsupported extensions and mixed workbook/CSV selections. Returns
  * an error message, or null when the selection is valid.
  */
 export function validateFileNames(files: { name: string }[]): string | null {
@@ -108,12 +110,12 @@ export function validateFileNames(files: { name: string }[]): string | null {
   const formats = new Set<ImportFormat>();
   for (const file of files) {
     const format = classifyFileFormat(file.name);
-    if (!format) return "Unsupported format. Use .csv, .xlsx or .xls";
+    if (!format) return "Unsupported format. Use .csv, .xlsx, .xls or .ods";
     formats.add(format);
   }
 
   if (formats.size > 1) {
-    return "Do not mix Excel and CSV files in the same selection.";
+    return "Do not mix Excel, ODS and CSV files in the same selection.";
   }
 
   return null;

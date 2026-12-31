@@ -21,13 +21,13 @@ export const registryColumns = columnHelper.columns([
     header: "Code",
     cell: CodeCell,
   }),
-  columnHelper.accessor("quantity", {
-    header: "Quantity",
-    cell: QuantityCell,
-  }),
   columnHelper.accessor("name", {
     header: "Name",
     cell: NameCell,
+  }),
+  columnHelper.accessor("quantity", {
+    header: "Quantity",
+    cell: QuantityCell,
   }),
   columnHelper.accessor("price", {
     header: "Price",

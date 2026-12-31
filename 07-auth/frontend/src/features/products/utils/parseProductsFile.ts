@@ -19,6 +19,8 @@ async function parseExcel(file: File): Promise<RawProductRow[]> {
     readAsArrayBuffer(file),
   ]);
 
+  // SheetJS reads .xlsx, .xls and .ods workbooks alike: the extension only
+  // decides how the file reaches this branch, the parsing is identical.
   const workbook = XLSX.read(new Uint8Array(buffer), { type: "array" });
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
   return XLSX.utils.sheet_to_json<RawProductRow>(sheet, { defval: "" });
@@ -41,7 +43,8 @@ export async function parseProductsFile(file: File): Promise<RawProductRow[]> {
   const ext = getFileExtension(file.name);
 
   if (ext === ".csv") return parseCsv(file);
-  if (ext === ".xlsx" || ext === ".xls") return parseExcel(file);
+  if (ext === ".xlsx" || ext === ".xls" || ext === ".ods")
+    return parseExcel(file);
 
   throw new Error(`Unsupported format: ${ext}`);
 }

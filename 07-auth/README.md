@@ -1,6 +1,6 @@
 # 07-auth
 
-A user logs into the app and stays authenticated: argon2id password hashing, server-side sessions with an opaque token in an HttpOnly cookie, route protection, plus Prometheus metrics and CSV/XLSX import-export.
+A user logs into the app and stays authenticated: argon2id password hashing, server-side sessions with an opaque token in an HttpOnly cookie, route protection, plus Prometheus metrics and CSV/XLSX/ODS import-export.
 
 ## Start
 

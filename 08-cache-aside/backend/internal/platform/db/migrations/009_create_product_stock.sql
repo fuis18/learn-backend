@@ -1,14 +1,5 @@
--- Denormalized products.stock: how many units of a product can be made from
--- the current ingredient stock. Written by trigger, read as a plain column.
--- A line quantity means portions (recipes) or base units (ingredients), and
--- per-portion recipe cost is total_price / serving_size. Stock IS floored:
--- products.stock is INTEGER, and the FLOOR keeps the rounding direction (a
--- plain cast would round half away from zero, so 12.5 would become 13).
--- Validation still works with the exact fractional demand on ingredients.
 CREATE OR REPLACE VIEW product_stock AS
 WITH RECURSIVE
--- Expand recipe lines into every recipe occurrence they reach, dividing by
--- serving_size once per root recipe (one line = that many portions).
 occurrences AS (
 	SELECT
 		pi.product_id,
@@ -35,7 +26,6 @@ occurrences AS (
 	 AND rs.sub_recipe_id IS NOT NULL
 	WHERE NOT rs.sub_recipe_id = ANY(o.path)
 ),
--- Ingredient need coming from recipe lines (expanded by portion_factor).
 recipe_need AS (
 	SELECT
 		o.product_id,
@@ -53,8 +43,6 @@ recipe_need AS (
 	WHERE ru.unit_type = iu.unit_type
 	GROUP BY o.product_id, ri.ingredient_id
 ),
--- Ingredient need coming from direct ingredient lines, converted through the
--- line's unit (the UI picks a unit of the ingredient's type).
 direct_need AS (
 	SELECT
 		pi.product_id,

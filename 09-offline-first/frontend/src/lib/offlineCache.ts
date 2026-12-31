@@ -22,6 +22,20 @@ export const API_CACHE_NAME = "api-data-v1";
 export const API_SOURCE_HEADER = "X-API-Source";
 
 /**
+ * Statuses that mean "the proxy in front of the backend could not reach
+ * it": nginx answers 502 when the backend container is down, and the
+ * vite proxy (dev and `pnpm preview`) answers 500 on ECONNREFUSED.
+ *
+ * For the client these are NOT answers from the backend — the network
+ * never produced a real verdict — so reads fall back to the saved copy
+ * exactly as if `fetch` had rejected. Shared by the Service Worker
+ * (offline fallback) and api.ts (the bootstrap refresh).
+ */
+export function isGatewayFailure(status: number): boolean {
+  return status === 500 || status === 502 || status === 503 || status === 504;
+}
+
+/**
  * Drops the cached API answers. Called on every auth transition: the
  * cached reads belong to the session that fetched them, and the next
  * login must never see them (they are keyed by URL only, not by user).

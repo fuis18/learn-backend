@@ -7,6 +7,7 @@ import {
   autoMatchTables,
   canAcceptImport,
   canImportDirectly,
+  classifyFileFormat,
   executeImport,
   forceAssignCategory,
   getInvolvedCardIds,
@@ -149,23 +150,39 @@ describe("validateFileNames", () => {
   it("accepts a valid single-format selection", () => {
     expect(validateFileNames([{ name: "ingredients.csv" }])).toBeNull();
     expect(
-      validateFileNames([{ name: "recipes.xlsx" }, { name: "more.xls" }]),
+      validateFileNames([
+        { name: "recipes.xlsx" },
+        { name: "more.xls" },
+      ]),
+    ).toBeNull();
+    expect(
+      validateFileNames([
+        { name: "recipes.ods" },
+        { name: "more.xlsx" },
+      ]),
     ).toBeNull();
   });
 
   it("rejects unsupported formats", () => {
     expect(validateFileNames([{ name: "ingredients.txt" }])).toBe(
-      "Unsupported format. Use .csv, .xlsx or .xls",
+      "Unsupported format. Use .csv, .xlsx, .xls or .ods",
     );
   });
 
-  it("rejects mixing Excel and CSV in one selection", () => {
+  it("rejects mixing Excel/ODS and CSV in one selection", () => {
     expect(
       validateFileNames([
         { name: "ingredients.csv" },
         { name: "recipes.xlsx" },
       ]),
-    ).toBe("Do not mix Excel and CSV files in the same selection.");
+    ).toBe(
+      "Do not mix Excel, ODS and CSV files in the same selection.",
+    );
+  });
+
+  it("classifies .ods files as workbook imports", () => {
+    expect(classifyFileFormat("catalog.ods")).toBe("excel");
+    expect(classifyFileFormat("catalog.txt")).toBeNull();
   });
 
   it("rejects an empty selection", () => {
@@ -420,8 +437,35 @@ describe("loadImportSources", () => {
 
     expect(sources).toEqual([]);
     expect(error).toBe(
-      "Do not mix Excel and CSV files in the same selection.",
+      "Do not mix Excel, ODS and CSV files in the same selection.",
     );
+  });
+
+  it("parses an .ods workbook like an Excel one, sheet by sheet", async () => {
+    // A minimal real ODS archive built with SheetJS: the parsing path is
+    // exactly the one a LibreOffice export takes.
+    const XLSX = await import("xlsx");
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      workbook,
+      XLSX.utils.aoa_to_sheet([["name", "stock", "unit_type"], ["Milk", "100", "VOLUME"]]),
+      "Ingredients",
+    );
+    const buffer = XLSX.write(workbook, { bookType: "ods", type: "array" });
+
+    const file = new File([buffer], "ingredients.ods", {
+      type: "application/vnd.oasis.opendocument.spreadsheet",
+    });
+
+    const { sources, error } = await loadImportSources([file]);
+
+    expect(error).toBeNull();
+    expect(sources).toHaveLength(1);
+    expect(sources[0].categoryId).toBe("ingredients:ingredients");
+    expect(sources[0].label).toBe("ingredients.ods › Ingredients");
+    expect(sources[0].rows).toEqual([
+      { name: "Milk", stock: "100", unit_type: "VOLUME" },
+    ]);
   });
 });
 

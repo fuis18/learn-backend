@@ -1,5 +1,5 @@
 import { isKnownLoggedOut, markNoSession, markSessionAlive } from "./session";
-import { API_SOURCE_HEADER } from "./offlineCache";
+import { API_SOURCE_HEADER, isGatewayFailure } from "./offlineCache";
 
 export const AUTH_UNAUTHORIZED_EVENT = "auth:unauthorized";
 /** A request could not reach the API (offline, DNS, proxy without upstream). */
@@ -192,6 +192,20 @@ async function doRefresh(): Promise<RefreshOutcome> {
     clearAccessToken();
     markNoSession();
     return { status: "expired" };
+  }
+
+  // The proxy answered but the backend did not (nginx: 502 while the
+  // backend container is down, vite's proxy: 500 on ECONNREFUSED). That
+  // says NOTHING about the session — exactly like a rejected fetch — so
+  // it is reported as a network failure: the bootstrap then keeps going
+  // to /auth/me, which the Service Worker can answer from its cache.
+  // (Without this, a reload with the backend down landed on the retry
+  // screen instead of inside the app.)
+  if (isGatewayFailure(res.status)) {
+    return {
+      status: "failed",
+      error: new ApiError(NETWORK_ERROR_MESSAGE, res.status, "network"),
+    };
   }
 
   if (!res.ok || !isJSON) {

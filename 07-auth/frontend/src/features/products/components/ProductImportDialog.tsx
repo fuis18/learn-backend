@@ -24,7 +24,7 @@ interface ImportProductDialogProps {
   onImportSuccess?: () => void;
 }
 
-const ACCEPTED_EXTENSIONS = [".csv", ".xlsx", ".xls"];
+const ACCEPTED_EXTENSIONS = [".csv", ".xlsx", ".xls", ".ods"];
 
 function isAcceptedFile(file: File): boolean {
   return ACCEPTED_EXTENSIONS.some((ext) =>
@@ -47,7 +47,7 @@ const ImportProductDialog = ({
 
   const selectFile = (f: File) => {
     if (!isAcceptedFile(f)) {
-      setError("Unsupported format. Use .csv, .xlsx or .xls");
+      setError("Unsupported format. Use .csv, .xlsx, .xls or .ods");
       return;
     }
     setError(null);
@@ -151,7 +151,7 @@ const ImportProductDialog = ({
             }`}
           >
             <span className="text-sm text-muted-foreground pointer-events-none">
-              Drag a CSV or Excel file here
+              Drag a CSV, Excel or ODS file here
             </span>
           </Label>
 
@@ -159,7 +159,7 @@ const ImportProductDialog = ({
             ref={inputRef}
             id="product-file-input"
             type="file"
-            accept=".csv,.xlsx,.xls"
+            accept=".csv,.xlsx,.xls,.ods"
             className="hidden"
             onChange={handleFileChange}
           />
