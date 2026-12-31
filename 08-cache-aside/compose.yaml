@@ -1,17 +1,7 @@
-# Two env files, never shared: `.env` holds the production secrets (ignored by
-# git, mode 600) and `.env.dev` holds the throwaway development ones.
-# podman-compose loads `.env` automatically, so the dev stack must ALWAYS pass
-# `--env-file .env.dev`; otherwise it would read the production secrets.
 x-db-user: &db_user "${DB_USER:?DB_USER is missing: use --env-file .env (prod) or .env.dev (dev)}"
 x-db-password: &db_password "${DB_PASSWORD:?DB_PASSWORD is missing: use --env-file .env (prod) or .env.dev (dev)}"
 x-db-name: &db_name "${DB_NAME:?DB_NAME is missing: use --env-file .env (prod) or .env.dev (dev)}"
 
-# Profiles (podman-compose --profile <name>):
-#   prod     nginx + anubis + backend (default: .env sets COMPOSE_PROFILES=prod)
-#   dev      frontend + backend-dev (from compose.dev.yaml; .env.dev sets dev)
-#   metrics  prometheus + grafana (opt-in: add --profile metrics)
-# postgres has no profile: it is the shared dependency of both stacks and
-# starts only when something that depends on it is requested.
 networks:
   edge:
   internal:
@@ -40,10 +30,9 @@ services:
     container_name: learn-backend-08-anubis
     networks: [edge, internal]
     environment:
-      # Anubis routes clean traffic to nginx's internal listener,
-      # which serves the SPA and proxies /api/ to the Go backend
       - TARGET=http://nginx:8080
       - BIND=:8923
+      - DIFFICULTY=4
     depends_on:
       backend:
         condition: service_healthy
@@ -71,12 +60,7 @@ services:
       # Logger
       LOG_FORMAT: json
       LOG_LEVEL: debug
-      # Cache-aside (phase 8): manual TTL for the in-memory catalogs.
-      # Entries expire lazily on read; writes invalidate immediately.
       CACHE_TTL: ${CACHE_TTL:-30s}
-    # Safe to declare a healthcheck here: the dev overlay defines a separate
-    # `backend-dev` service with its own probe, so nothing is merged/overridden.
-    # (podman-compose concatenates lists instead of replacing them.)
     healthcheck:
       test: ["CMD", "/app/server", "-healthcheck"]
       interval: 5s
@@ -88,9 +72,6 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
-  # Grafana reads the provisioned Prometheus datasource (see
-  # ./grafana/provisioning) and is bound to the host loopback only, so
-  # dashboards stay private exactly like the Prometheus UI.
   grafana:
     profiles: [metrics]
     image: docker.io/grafana/grafana:13.3.0
@@ -106,9 +87,6 @@ services:
       - prometheus
     restart: unless-stopped
 
-  # Prometheus scrapes the backend over the internal network (backend:8080).
-  # /metrics is never published through nginx/Anubis: the UI is bound to the
-  # host loopback only, so metrics and dashboards stay private.
   prometheus:
     profiles: [metrics]
     image: docker.io/prom/prometheus:v3.16.0
@@ -143,8 +121,6 @@ services:
     restart: unless-stopped
 
 volumes:
-  # Explicit name so the dev and production stacks keep separate databases:
-  # each .env file provides its own PGDATA_VOLUME.
   pgdata:
     name: "${PGDATA_VOLUME:?PGDATA_VOLUME is missing: use --env-file .env (prod) or .env.dev (dev)}"
   grafana_data:
