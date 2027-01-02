@@ -293,3 +293,7 @@ Folder: `09-offline-first/`
       - **http status codes**
 
 </details>
+
+![Stage 9](./assets/09-general.png)
+
+![Subdomain](./assets/09-subdomain.png)
