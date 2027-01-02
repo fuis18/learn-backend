@@ -167,20 +167,45 @@ export function buildCatalogImports(
   const pendingPresentations: PendingPresentation[] = [];
   let skippedPresentations = 0;
 
+  // id → name from the ingredients table of the same file: an inventory row
+  // that only carries `ingredientId` can still be resolved by name when its
+  // ingredient is one this import creates (their final ids don't exist yet).
+  const ingredientNameByFileId = new Map<number, string>();
+  for (const row of rows.ingredients) {
+    const id = pick(row, "id");
+    const name = pick(row, "name");
+    if (/^\d+$/.test(id) && name) {
+      ingredientNameByFileId.set(Number(id), lower(name));
+    }
+  }
+
   rows.inventory.forEach((row, index) => {
     if (isBlankRow(row)) return;
     const label = `Row ${index + 1} (${ctx.labels.inventory})`;
 
-    const ingredientValue = pick(
+    // The name wins over the id: an export carries both columns, but its ids
+    // only resolve while the catalog still holds the rows they came from.
+    // After a restore (empty catalog, ids reassigned) picking `ingredientId`
+    // first failed with `unknown ingredient "<number>"` even though
+    // `ingredientName` was right there. `importRecipes` resolves the same way.
+    const nameValue = pick(
       row,
-      "ingredientId",
       "ingredient",
       "ingredientName",
       "ingredient_name",
     );
-    const existing = /^\d+$/.test(ingredientValue)
-      ? ctx.currentIngredients.find((i) => i.id === Number(ingredientValue))
-      : existingByName.get(lower(ingredientValue));
+    const idValue = pick(row, "ingredientId");
+    const ingredientValue =
+      nameValue ||
+      (/^\d+$/.test(idValue)
+        ? (ingredientNameByFileId.get(Number(idValue)) ?? idValue)
+        : idValue);
+
+    const existing =
+      existingByName.get(lower(ingredientValue)) ??
+      (/^\d+$/.test(ingredientValue)
+        ? ctx.currentIngredients.find((i) => i.id === Number(ingredientValue))
+        : undefined);
     const fresh = existing
       ? undefined
       : pendingByName.get(lower(ingredientValue));
@@ -193,7 +218,10 @@ export function buildCatalogImports(
       ? { kind: "existing", id: existing.id }
       : { kind: "new", name: lower(fresh!.name) };
 
-    const unit = byIdOrName(pick(row, "unitId", "unit"));
+    // Same id-then-name robustness for the unit: a stale `unitId` falls back
+    // to the abbreviation/name the export writes in the `unit` column.
+    const unit =
+      byIdOrName(pick(row, "unitId", "unit")) ?? byIdOrName(pick(row, "unit"));
     const parsed = inventorySchema.safeParse({
       price: pick(row, "price"),
       // Validated, but not taken from here: a presentation of an ingredient
