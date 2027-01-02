@@ -9,7 +9,11 @@ import { buildSuppliersDatasets } from "@/features/suppliers/utils/exportSupplie
 import { buildInventoryDatasets } from "@/features/inventory/utils/exportInventory";
 import { buildRecipesDatasets } from "@/features/recipes/utils/exportRecipes";
 import { buildProductsDatasets } from "@/features/products/utils/exportProducts";
-import { DATA_CARDS, type DataCardId } from "./categories";
+import {
+  DATA_CARDS,
+  getFileStem,
+  type DataCardId,
+} from "./categories";
 
 const BUILDERS: Record<DataCardId, () => Promise<ExportDataset[]>> = {
   ingredients: buildIngredientsDatasets,
@@ -47,6 +51,12 @@ const buildSelection = async (cardIds: DataCardId[]) => {
 /**
  * Gives each sheet a unique name so a combined workbook never collides
  * (recipes "Ingredients" vs the ingredients catalog "Ingredients").
+ *
+ * The loser takes the file name of its dataset (`recipe_ingredients`): that
+ * stem is one of the aliases `findCategoryBySheet` matches, so the workbook
+ * imports back as-is. The `${cardId} ${sheetName}` of older exports remains
+ * as a second option, and older files are still readable through the prefix
+ * fallback of `findCategoryBySheet`.
  */
 function withUniqueSheetNames(
   entries: { cardId: DataCardId; dataset: ExportDataset }[],
@@ -54,6 +64,9 @@ function withUniqueSheetNames(
   const used = new Set<string>();
   return entries.map(({ cardId, dataset }) => {
     let sheetName = dataset.sheetName;
+    if (used.has(sheetName)) {
+      sheetName = getFileStem(dataset.fileName).slice(0, 31);
+    }
     if (used.has(sheetName)) {
       sheetName = `${cardId} ${dataset.sheetName}`.slice(0, 31);
     }

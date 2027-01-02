@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { ReactElement } from "react";
 import { cn } from "cn";
 import {
@@ -65,7 +65,6 @@ const RecipesImportDialog = ({
   trigger,
   onImportSuccess,
 }: RecipesImportDialogProps) => {
-  const inputRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<ImportMode>("excel");
   const [excelFile, setExcelFile] = useState<File | null>(null);
@@ -304,29 +303,14 @@ const RecipesImportDialog = ({
               </Label>
 
               <Input
-                ref={inputRef}
                 id="recipe-file-input"
                 type="file"
                 accept=".xlsx,.xls,.ods"
-                className="hidden"
                 onChange={(e) => {
                   const selected = e.target.files?.[0];
                   if (selected) selectExcelFile(selected);
                 }}
               />
-              <Button
-                variant="outline"
-                className="w-full"
-                onClick={() => inputRef.current?.click()}
-              >
-                Search the device
-              </Button>
-
-              {excelFile && (
-                <p className="text-sm text-success">
-                  Selected file: {excelFile.name}
-                </p>
-              )}
             </>
           ) : (
             <div className="flex flex-col gap-3">
@@ -344,12 +328,6 @@ const RecipesImportDialog = ({
                       if (selected) selectCsvFile(field.key, selected);
                     }}
                   />
-                  {csvFiles[field.key] && (
-                    <p className="text-xs text-success">
-                      {csvFiles[field.key]?.name}
-                    </p>
-                  )}
-                  <p className="text-xs text-muted-foreground">{field.hint}</p>
                 </div>
               ))}
 

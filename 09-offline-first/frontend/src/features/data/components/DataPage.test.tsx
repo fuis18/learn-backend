@@ -146,9 +146,7 @@ describe("DataPage import flow", () => {
     expect(
       within(dialog).getByText("Drop CSV, Excel or ODS files here"),
     ).toBeInTheDocument();
-    expect(
-      within(dialog).getByRole("button", { name: "Search the device" }),
-    ).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Import file")).toBeInTheDocument();
     expect(within(dialog).queryByText("Expected files")).toBeNull();
 
     await useCsvFormat(browser, dialog, "Import ingredients format");
@@ -305,12 +303,6 @@ describe("DataPage import flow", () => {
     expect(
       within(dialog).getByLabelText("Recipe ingredients file"),
     ).toBeInTheDocument();
-    expect(within(dialog).getByText("recipes.csv")).toBeInTheDocument();
-    expect(within(dialog).getByText("recipe_steps.csv")).toBeInTheDocument();
-    expect(
-      within(dialog).getByText("recipe_ingredients.csv"),
-    ).toBeInTheDocument();
-
     const importButton = within(dialog).getByRole("button", {
       name: "Import",
     });

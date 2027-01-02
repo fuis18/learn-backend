@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { ReactElement } from "react";
 import {
   Dialog,
@@ -37,7 +37,6 @@ const ImportProductDialog = ({
   onFileUpload,
   onImportSuccess,
 }: ImportProductDialogProps) => {
-  const inputRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
@@ -145,24 +144,12 @@ const ImportProductDialog = ({
           </Label>
 
           <Input
-            ref={inputRef}
             id="product-file-input"
             type="file"
             accept=".csv,.xlsx,.xls,.ods"
-            className="hidden"
             onChange={handleFileChange}
           />
-          <Button
-            variant="outline"
-            className="w-full"
-            onClick={() => inputRef.current?.click()}
-          >
-            Search the device
-          </Button>
 
-          {file && (
-            <p className="text-sm text-success">Selected file: {file.name}</p>
-          )}
           {error && <p className="text-sm text-destructive">{error}</p>}
 
           <Button

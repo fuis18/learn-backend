@@ -198,7 +198,25 @@ export function findCategoryByFile(fileName: string): DataCategoryDef | undefine
 export function findCategoryBySheet(
   sheetName: string,
 ): DataCategoryDef | undefined {
-  return DATA_CATEGORIES.find((category) =>
+  const exact = DATA_CATEGORIES.find((category) =>
     matches(category.sheetAliases, sheetName),
   );
+  if (exact) return exact;
+
+  // Older combined exports renamed a colliding sheet to
+  // `${cardId} ${sheetName}` ("recipes Ingredients"), which matches no alias.
+  // Strip the card prefix and match the rest against that same card's
+  // categories, so those files still import without being re-exported.
+  const key = normalizeName(sheetName);
+  for (const card of DATA_CARDS) {
+    const prefix = normalizeName(card.id);
+    if (!key.startsWith(prefix)) continue;
+    const remainder = key.slice(prefix.length);
+    if (!remainder) continue;
+    const found = card.categories.find((category) =>
+      category.sheetAliases.some((alias) => normalizeName(alias) === remainder),
+    );
+    if (found) return found;
+  }
+  return undefined;
 }

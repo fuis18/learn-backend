@@ -288,8 +288,6 @@ describe("RecipesImportDialog", () => {
       },
     );
 
-    expect(
-      await screen.findByText("Selected file: recipes.ods"),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Import" })).toBeEnabled();
   });
 });

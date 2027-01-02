@@ -8,6 +8,8 @@ import {
   exportSelectedExcel,
   exportSelectedOds,
 } from "./exportCombined";
+import { loadImportSources, canImportDirectly } from "./importFlow";
+import { findCategoryBySheet } from "./categories";
 import * as ingredientsApi from "@/features/ingredients/api/ingredients.api";
 import * as recipesApi from "@/features/recipes/api/recipes.api";
 
@@ -133,4 +135,53 @@ describe("exportCombined", () => {
     expect(await exportSelectedCsv([])).toBeNull();
     expect(saveFileAs).not.toHaveBeenCalled();
   });
+
+  it("renames a colliding sheet to the dataset file name, a known alias", async () => {
+    await exportSelectedExcel(["ingredients", "recipes"]);
+
+    const [file] = savedFiles();
+    const XLSX = await import("xlsx");
+    const book = XLSX.read(new Uint8Array(file.content), { type: "array" });
+
+    // "Ingredients" belongs to the catalog (first card wins the plain name);
+    // the recipe one takes its file name, which the import matches directly.
+    expect(book.SheetNames).toEqual([
+      "Ingredients",
+      "Recipes",
+      "Steps",
+      "recipe_ingredients",
+    ]);
+    for (const sheetName of book.SheetNames) {
+      expect(findCategoryBySheet(sheetName), sheetName).toBeDefined();
+    }
+  });
+
+  it.each(["csv", "xlsx", "ods"] as const)(
+    "round-trips a %s export back into import sources",
+    async (format) => {
+      if (format === "csv") {
+        await exportSelectedCsv(["ingredients", "recipes"]);
+      } else if (format === "xlsx") {
+        await exportSelectedExcel(["ingredients", "recipes"]);
+      } else {
+        await exportSelectedOds(["ingredients", "recipes"]);
+      }
+
+      const files = savedFiles().map(
+        (file) => new File([new Uint8Array(file.content)], file.defaultName),
+      );
+      const { sources, error } = await loadImportSources(files);
+
+      expect(error).toBeNull();
+      expect(sources.map((source) => source.categoryId)).toEqual([
+        "ingredients:ingredients",
+        "recipes:recipes",
+        "recipes:steps",
+        "recipes:ingredients",
+      ]);
+      expect(canImportDirectly(sources)).toBe(true);
+      // The rows survive the round trip untouched.
+      expect(sources[0].rows[0]?.name).toBe("Rice");
+    },
+  );
 });

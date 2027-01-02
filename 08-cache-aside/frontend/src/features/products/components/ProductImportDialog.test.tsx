@@ -263,8 +263,6 @@ describe("ProductImportDialog", () => {
       },
     });
 
-    expect(
-      await screen.findByText("Selected file: products.ods"),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Import" })).toBeEnabled();
   });
 });

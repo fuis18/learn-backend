@@ -363,9 +363,7 @@ describe("IngredientImportDialog", () => {
         type: "application/vnd.oasis.opendocument.spreadsheet",
       }),
     );
-    expect(
-      await screen.findByText("Selected file: catalog.ods"),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Import" })).toBeEnabled();
   });
 
   it("imports the committed seed catalog files end to end", async () => {

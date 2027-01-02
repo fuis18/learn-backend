@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { cn } from "cn";
 import {
   Dialog,
@@ -50,7 +50,6 @@ const FilePickerDialog = ({
   onImport,
   onDropFiles,
 }: FilePickerDialogProps) => {
-  const inputRef = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<PickerMode>("excel");
   const [excelFile, setExcelFile] = useState<File | null>(null);
   const [csvFiles, setCsvFiles] = useState<Record<string, File | null>>({});
@@ -204,33 +203,16 @@ const FilePickerDialog = ({
                 Drop CSV, Excel or ODS files here
               </p>
               <Input
-                ref={inputRef}
                 id="data-file-picker-input"
                 type="file"
                 accept=".xlsx,.xls,.ods"
-                className="hidden"
                 aria-label="Import file"
                 onChange={(event) => {
                   const selected = event.target.files?.[0];
                   if (selected) selectExcelFile(selected);
-                  event.target.value = "";
                 }}
               />
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => inputRef.current?.click()}
-              >
-                Search the device
-              </Button>
             </div>
-
-            {excelFile && (
-              <p className="text-sm text-success">
-                Selected file: {excelFile.name}
-              </p>
-            )}
           </>
         ) : (
           <div className="flex flex-col gap-3">
@@ -246,17 +228,8 @@ const FilePickerDialog = ({
                   onChange={(event) => {
                     const selected = event.target.files?.[0];
                     if (selected) selectCsvFile(category.id, selected);
-                    event.target.value = "";
                   }}
                 />
-                {csvFiles[category.id] && (
-                  <p className="text-xs text-success">
-                    {csvFiles[category.id]?.name}
-                  </p>
-                )}
-                <p className="text-xs text-muted-foreground">
-                  {category.fileHint}
-                </p>
               </div>
             ))}
 

@@ -145,7 +145,10 @@ export function autoMatchTables(tables: ParsedTable[]): ImportSource[] {
 
   // "Ingredients" is a sheet of both the recipe workbook and the ingredient
   // catalog. When the workbook also has Recipes/Steps sheets, its
-  // Ingredients sheet belongs to the recipe card.
+  // Ingredients sheet belongs to the recipe card — unless another sheet
+  // already claims that category ("recipe_ingredients", or the
+  // `${cardId} ${sheetName}` of older exports): then the plain Ingredients
+  // sheet is the catalog's and must keep its own category.
   const recipeIngredient = getCategory("recipes:ingredients");
   for (const fileName of sheetsByFile.keys()) {
     const indices = tables
@@ -158,6 +161,8 @@ export function autoMatchTables(tables: ParsedTable[]): ImportSource[] {
       return id === "recipes:recipes" || id === "recipes:steps";
     });
     if (!looksLikeRecipeBook) continue;
+    if (indices.some((index) => categories[index]?.id === "recipes:ingredients"))
+      continue;
     for (const index of indices) {
       if (categories[index]?.id === "ingredients:ingredients") {
         categories[index] = recipeIngredient;

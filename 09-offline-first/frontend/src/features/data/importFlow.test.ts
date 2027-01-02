@@ -143,6 +143,17 @@ describe("categories matching", () => {
     expect(findCategoryBySheet("Recipe Ingredients")?.id).toBe(
       "recipes:ingredients",
     );
+
+    // Older combined exports renamed a colliding sheet to
+    // `${cardId} ${sheetName}`: the card prefix is stripped and the rest is
+    // matched inside that same card, so those files import as-is.
+    expect(findCategoryBySheet("recipes Ingredients")?.id).toBe(
+      "recipes:ingredients",
+    );
+    expect(findCategoryBySheet("products ProductItems")?.id).toBe(
+      "products:items",
+    );
+    expect(findCategoryBySheet("recipes Notes")).toBeUndefined();
   });
 });
 
@@ -242,6 +253,35 @@ describe("autoMatchTables", () => {
     ]);
     expect(sources[0].categoryId).toBe("ingredients:ingredients");
     expect(sources[1].categoryId).toBeNull();
+  });
+
+  it("maps every sheet of an older combined export to its own category", () => {
+    // The exact shape of a data.ods exported before the collision fix: the
+    // recipe workbook's Ingredients sheet was renamed to `${cardId} …` and
+    // the catalog kept the plain name. Both must keep their own category —
+    // the recipe sheet used to steal the catalog's, or go unmatched.
+    const sources = autoMatchTables([
+      sheetTable("data.ods", "Ingredients"),
+      sheetTable("data.ods", "Suppliers"),
+      sheetTable("data.ods", "Inventory"),
+      sheetTable("data.ods", "Recipes"),
+      sheetTable("data.ods", "Steps"),
+      sheetTable("data.ods", "recipes Ingredients"),
+      sheetTable("data.ods", "Products"),
+      sheetTable("data.ods", "ProductItems"),
+    ]);
+
+    expect(sources.map((source) => source.categoryId)).toEqual([
+      "ingredients:ingredients",
+      "suppliers:suppliers",
+      "inventory:inventory",
+      "recipes:recipes",
+      "recipes:steps",
+      "recipes:ingredients",
+      "products:products",
+      "products:items",
+    ]);
+    expect(canImportDirectly(sources)).toBe(true);
   });
 });
 

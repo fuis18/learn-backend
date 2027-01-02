@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import type { ReactElement } from "react";
 import { cn } from "cn";
 import {
@@ -59,7 +59,6 @@ const IngredientImportDialog = ({
   currentData,
   onImportSuccess,
 }: IngredientImportDialogProps) => {
-  const inputRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<ImportMode>("excel");
   const [excelFile, setExcelFile] = useState<File | null>(null);
@@ -294,29 +293,14 @@ const IngredientImportDialog = ({
               </Label>
 
               <Input
-                ref={inputRef}
                 id="ingredient-file-input"
                 type="file"
                 accept=".xlsx,.xls,.ods"
-                className="hidden"
                 onChange={(e) => {
                   const selected = e.target.files?.[0];
                   if (selected) selectExcelFile(selected);
                 }}
               />
-              <Button
-                variant="outline"
-                className="w-full"
-                onClick={() => inputRef.current?.click()}
-              >
-                Search the device
-              </Button>
-
-              {excelFile && (
-                <p className="text-sm text-success">
-                  Selected file: {excelFile.name}
-                </p>
-              )}
             </>
           ) : (
             <div className="flex flex-col gap-3">
@@ -333,11 +317,6 @@ const IngredientImportDialog = ({
                     if (selected) selectCsvFile(selected, setIngredientsFile);
                   }}
                 />
-                {ingredientsFile && (
-                  <p className="text-xs text-success">
-                    {ingredientsFile.name}
-                  </p>
-                )}
               </div>
 
               <div className="flex flex-col gap-1">
@@ -353,9 +332,6 @@ const IngredientImportDialog = ({
                     if (selected) selectCsvFile(selected, setInventoryFile);
                   }}
                 />
-                {inventoryFile && (
-                  <p className="text-xs text-success">{inventoryFile.name}</p>
-                )}
               </div>
 
               <p className="text-xs text-muted-foreground">
