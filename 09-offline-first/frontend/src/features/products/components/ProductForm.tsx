@@ -46,8 +46,6 @@ const ProductForm = ({ product }: ProductFormProps) => {
   const isEdit = !!product;
   const { units, isLoading: unitsLoading, error: unitsError } = useUnits();
 
-  // The primary unit of type UNITS (porciones/cantidad): the fixed unit of
-  // every recipe line, since a plate is sold by portion, not by weight.
   const unitsPrimary = units.find(
     (unit) => unit.unitType === "UNITS" && unit.isPrimary,
   );
@@ -105,8 +103,6 @@ const ProductForm = ({ product }: ProductFormProps) => {
       recipeId: option.type === "recipe" ? option.id : 0,
       ingredientId: option.type === "ingredient" ? option.id : 0,
       quantity: 1,
-      // An ingredient line defaults to the ingredient's own unit; a recipe
-      // line is bound to the primary unit of type UNITS (porciones).
       unitId:
         option.type === "ingredient"
           ? (option.unitId ?? 0)
@@ -268,7 +264,7 @@ const ProductForm = ({ product }: ProductFormProps) => {
               return (
                 <div
                   key={field.key}
-                  className="grid gap-2 sm:grid-cols-[minmax(0,3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center rounded-lg border border-border p-2"
+                  className="grid gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_min-content_minmax(0,1fr)_auto] sm:items-center rounded-lg border border-border p-2"
                 >
                   <span className="min-w-min truncate">
                     {lines[index]?.name ?? "—"}
@@ -286,17 +282,9 @@ const ProductForm = ({ product }: ProductFormProps) => {
                   />
 
                   {lineType === "recipe" ? (
-                    <Input
-                      readOnly
-                      disabled
-                      aria-label={`Item ${index + 1} unit`}
-                      value={
-                        recipeUnit
-                          ? `${recipeUnit.name} (${recipeUnit.abbreviation})`
-                          : "quantity/porciones"
-                      }
-                      className="bg-muted/40"
-                    />
+                    <span className="text-sm text-muted-foreground truncate">
+                      {recipeUnit ? `${recipeUnit.name}` : "quantity"}
+                    </span>
                   ) : (
                     <Controller
                       control={form.control}
@@ -374,24 +362,20 @@ const ProductForm = ({ product }: ProductFormProps) => {
         </div>
       </div>
 
-      <div className="flex gap-1 flex-col">
-        <Label>Stock</Label>
-        <span className="text-sm font-medium">
-          {product ? String(product.stock) : "0"}
-        </span>
-      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="flex gap-1 flex-col">
+          <Label>Stock</Label>
+          <span className="text-sm font-medium">
+            {product ? String(product.stock) : "0"}
+          </span>
+        </div>
 
-      <div className="flex gap-1 flex-col">
-        <Label htmlFor="total">Total price</Label>
-        <Input
-          id="total"
-          readOnly
-          value={priceFormatter.format(total)}
-          className="bg-muted/40"
-        />
-        <p className="text-xs text-muted-foreground">
-          Calculated automatically from the items.
-        </p>
+        <div className="flex gap-1 flex-col">
+          <Label>Total price</Label>
+          <span className="text-sm font-medium">
+            {priceFormatter.format(total)}
+          </span>
+        </div>
       </div>
 
       <Button type="submit" disabled={isDisabled}>

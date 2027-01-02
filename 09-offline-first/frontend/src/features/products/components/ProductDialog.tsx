@@ -13,6 +13,7 @@ const ProductDialog = ({ product }: ProductDialogProps) => {
   return (
     <FormDialog
       title={isEdit ? "Edit product" : "Create product"}
+      className="max-w-xl sm:max-w-xl"
       trigger={
         isEdit ? (
           <button type="button" className="text-success hover:text-success/80">
