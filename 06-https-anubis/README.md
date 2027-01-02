@@ -33,10 +33,10 @@ podman-compose down
 podman-compose down -v
 
 # logs
-podman logs -f learn-backend-06-backend
+podman logs -f lb-06-backend
 
 # psql shell
-podman exec -it learn-backend-06-database psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+podman exec -it lb-06-database psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"
 ```
 
 The app: https://localhost (port 80 redirects to HTTPS).

@@ -133,7 +133,7 @@ Not covered by `test.hurl`: `/api/recipes*` and `/metrics`.
 DB_USER=app
 DB_PASSWORD=PasswordSecure123app
 DB_NAME=app
-PGDATA_VOLUME=learn-backend-08-pgdata
+PGDATA_VOLUME=lb-08-pgdata
 SESSION_SECRET=prod-only-change-me-not-a-real-secret
 SESSION_TTL=168h
 COMPOSE_PROFILES=prod
@@ -141,7 +141,7 @@ COMPOSE_PROFILES=prod
 
 ### `.env.dev` (development overlay)
 
-Same keys with `DB_USER=fuis18`, `PGDATA_VOLUME=learn-backend-08-pgdata-dev` and a throwaway `SESSION_SECRET` (≥ 32 chars).
+Same keys with `DB_USER=fuis18`, `PGDATA_VOLUME=lb-08-pgdata-dev` and a throwaway `SESSION_SECRET` (≥ 32 chars).
 The dev stack must pass `--env-file .env.dev` explicitly. the host `go run .` auto-loads only `.env.dev`.
 `.env.local` is git-ignored for real secrets.
 

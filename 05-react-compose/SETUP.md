@@ -132,8 +132,8 @@ Migrations embedded (`//go:embed migrations/*.sql`), applied alphabetically, eac
 
 | Service    | Image / build                      | Ports         | Volumes        | Depends on                     |
 | ---------- | ---------------------------------- | ------------- | -------------- | ------------------------------ |
-| `nginx`    | `learn-backend-05-nginx` (root `Containerfile`: node build → `nginx:alpine-slim`) | `3000:80` | — | `backend`                      |
-| `backend`  | `learn-backend-05-backend` (`golang:1.27-alpine` build → `FROM scratch`, user 65532) | `8080:8080` | — | `postgres` (`service_healthy`) |
+| `nginx`    | `lb-05-nginx` (root `Containerfile`: node build → `nginx:alpine-slim`) | `3000:80` | — | `backend`                      |
+| `backend`  | `lb-05-backend` (`golang:1.27-alpine` build → `FROM scratch`, user 65532) | `8080:8080` | — | `postgres` (`service_healthy`) |
 | `postgres` | `postgres:18-alpine`               | `5432:5432`   | `pgdata:/var/lib/postgresql` | healthcheck `pg_isready`   |
 
 Single default network (all services can resolve each other by service name).

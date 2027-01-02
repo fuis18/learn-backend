@@ -2,7 +2,7 @@ services:
   frontend:
     profiles: [dev]
     image: docker.io/library/node:24-alpine
-    container_name: learn-backend-08-frontend-dev
+    container_name: lb-08-frontend-dev
     working_dir: /app
     init: true
     environment:
@@ -20,9 +20,9 @@ services:
 
   backend-dev:
     profiles: [dev]
-    container_name: learn-backend-08-backend-dev
+    container_name: lb-08-backend-dev
     restart: "no"
-    image: learn-backend-08-backend-dev
+    image: lb-08-backend-dev
     build:
       context: ./backend
       dockerfile: Containerfile.dev

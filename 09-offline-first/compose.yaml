@@ -19,8 +19,8 @@ networks:
 services:
   nginx:
     profiles: [prod]
-    image: learn-backend-09-nginx
-    container_name: learn-backend-09-nginx
+    image: lb-09-nginx
+    container_name: lb-09-nginx
     build:
       context: .
       dockerfile: Containerfile
@@ -37,7 +37,7 @@ services:
   anubis:
     profiles: [prod]
     image: ghcr.io/techarohq/anubis:v1.28.2
-    container_name: learn-backend-09-anubis
+    container_name: lb-09-anubis
     networks: [edge, internal]
     environment:
       # Anubis routes clean traffic to nginx's internal listener,
@@ -51,8 +51,8 @@ services:
 
   backend:
     profiles: [prod]
-    image: learn-backend-09-backend
-    container_name: learn-backend-09-backend
+    image: lb-09-backend
+    container_name: lb-09-backend
     build:
       context: ./backend
       dockerfile: Containerfile
@@ -103,7 +103,7 @@ services:
   grafana:
     profiles: [metrics]
     image: docker.io/grafana/grafana:13.3.0
-    container_name: learn-backend-09-grafana
+    container_name: lb-09-grafana
     ports:
       - "127.0.0.1:3000:3000"
     volumes:
@@ -121,7 +121,7 @@ services:
   prometheus:
     profiles: [metrics]
     image: docker.io/prom/prometheus:v3.16.0
-    container_name: learn-backend-09-prometheus
+    container_name: lb-09-prometheus
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.retention.time=15d
@@ -135,7 +135,7 @@ services:
 
   postgres:
     image: docker.io/library/postgres:18-alpine
-    container_name: learn-backend-09-database
+    container_name: lb-09-database
     networks: [internal]
     environment:
       POSTGRES_USER: *db_user

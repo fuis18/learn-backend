@@ -158,7 +158,7 @@ Registered in `backend/internal/api/routes.go`. Errors: `{"error": "..."}` via `
 DB_USER=app
 DB_PASSWORD=PasswordSecure123app
 DB_NAME=app
-PGDATA_VOLUME=learn-backend-09-pgdata
+PGDATA_VOLUME=lb-09-pgdata
 
 JWT_ACCESS_SECRET=prod-only-change-me-jwt-access-not-a-real-secret
 JWT_ACCESS_TTL=15m
@@ -172,7 +172,7 @@ REFRESH_COOKIE_DOMAIN=
 | Variable               | Value          | Description                                                                                   |
 | ---------------------- | -------------- | --------------------------------------------------------------------------------------------- |
 | `DB_USER` / `DB_PASSWORD` / `DB_NAME` | fixtures | PostgreSQL role/password/database → `POSTGRES_*` + backend DSN (fail-fast `${VAR:?...}`)       |
-| `PGDATA_VOLUME`        | `learn-backend-09-pgdata` | Explicit volume name — prod and dev databases stay isolated                     |
+| `PGDATA_VOLUME`        | `lb-09-pgdata` | Explicit volume name — prod and dev databases stay isolated                     |
 | `JWT_ACCESS_SECRET`    | dev string     | HS256 key for access JWTs (≥ 32 chars); deliberately different from `REFRESH_SECRET`           |
 | `JWT_ACCESS_TTL`       | `15m`          | Access token lifetime (default `15m`)                                                          |
 | `REFRESH_SECRET`       | dev string     | HMAC-SHA256 key for the refresh-cookie signature (≥ 32 chars)                                  |
@@ -181,7 +181,7 @@ REFRESH_COOKIE_DOMAIN=
 
 ### `.env.dev` (development overlay)
 
-Same keys with throwaway secrets, `DB_USER=fuis18`, `PGDATA_VOLUME=learn-backend-09-pgdata-dev`, and **`REFRESH_COOKIE_NAME=refresh_token_dev`** — a different cookie name so the prod and dev stacks (same hosts, cookies ignore ports) never overwrite each other's sessions.
+Same keys with throwaway secrets, `DB_USER=fuis18`, `PGDATA_VOLUME=lb-09-pgdata-dev`, and **`REFRESH_COOKIE_NAME=refresh_token_dev`** — a different cookie name so the prod and dev stacks (same hosts, cookies ignore ports) never overwrite each other's sessions.
 
 **Rules:** the dev stack must pass `--env-file .env.dev` explicitly; the host `go run .` auto-loads only `.env.dev`; `.env.local` is git-ignored for real secrets.
 

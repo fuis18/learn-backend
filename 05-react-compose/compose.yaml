@@ -4,8 +4,8 @@ x-db-name: &db_name ${DB_NAME:?DB_NAME is missing from .env}
 
 services:
   nginx:
-    image: learn-backend-05-nginx
-    container_name: learn-backend-05-nginx
+    image: lb-05-nginx
+    container_name: lb-05-nginx
     build:
       context: .
       dockerfile: Containerfile
@@ -16,8 +16,8 @@ services:
     restart: unless-stopped
 
   backend:
-    image: learn-backend-05-backend
-    container_name: learn-backend-05-backend
+    image: lb-05-backend
+    container_name: lb-05-backend
     build:
       context: ./backend
       dockerfile: Containerfile
@@ -40,7 +40,7 @@ services:
 
   postgres:
     image: docker.io/library/postgres:18-alpine
-    container_name: learn-backend-05-database
+    container_name: lb-05-database
     environment:
       POSTGRES_USER: *db_user
       POSTGRES_PASSWORD: *db_password

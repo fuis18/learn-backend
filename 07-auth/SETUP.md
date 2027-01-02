@@ -110,14 +110,14 @@ Registered in `backend/internal/api/routes.go`. Errors: `{"error": "..."}` mappe
 DB_USER=app
 DB_PASSWORD=PasswordSecure123app
 DB_NAME=app
-PGDATA_VOLUME=learn-backend-07-pgdata
+PGDATA_VOLUME=lb-07-pgdata
 SESSION_TTL=168h
 COMPOSE_PROFILES=prod
 ```
 
 ### `.env.dev` (development overlay)
 
-Same variables with `DB_USER=fuis18` and `PGDATA_VOLUME=learn-backend-07-pgdata-dev`.
+Same variables with `DB_USER=fuis18` and `PGDATA_VOLUME=lb-07-pgdata-dev`.
 The dev stack runs over plain `http://localhost:5173`, so the cookie is not `Secure` there.
 
 **Rules:**

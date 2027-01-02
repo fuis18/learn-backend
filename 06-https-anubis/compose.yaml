@@ -8,8 +8,8 @@ networks:
 
 services:
   nginx:
-    image: learn-backend-06-nginx
-    container_name: learn-backend-06-nginx
+    image: lb-06-nginx
+    container_name: lb-06-nginx
     build:
       context: .
       dockerfile: Containerfile
@@ -25,7 +25,7 @@ services:
 
   anubis:
     image: ghcr.io/techarohq/anubis:v1.28.2
-    container_name: learn-backend-06-anubis
+    container_name: lb-06-anubis
     networks: [edge, internal]
     environment:
       # Anubis routes clean traffic to nginx's internal listener,
@@ -38,8 +38,8 @@ services:
     restart: unless-stopped
 
   backend:
-    image: learn-backend-06-backend
-    container_name: learn-backend-06-backend
+    image: lb-06-backend
+    container_name: lb-06-backend
     build:
       context: ./backend
       dockerfile: Containerfile
@@ -67,7 +67,7 @@ services:
 
   postgres:
     image: docker.io/library/postgres:18-alpine
-    container_name: learn-backend-06-database
+    container_name: lb-06-database
     networks: [internal]
     environment:
       POSTGRES_USER: *db_user
