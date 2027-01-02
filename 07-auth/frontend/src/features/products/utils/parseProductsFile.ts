@@ -13,6 +13,24 @@ function readAsArrayBuffer(file: File): Promise<ArrayBuffer> {
   });
 }
 
+/**
+ * Every cell arrives as a string, exactly like the PapaParse path.
+ *
+ * SheetJS keeps the cell type: a numeric column (price, stock) comes back as
+ * a `number`, a boolean as a `boolean`, an empty cell as `""`. Callers do
+ * `.trim()` on these values, so a workbook would crash where the same data in
+ * a CSV works. Normalising here keeps both formats interchangeable.
+ */
+function stringifyCells(rows: Record<string, unknown>[]): RawProductRow[] {
+  return rows.map((row) => {
+    const flat: RawProductRow = {};
+    for (const [key, value] of Object.entries(row)) {
+      flat[key] = value == null ? "" : String(value);
+    }
+    return flat;
+  });
+}
+
 async function parseExcel(file: File): Promise<RawProductRow[]> {
   const [XLSX, buffer] = await Promise.all([
     import("xlsx"),
@@ -23,7 +41,10 @@ async function parseExcel(file: File): Promise<RawProductRow[]> {
   // decides how the file reaches this branch, the parsing is identical.
   const workbook = XLSX.read(new Uint8Array(buffer), { type: "array" });
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
-  return XLSX.utils.sheet_to_json<RawProductRow>(sheet, { defval: "" });
+  const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
+    defval: "",
+  });
+  return stringifyCells(rows);
 }
 
 async function parseCsv(file: File): Promise<RawProductRow[]> {

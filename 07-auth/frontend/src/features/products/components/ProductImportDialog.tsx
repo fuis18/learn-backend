@@ -14,8 +14,8 @@ import AlertDialog from "@/components/AlertDialog";
 import { useAlert } from "@/hooks/useAlert";
 import { getErrorMessage } from "@/lib/errors";
 import { importProducts } from "@/features/products/api/products.api";
-import type { ImportItem } from "@/features/products/types/products.types";
 import { parseProductsFile } from "../utils/parseProductsFile";
+import { buildImportItems } from "../utils/importItems";
 
 interface ImportProductDialogProps {
   /** Element rendered as the trigger button that opens the dialog. */
@@ -90,18 +90,7 @@ const ImportProductDialog = ({
       // the backend validates the whole file, detects the
       // new/updated/unchanged rows and writes the batch in a single
       // transaction (all or nothing).
-      const items: ImportItem[] = rows.map((row) => ({
-        code: row.code.trim(),
-        name: row.name,
-        price: Number(row.price),
-        // The file may carry an optional stock column: without it the
-        // existing stock stays untouched and new products start at 0 (the
-        // database default too).
-        stock:
-          row.stock == null || row.stock.trim() === ""
-            ? null
-            : Number(row.stock),
-      }));
+      const items = buildImportItems(rows);
 
       const result = await importProducts(items);
 
